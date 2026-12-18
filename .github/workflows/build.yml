@@ -21,7 +21,7 @@ on:
           - publish
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.repository }}
@@ -178,6 +178,64 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Sign in as the LIECOSYS bot
+        env:
+          APP_ID: ${{ vars.LIECOSYS_BOT_APP_ID }}
+          BOT_KEY: ${{ secrets.LIECOSYS_BOT_KEY }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [ -z "$APP_ID" ] || [ -z "$BOT_KEY" ]; then
+            echo "::error::Set the LIECOSYS_BOT_APP_ID variable and the LIECOSYS_BOT_KEY secret on this repository. Releases and the changelog are written by the LIECOSYS bot app, not by GitHub Actions."
+            exit 1
+          fi
+          umask 077
+          KEY_FILE="$RUNNER_TEMP/bot.pem"
+          printf '%s\n' "$BOT_KEY" > "$KEY_FILE"
+          unset BOT_KEY
+          trap 'rm -f "$KEY_FILE"' EXIT
+          export KEY_FILE
+          python3 - << 'PYEOF'
+          import base64, json, os, subprocess, time, urllib.error, urllib.request
+
+          API = "https://api.github.com"
+
+          def b64url(raw):
+              return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+          def call(method, path, token, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(API + path, data=data, method=method, headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "liecosys-build",
+              })
+              if data is not None:
+                  req.add_header("Content-Type", "application/json")
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as res:
+                      return json.loads(res.read() or b"null")
+              except urllib.error.HTTPError as err:
+                  print(f"::error::{method} {path} returned {err.code}: {err.read()[:300].decode(errors='replace')}")
+                  raise SystemExit(1)
+
+          now = int(time.time())
+          head = b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+          body = b64url(json.dumps({"iat": now - 60, "exp": now + 540, "iss": os.environ["APP_ID"]}).encode())
+          signed = f"{head}.{body}".encode()
+          sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", os.environ["KEY_FILE"]], input=signed, capture_output=True, check=True).stdout
+          jwt = f"{head}.{body}.{b64url(sig)}"
+          installation = call("GET", f"/repos/{os.environ['GITHUB_REPOSITORY']}/installation", jwt)
+          issued = call("POST", f"/app/installations/{installation['id']}/access_tokens", jwt, {
+              "repositories": [os.environ["REPO_NAME"]],
+              "permissions": {"contents": "write", "metadata": "read"},
+          })
+          token = issued["token"]
+          print(f"::add-mask::{token}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"GH_TOKEN={token}\nBOT_SIGNED_IN=true\n")
+          PYEOF
+
       - name: Check publish inputs
         if: inputs.release_mode == 'publish'
         env:
@@ -305,7 +363,6 @@ jobs:
       - name: Create release with APK
         id: release
         env:
-          GH_TOKEN: ${{ github.token }}
           VNAME: ${{ needs.check.outputs.version_name }}
           VCODE: ${{ needs.check.outputs.version_code }}
           BUILD_TYPE: ${{ inputs.build_type }}
@@ -353,7 +410,6 @@ jobs:
       - name: Write release manifest
         if: inputs.build_type == 'release'
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
           VNAME: ${{ needs.check.outputs.version_name }}
           VCODE: ${{ needs.check.outputs.version_code }}
@@ -402,6 +458,10 @@ jobs:
             shred -u -z "$KS" || rm -f "$KS"
           fi
 
+      - name: Sign the LIECOSYS bot out
+        if: always() && env.BOT_SIGNED_IN == 'true'
+        run: gh api -X DELETE /installation/token > /dev/null || true
+
   publish:
     name: Publish release
     needs: build-and-release
@@ -409,9 +469,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      contents: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.build-and-release.outputs.tag }}
       VNAME: ${{ needs.build-and-release.outputs.version_name }}
@@ -423,6 +482,64 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Sign in as the LIECOSYS bot
+        env:
+          APP_ID: ${{ vars.LIECOSYS_BOT_APP_ID }}
+          BOT_KEY: ${{ secrets.LIECOSYS_BOT_KEY }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [ -z "$APP_ID" ] || [ -z "$BOT_KEY" ]; then
+            echo "::error::Set the LIECOSYS_BOT_APP_ID variable and the LIECOSYS_BOT_KEY secret on this repository. Releases and the changelog are written by the LIECOSYS bot app, not by GitHub Actions."
+            exit 1
+          fi
+          umask 077
+          KEY_FILE="$RUNNER_TEMP/bot.pem"
+          printf '%s\n' "$BOT_KEY" > "$KEY_FILE"
+          unset BOT_KEY
+          trap 'rm -f "$KEY_FILE"' EXIT
+          export KEY_FILE
+          python3 - << 'PYEOF'
+          import base64, json, os, subprocess, time, urllib.error, urllib.request
+
+          API = "https://api.github.com"
+
+          def b64url(raw):
+              return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+          def call(method, path, token, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(API + path, data=data, method=method, headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "liecosys-build",
+              })
+              if data is not None:
+                  req.add_header("Content-Type", "application/json")
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as res:
+                      return json.loads(res.read() or b"null")
+              except urllib.error.HTTPError as err:
+                  print(f"::error::{method} {path} returned {err.code}: {err.read()[:300].decode(errors='replace')}")
+                  raise SystemExit(1)
+
+          now = int(time.time())
+          head = b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+          body = b64url(json.dumps({"iat": now - 60, "exp": now + 540, "iss": os.environ["APP_ID"]}).encode())
+          signed = f"{head}.{body}".encode()
+          sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", os.environ["KEY_FILE"]], input=signed, capture_output=True, check=True).stdout
+          jwt = f"{head}.{body}.{b64url(sig)}"
+          installation = call("GET", f"/repos/{os.environ['GITHUB_REPOSITORY']}/installation", jwt)
+          issued = call("POST", f"/app/installations/{installation['id']}/access_tokens", jwt, {
+              "repositories": [os.environ["REPO_NAME"]],
+              "permissions": {"contents": "write", "metadata": "read"},
+          })
+          token = issued["token"]
+          print(f"::add-mask::{token}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"GH_TOKEN={token}\nBOT_SIGNED_IN=true\n")
+          PYEOF
 
       - name: Download draft release
         run: |
@@ -455,7 +572,6 @@ jobs:
 
       - name: Check workflows still match the default branch
         env:
-          GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           CHANGED=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...${DEFAULT_BRANCH}" --jq '[.files[]?.filename | select(startswith(".github/workflows/"))] | join(" ")')
@@ -547,14 +663,18 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md
-          if git diff --cached --quiet; then
+          if [ -z "$(git status --porcelain -- CHANGELOG.md)" ]; then
             echo "CHANGELOG.md unchanged."
           else
-            git commit -m "chore(release): update changelog for v${VNAME}"
-            REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-            git pull --rebase "$REMOTE" "$DEFAULT_BRANCH"
-            git push "$REMOTE" "HEAD:${DEFAULT_BRANCH}"
+            CURRENT=$(gh api "repos/${GITHUB_REPOSITORY}/contents/CHANGELOG.md?ref=${DEFAULT_BRANCH}" --jq .sha 2>/dev/null || true)
+            ARGS=(-f message="chore(release): update changelog for v${VNAME}" -f content="$(base64 -w0 CHANGELOG.md)" -f branch="${DEFAULT_BRANCH}")
+            if [ -n "$CURRENT" ]; then
+              ARGS+=(-f sha="$CURRENT")
+            fi
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/CHANGELOG.md" "${ARGS[@]}" > /dev/null
+            echo "Committed CHANGELOG.md as the LIECOSYS bot." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Sign the LIECOSYS bot out
+        if: always() && env.BOT_SIGNED_IN == 'true'
+        run: gh api -X DELETE /installation/token > /dev/null || true
