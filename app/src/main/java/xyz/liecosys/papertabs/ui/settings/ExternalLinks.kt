@@ -1,0 +1,60 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.settings
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.core.content.pm.PackageInfoCompat
+import java.security.MessageDigest
+
+object ExternalLinks {
+    const val SITE_URL = "https://papertabs.liecosys.xyz"
+    const val RELEASES_URL = "$SITE_URL/releases/"
+    const val LIECOSYS_URL = "https://liecosys.xyz"
+    const val GITHUB_URL = "https://github.com/LIECOSYS-TECH"
+    const val REPO_URL = "https://github.com/LIECOSYS-TECH/PaperTabs"
+    const val TERMS_URL = "$SITE_URL/legal/#terms"
+    const val PRIVACY_URL = "$SITE_URL/legal/#privacy"
+    const val AUP_URL = "$SITE_URL/legal/#aup"
+
+    fun releasesUrl(context: Context): String {
+        val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+        val name = info?.versionName.orEmpty()
+        val code = info?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 0L
+        return "$RELEASES_URL?v=${Uri.encode(name)}&vc=$code"
+    }
+
+    fun open(context: Context, url: String) {
+        if (!url.startsWith("https://")) {
+            Toast.makeText(context, "This link isn't set up yet.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            copy(context, "PaperTabs link", url)
+            Toast.makeText(context, "No browser found. Link copied.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun copy(context: Context, label: String, text: String) {
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+
+    fun signingCertSha256(context: Context): String? = runCatching {
+        PackageInfoCompat.getSignatures(context.packageManager, context.packageName)
+            .firstOrNull()
+            ?.let { sig ->
+                MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+            }
+    }.getOrNull()
+}

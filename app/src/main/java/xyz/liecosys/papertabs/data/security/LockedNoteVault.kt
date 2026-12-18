@@ -1,0 +1,214 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.data.security
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+sealed interface UnsealResult {
+    data object Ready : UnsealResult
+    data object NoScreenLock : UnsealResult
+    data object NotAuthenticated : UnsealResult
+    data class KeyLost(val message: String) : UnsealResult
+}
+
+object LockedNoteVault {
+
+    const val PREFIX = "PTL1:"
+    private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    private const val KEY_ALIAS = "papertabs_locked_root"
+    private const val PREFS_NAME = "papertabs_locked_vault"
+    private const val KEY_WRAPPED = "wrapped_locked_key_v1"
+    private const val AUTH_WINDOW_SECONDS = 15
+    private const val NONCE_LEN = 12
+    private const val TAG_BITS = 128
+    private const val DATA_KEY_LEN = 32
+
+    private val rng = SecureRandom()
+
+    @Volatile
+    private var dataKey: ByteArray? = null
+
+    fun isUnsealed(): Boolean = dataKey != null
+
+    fun isWrapped(stored: String): Boolean = stored.startsWith(PREFIX)
+
+    fun hasDataKey(context: Context): Boolean =
+        prefs(context).getString(KEY_WRAPPED, null) != null
+
+    @Synchronized
+    fun unseal(context: Context): UnsealResult {
+        if (dataKey != null) return UnsealResult.Ready
+        val appContext = context.applicationContext
+        val keyguard = appContext.getSystemService(KeyguardManager::class.java)
+        val prefs = prefs(appContext)
+        val wrapped = prefs.getString(KEY_WRAPPED, null)
+
+        if (wrapped == null) {
+            if (keyguard?.isDeviceSecure != true) return UnsealResult.NoScreenLock
+            return runCatching {
+                deleteRootKey()
+                val root = createRootKey()
+                val fresh = ByteArray(DATA_KEY_LEN).also { rng.nextBytes(it) }
+                val sealed = wrapWithRoot(root, fresh)
+                val saved = prefs.edit().putString(KEY_WRAPPED, sealed).commit()
+                if (!saved) {
+                    fresh.fill(0)
+                    error("Could not save the locked-note key.")
+                }
+                dataKey = fresh
+                UnsealResult.Ready
+            }.getOrElse { classify(it) }
+        }
+
+        val root = runCatching { existingRootKey() }.getOrNull()
+            ?: return UnsealResult.KeyLost(
+                "The key for locked notes is gone. This happens when the phone's screen lock is removed."
+            )
+        return runCatching {
+            val key = unwrapWithRoot(root, wrapped)
+            if (key.size != DATA_KEY_LEN) {
+                key.fill(0)
+                error("The locked-note key has the wrong length.")
+            }
+            dataKey = key
+            UnsealResult.Ready
+        }.getOrElse { classify(it) }
+    }
+
+    @Synchronized
+    fun seal() {
+        dataKey?.fill(0)
+        dataKey = null
+        xyz.liecosys.papertabs.data.repository.DecryptCache.clear()
+    }
+
+    fun wrap(inner: String, aad: String): String? {
+        if (inner.isEmpty()) return ""
+        val key = dataKey ?: return null
+        return runCatching {
+            val nonce = ByteArray(NONCE_LEN).also { rng.nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
+            cipher.updateAAD(aadBytes(aad))
+            val ct = cipher.doFinal(inner.toByteArray(StandardCharsets.UTF_8))
+            PREFIX + Base64.encodeToString(nonce + ct, Base64.NO_WRAP)
+        }.getOrNull()
+    }
+
+    fun unwrap(stored: String, aad: String): String? {
+        if (!isWrapped(stored)) return stored
+        val key = dataKey ?: return null
+        return runCatching {
+            val blob = Base64.decode(stored.removePrefix(PREFIX), Base64.NO_WRAP)
+            require(blob.size > NONCE_LEN + TAG_BITS / 8)
+            val nonce = blob.copyOfRange(0, NONCE_LEN)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
+            cipher.updateAAD(aadBytes(aad))
+            val plain = cipher.doFinal(blob, NONCE_LEN, blob.size - NONCE_LEN)
+            String(plain, StandardCharsets.UTF_8).also { plain.fill(0) }
+        }.getOrNull()
+    }
+
+    @Synchronized
+    fun wipe(context: Context) {
+        seal()
+        prefs(context.applicationContext).edit().clear().commit()
+        runCatching { deleteRootKey() }
+    }
+
+    private fun aadBytes(aad: String): ByteArray = "locked:$aad".toByteArray(StandardCharsets.UTF_8)
+
+    private fun classify(err: Throwable): UnsealResult {
+        var cause: Throwable? = err
+        while (cause != null) {
+            if (cause is android.security.keystore.UserNotAuthenticatedException) return UnsealResult.NotAuthenticated
+            if (cause is android.security.keystore.KeyPermanentlyInvalidatedException) {
+                return UnsealResult.KeyLost("The key for locked notes was invalidated by a change to the phone's screen lock.")
+            }
+            cause = cause.cause
+        }
+        return UnsealResult.KeyLost(err.message ?: "Could not open the key for locked notes.")
+    }
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+
+    private fun existingRootKey(): SecretKey? =
+        (keyStore().getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+
+    private fun deleteRootKey() {
+        val ks = keyStore()
+        if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS)
+    }
+
+    private fun spec(strongBox: Boolean): KeyGenParameterSpec {
+        val builder = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .setUserAuthenticationRequired(true)
+            .setInvalidatedByBiometricEnrollment(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setUserAuthenticationParameters(
+                AUTH_WINDOW_SECONDS,
+                KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            builder.setUserAuthenticationValidityDurationSeconds(AUTH_WINDOW_SECONDS)
+        }
+        if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setIsStrongBoxBacked(true)
+        }
+        return builder.build()
+    }
+
+    private fun createRootKey(): SecretKey {
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        return runCatching {
+            generator.init(spec(strongBox = true))
+            generator.generateKey()
+        }.getOrElse {
+            generator.init(spec(strongBox = false))
+            generator.generateKey()
+        }
+    }
+
+    private fun wrapWithRoot(root: SecretKey, data: ByteArray): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, root)
+        val iv = cipher.iv
+        val ct = cipher.doFinal(data)
+        return Base64.encodeToString(byteArrayOf(iv.size.toByte()) + iv + ct, Base64.NO_WRAP)
+    }
+
+    private fun unwrapWithRoot(root: SecretKey, wrapped: String): ByteArray {
+        val combined = Base64.decode(wrapped, Base64.NO_WRAP)
+        require(combined.isNotEmpty())
+        val ivLen = combined[0].toInt() and 0xFF
+        require(ivLen == NONCE_LEN && combined.size > 1 + ivLen + TAG_BITS / 8)
+        val iv = combined.copyOfRange(1, 1 + ivLen)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, root, GCMParameterSpec(TAG_BITS, iv))
+        return cipher.doFinal(combined, 1 + ivLen, combined.size - 1 - ivLen)
+    }
+}

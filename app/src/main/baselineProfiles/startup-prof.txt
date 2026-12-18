@@ -1,0 +1,17 @@
+Lxyz/liecosys/papertabs/PaperTabsApp;
+Lxyz/liecosys/papertabs/MainActivity;
+Lxyz/liecosys/papertabs/data/local/PaperTabsDatabase;
+Lxyz/liecosys/papertabs/data/local/NoteDao;
+Lxyz/liecosys/papertabs/data/local/NoteEntity;
+Lxyz/liecosys/papertabs/data/local/NoteLineEntity;
+Lxyz/liecosys/papertabs/data/local/NoteWithLines;
+Lxyz/liecosys/papertabs/data/repository/NoteRepository;
+Lxyz/liecosys/papertabs/data/security/NoteCryptoVault;
+Lxyz/liecosys/papertabs/ui/board/MainBoardViewModel;
+Lxyz/liecosys/papertabs/ui/board/MainBoardUiState;
+Lxyz/liecosys/papertabs/ui/board/MainBoardScreenKt;
+Lxyz/liecosys/papertabs/ui/board/PaperNoteCardKt;
+Lxyz/liecosys/papertabs/ui/theme/PaperThemeKt;
+Lxyz/liecosys/papertabs/ui/theme/PaperTypographyKt;
+Lxyz/liecosys/papertabs/ui/theme/PaperPalette;
+Lxyz/liecosys/papertabs/ui/theme/FontStyleStore;

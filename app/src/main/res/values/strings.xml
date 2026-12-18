@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PaperTabs</string>
+    <string name="widget_name">PaperTabs</string>
+    <string name="widget_description">Pin a local note to your home screen.</string>
+    <string name="board_widget_name">PaperTabs Board</string>
+    <string name="board_widget_description">Scrollable board of your pinned and recent local notes.</string>
+    <string name="board_title">PaperTabs</string>
+    <string name="title_placeholder">Title (optional)</string>
+    <string name="add_line">+ line</string>
+    <string name="back">Back</string>
+    <string name="delete_note">Delete note</string>
+    <string name="new_note">New note</string>
+    <string name="shortcut_new_note">New Note</string>
+    <string name="tile_new_papertab">New PaperTab</string>
+    <string name="share_quick_note">Quick Note</string>
+</resources>

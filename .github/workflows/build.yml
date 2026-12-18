@@ -1,0 +1,560 @@
+name: Build Signed APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'APK build type (release is signed with the repository signing key)'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+      release_mode:
+        description: 'Create a draft test release (-test.N) or publish a release'
+        required: true
+        default: 'draft'
+        type: choice
+        options:
+          - draft
+          - publish
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for app changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.version.outputs.skip }}
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, re, subprocess
+
+          SERIES = (0, 1)
+
+          raw = subprocess.check_output(
+              ["gh", "release", "list", "--limit", "1000", "--json", "tagName,name,isDraft"],
+              text=True
+          )
+          releases = json.loads(raw)
+
+          tag_pattern = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+          sha_pattern = re.compile(r"\[([0-9a-f]{7,64})\]")
+
+
+          def code_of(major, minor, patch):
+              return major * 10000 + minor * 100 + patch
+
+
+          max_patch = -1
+          max_code = -1
+          latest_sha = ""
+
+          for rel in releases:
+              if rel.get("isDraft"):
+                  continue
+              m = tag_pattern.match(rel.get("tagName", ""))
+              if not m:
+                  continue
+              major, minor, patch = (int(x) for x in m.groups())
+              max_code = max(max_code, code_of(major, minor, patch))
+              if (major, minor) == SERIES and patch >= max_patch:
+                  max_patch = patch
+                  sha_match = sha_pattern.search(rel.get("name", "") or "")
+                  latest_sha = sha_match.group(1) if sha_match else ""
+
+          APP_FILES = {"build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
+          APP_DIRS = ("app/", "gradle/")
+
+
+          def is_app(path):
+              if path.lower().endswith((".md", ".yml", ".yaml")):
+                  return False
+              return path in APP_FILES or path.startswith(APP_DIRS)
+
+
+          files_changed = True
+          changed_files = []
+          if max_patch >= 0 and latest_sha:
+              commit_exists = subprocess.run(
+                  ["git", "cat-file", "-e", f"{latest_sha}^{{commit}}"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL
+              ).returncode == 0
+              if commit_exists:
+                  diff = subprocess.run(
+                      ["git", "diff", "--name-only", "--no-renames", "-z", latest_sha, "HEAD"],
+                      capture_output=True, text=True
+                  )
+                  if diff.returncode == 0:
+                      changed_files = [x for x in diff.stdout.split("\0") if x]
+                      files_changed = any(is_app(x) for x in changed_files)
+
+          skip = max_patch >= 0 and not files_changed
+          if skip:
+              latest = f"{SERIES[0]}.{SERIES[1]}.{max_patch}"
+              lines = f"## Build: skipped\n\nSkipped: no app changes since the last release (v{latest}, `{latest_sha[:12]}`)."
+              if changed_files:
+                  lines += "\n\nChanged non-app files:\n\n" + "\n".join(f"- `{x}`" for x in changed_files)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  summary.write(lines + "\n")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("skip=true\n")
+              print(f"Skipped: no app changes since v{latest}.")
+              raise SystemExit(0)
+
+          if max_patch < 0:
+              next_patch = 0
+          else:
+              next_patch = (max_patch + 1) if files_changed else max_patch
+
+          if next_patch > 99:
+              raise SystemExit("Patch number is above 99. Raise SERIES.")
+
+          version_code = code_of(SERIES[0], SERIES[1], next_patch)
+          if version_code < max_code:
+              raise SystemExit(f"versionCode {version_code} is below a published release ({max_code}). Raise SERIES.")
+
+          base_version = f"{SERIES[0]}.{SERIES[1]}.{next_patch}"
+          is_draft = (os.environ.get("RELEASE_MODE", "draft") == "draft")
+          if is_draft:
+              draft_pattern = re.compile(r"^v?" + re.escape(base_version) + r"-test(?:\.(\d+))?(?:\.\d+)?$")
+              test_no = 0
+              for rel in releases:
+                  dm = draft_pattern.match(rel.get("tagName", ""))
+                  if dm:
+                      test_no = max(test_no, int(dm.group(1) or 1))
+              version_name = f"{base_version}-test.{test_no + 1}"
+          else:
+              version_name = base_version
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version_name={version_name}\n")
+              out.write(f"version_code={version_code}\n")
+              out.write("skip=false\n")
+              out.write(f"files_changed={str(files_changed).lower()}\n")
+
+          print(f"Resolved version: {version_name} (code {version_code}), files_changed={files_changed}")
+          PYEOF
+
+  build-and-release:
+    name: Build Signed APK & Create Release
+    needs: check
+    if: needs.check.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version_name: ${{ needs.check.outputs.version_name }}
+      version_code: ${{ needs.check.outputs.version_code }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check publish inputs
+        if: inputs.release_mode == 'publish'
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          if [ "$BUILD_TYPE" != "release" ]; then
+            echo "::error::Only release builds can be published."
+            exit 1
+          fi
+          if [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::Publish only from $DEFAULT_BRANCH."
+            exit 1
+          fi
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Set the SIGNING_CERT_SHA256 variable before publishing."
+            exit 1
+          fi
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Android SDK 37.2 platform & build-tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/android-37*
+            ${{ env.ANDROID_HOME }}/build-tools/37*
+          key: android-sdk-37.2-${{ runner.os }}
+
+      - name: Set up Gradle (with fast Actions build & dependency cache)
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
+
+      - name: Ensure Android SDK licenses are accepted
+        run: |
+          if [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Decode release signing keystore
+        if: inputs.build_type == 'release'
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing SIGNING_KEYSTORE_BASE64 secret in repository Action Secrets."
+            exit 1
+          fi
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP_DIR/papertabs-release.jks"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP_DIR/papertabs-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          VNAME: ${{ needs.check.outputs.version_name }}
+          VCODE: ${{ needs.check.outputs.version_code }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          if [ "$BUILD_TYPE" = "release" ]; then
+            ./gradlew :app:kspDebugKotlin --rerun :app:testDebugUnitTest :app:assembleRelease --build-cache --no-daemon -PversionName="$VNAME" -PversionCode="$VCODE"
+            RAW_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          else
+            ./gradlew :app:kspDebugKotlin --rerun :app:testDebugUnitTest :app:assembleDebug --build-cache --no-daemon -PversionName="$VNAME" -PversionCode="$VCODE"
+            RAW_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          fi
+          test -f "$RAW_APK"
+          NAMED_APK="$RUNNER_TEMP_DIR/PaperTabs-v${VNAME}-${BUILD_TYPE}.apk"
+          cp "$RAW_APK" "$NAMED_APK"
+          echo "APK_PATH=$NAMED_APK" >> "$GITHUB_ENV"
+
+      - name: Check Room schemas
+        id: schema_check
+        run: |
+          CHANGES=$(git status --porcelain --untracked-files=all -- app/schemas)
+          if [ -z "$CHANGES" ]; then
+            exit 0
+          fi
+          echo "$CHANGES"
+          EDITED=$(echo "$CHANGES" | grep -v '^?? ' || true)
+          if [ -n "$EDITED" ]; then
+            echo "::error::A committed Room schema changed. Bump the database version and add the new schema instead of editing an old one. The room-schemas artifact has what was generated."
+          else
+            echo "::error::A Room schema is missing from the repository. Download the room-schemas artifact, commit the new file under app/schemas, and run the build again."
+          fi
+          exit 1
+
+      - name: Upload Room schemas
+        if: failure() && steps.schema_check.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: room-schemas
+          path: app/schemas
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Check network permissions
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
+          PERMS=$("${BUILD_TOOLS_DIR}aapt2" dump permissions "$APK_PATH")
+          echo "$PERMS"
+          if echo "$PERMS" | grep -qE "android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)'"; then
+            echo "::error::The APK requests a network permission."
+            exit 1
+          fi
+
+      - name: Generate release notes (Conventional Commits)
+        env:
+          VNAME: ${{ needs.check.outputs.version_name }}
+        run: python3 .github/scripts/release_notes.py --version "$VNAME" --notes RELEASE_NOTES.md
+
+      - name: Create release with APK
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VNAME: ${{ needs.check.outputs.version_name }}
+          VCODE: ${{ needs.check.outputs.version_code }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          SHORT_SHA=$(printf "%.12s" "$COMMIT_SHA")
+          TAG="v${VNAME}"
+          if [ "$RELEASE_MODE" = "draft" ] && gh release view "$TAG" >/dev/null 2>&1; then
+            TAG="v${VNAME}.${RUN_NUMBER}"
+          fi
+          if [ ! -s RELEASE_NOTES.md ]; then
+            echo "No user-facing changes since the previous release." > RELEASE_NOTES.md
+          fi
+          CERT_LINE=""
+          if [ "$BUILD_TYPE" = "release" ]; then
+            BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
+            CERT_SHA256=$("${BUILD_TOOLS_DIR}apksigner" verify --print-certs "$APK_PATH" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
+            if [ -z "$CERT_SHA256" ]; then
+              echo "::error::Could not read the APK signing certificate."
+              exit 1
+            fi
+            if [ -n "$EXPECTED_CERT_SHA256" ] && [ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "::error::APK is signed with an unexpected key: $CERT_SHA256"
+              exit 1
+            fi
+            CERT_LINE="Signing certificate SHA-256: ${CERT_SHA256}"
+          fi
+          {
+            echo
+            echo "---"
+            echo "Build type: ${BUILD_TYPE} | versionCode ${VCODE}"
+            echo "Commit: ${COMMIT_SHA}"
+            if [ -n "$CERT_LINE" ]; then
+              echo "$CERT_LINE"
+            fi
+            echo "APK SHA-256: $(sha256sum "$APK_PATH" | awk '{print $1}')"
+          } >> RELEASE_NOTES.md
+          ARGS=(--target "$COMMIT_SHA" --title "PaperTabs v${VNAME} (${BUILD_TYPE}) [${SHORT_SHA}]" --notes-file RELEASE_NOTES.md --draft)
+          gh release create "$TAG" "$APK_PATH" "${ARGS[@]}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Write release manifest
+        if: inputs.build_type == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VNAME: ${{ needs.check.outputs.version_name }}
+          VCODE: ${{ needs.check.outputs.version_code }}
+          RELEASES_HOST: papertabs.liecosys.xyz
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
+          CERT_SHA256=$("${BUILD_TOOLS_DIR}apksigner" verify --print-certs "$APK_PATH" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
+          MIN_SDK=$("${BUILD_TOOLS_DIR}aapt2" dump badging "$APK_PATH" | grep -m1 -oE "^(min)?[sS]dkVersion:'[0-9]+'" | grep -oE '[0-9]+' || true)
+          if [ -z "$MIN_SDK" ]; then
+            MIN_SDK=$("${BUILD_TOOLS_DIR}aapt2" dump xmltree --file AndroidManifest.xml "$APK_PATH" | grep -m1 'minSdkVersion' | grep -oE '=[0-9]+' | tr -d '=' || true)
+          fi
+          if [ -z "$CERT_SHA256" ] || [ -z "$MIN_SDK" ]; then
+            echo "::error::Could not read the signing certificate or minSdk from the APK."
+            exit 1
+          fi
+          APK_SHA256=$(sha256sum "$APK_PATH" | awk '{print $1}')
+          APK_SIZE=$(stat -c %s "$APK_PATH")
+          export CERT_SHA256 MIN_SDK APK_SHA256 APK_SIZE
+          python3 - << 'PYEOF'
+          import json, os, datetime
+          notes = open("RELEASE_NOTES.md", encoding="utf-8").read().split("\n---\n")[0].strip()
+          v = os.environ["VNAME"]
+          data = {
+              "versionName": v,
+              "versionCode": int(os.environ["VCODE"]),
+              "apkUrl": f"https://{os.environ['RELEASES_HOST']}/download/PaperTabs-v{v}.apk",
+              "apkSha256": os.environ["APK_SHA256"],
+              "apkSize": int(os.environ["APK_SIZE"]),
+              "signingCertSha256": os.environ["CERT_SHA256"],
+              "minSdk": int(os.environ["MIN_SDK"]),
+              "releasedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "changelog": notes,
+          }
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "latest.json"), "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          PYEOF
+          gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --clobber
+
+      - name: Remove signing keystore
+        if: always()
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          KS="$RUNNER_TEMP_DIR/papertabs-release.jks"
+          if [ -f "$KS" ]; then
+            shred -u -z "$KS" || rm -f "$KS"
+          fi
+
+  publish:
+    name: Publish release
+    needs: build-and-release
+    if: inputs.release_mode == 'publish' && inputs.build_type == 'release' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.build-and-release.outputs.tag }}
+      VNAME: ${{ needs.build-and-release.outputs.version_name }}
+      VCODE: ${{ needs.build-and-release.outputs.version_code }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download draft release
+        run: |
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh release download "$TAG" --pattern '*.apk' --pattern 'latest.json' --dir "$RUNNER_TEMP/rel"
+          gh release view "$TAG" --json body --jq .body > RELEASE_NOTES.md
+          echo "APK_PATH=$(ls "$RUNNER_TEMP"/rel/*.apk | head -n 1)" >> "$GITHUB_ENV"
+          echo "MANIFEST=$RUNNER_TEMP/rel/latest.json" >> "$GITHUB_ENV"
+
+      - name: Verify release files
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          python3 - << 'PYEOF'
+          import hashlib, json, os, sys
+          m = json.load(open(os.environ["MANIFEST"], encoding="utf-8"))
+          h = hashlib.sha256(open(os.environ["APK_PATH"], "rb").read()).hexdigest()
+          problems = []
+          if m["apkSha256"] != h:
+              problems.append("APK hash doesn't match latest.json")
+          if m["versionCode"] != int(os.environ["VCODE"]):
+              problems.append("versionCode doesn't match")
+          expected = os.environ.get("EXPECTED_CERT_SHA256", "")
+          if expected and m["signingCertSha256"] != expected:
+              problems.append("signing key doesn't match SIGNING_CERT_SHA256")
+          for p in problems:
+              print(f"::error::{p}")
+          sys.exit(1 if problems else 0)
+          PYEOF
+
+      - name: Check workflows still match the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          CHANGED=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...${DEFAULT_BRANCH}" --jq '[.files[]?.filename | select(startswith(".github/workflows/"))] | join(" ")')
+          if [ -n "$CHANGED" ]; then
+            echo "::error::$DEFAULT_BRANCH changed workflow files during this run ($CHANGED), so GitHub won't let this run create the release tag. Run the build again."
+            exit 1
+          fi
+
+      - name: Check R2 settings
+        id: r2
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_KEY: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          READY=true
+          for value in "$R2_ACCOUNT_ID" "$R2_BUCKET" "$R2_KEY" "$R2_SECRET"; do
+            case "$value" in
+              ""|__*) READY=false ;;
+            esac
+          done
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          if [ "$READY" = "false" ]; then
+            echo "R2 isn't set up yet: skipped the R2 upload. The GitHub release is still published." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload to R2
+        if: steps.r2.outputs.ready == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: https://${{ vars.R2_ACCOUNT_ID }}.eu.r2.cloudflarestorage.com
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          s3() { aws s3api --endpoint-url "$R2_ENDPOINT" "$@"; }
+          WORK="$RUNNER_TEMP/r2"
+          mkdir -p "$WORK"
+          APK_SHA256=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["apkSha256"])' "$MANIFEST")
+          KEY="releases/PaperTabs-v${VNAME}.apk"
+          if s3 get-object --bucket "$R2_BUCKET" --key releases/latest.json "$WORK/prev.json" >/dev/null 2>&1; then
+            PREV_CODE=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["versionCode"])' "$WORK/prev.json")
+            if [ "$PREV_CODE" -gt "$VCODE" ]; then
+              echo "::error::R2 already has versionCode $PREV_CODE, higher than $VCODE."
+              exit 1
+            fi
+          fi
+          if s3 head-object --bucket "$R2_BUCKET" --key "$KEY" >/dev/null 2>&1; then
+            s3 get-object --bucket "$R2_BUCKET" --key "$KEY" "$WORK/existing.apk" >/dev/null
+            if [ "$(sha256sum "$WORK/existing.apk" | awk '{print $1}')" != "$APK_SHA256" ]; then
+              echo "::error::$KEY is already in R2 with different contents."
+              exit 1
+            fi
+          else
+            s3 put-object --bucket "$R2_BUCKET" --key "$KEY" --body "$APK_PATH" \
+              --content-type application/vnd.android.package-archive \
+              --cache-control "public, max-age=31536000, immutable" \
+              --if-none-match '*' >/dev/null
+            s3 get-object --bucket "$R2_BUCKET" --key "$KEY" "$WORK/check.apk" >/dev/null
+            if [ "$(sha256sum "$WORK/check.apk" | awk '{print $1}')" != "$APK_SHA256" ]; then
+              echo "::error::The R2 copy of the APK doesn't match."
+              exit 1
+            fi
+          fi
+          if ! s3 head-object --bucket "$R2_BUCKET" --key "releases/v${VNAME}.json" >/dev/null 2>&1; then
+            s3 put-object --bucket "$R2_BUCKET" --key "releases/v${VNAME}.json" --body "$MANIFEST" \
+              --content-type application/json --if-none-match '*' >/dev/null
+          fi
+          s3 get-object --bucket "$R2_BUCKET" --key SHA256SUMS "$WORK/SHA256SUMS" >/dev/null 2>&1 || : > "$WORK/SHA256SUMS"
+          LINE="$APK_SHA256  PaperTabs-v${VNAME}.apk"
+          grep -qxF "$LINE" "$WORK/SHA256SUMS" || echo "$LINE" >> "$WORK/SHA256SUMS"
+          s3 put-object --bucket "$R2_BUCKET" --key SHA256SUMS --body "$WORK/SHA256SUMS" \
+            --content-type "text/plain; charset=utf-8" --cache-control "no-cache" >/dev/null
+          s3 put-object --bucket "$R2_BUCKET" --key releases/latest.json --body "$MANIFEST" \
+            --content-type application/json --cache-control "no-cache" >/dev/null
+          echo "Uploaded PaperTabs v${VNAME} to R2." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the GitHub release
+        run: gh release edit "$TAG" --draft=false --latest
+
+      - name: Update CHANGELOG.md
+        run: python3 .github/scripts/release_notes.py --version "$VNAME" --notes RELEASE_NOTES.md --changelog CHANGELOG.md
+
+      - name: Commit CHANGELOG.md
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "CHANGELOG.md unchanged."
+          else
+            git commit -m "chore(release): update changelog for v${VNAME}"
+            REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            git pull --rebase "$REMOTE" "$DEFAULT_BRANCH"
+            git push "$REMOTE" "HEAD:${DEFAULT_BRANCH}"
+          fi
