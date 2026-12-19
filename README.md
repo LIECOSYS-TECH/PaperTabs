@@ -21,6 +21,7 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 PaperTabs works offline by design. It declares no network permissions, so the app cannot send notes, metadata, or telemetry over the network:
 
 - **Zero Network Access** — `INTERNET` and `ACCESS_NETWORK_STATE` are not declared anywhere in `AndroidManifest.xml`, and system cloud backups (`allowBackup`) are disabled.
+  Every release build also runs a check in the public GitHub Actions workflow: the build fails if the finished APK declares a network permission.
 - **Keystore-Protected Vault** — Note titles, lines, and folder names are encrypted at rest with three stacked ciphers (`XChaCha20-Poly1305`, `Serpent-256-GCM`, `AES-256-GCM`) under a random key that only the Android Keystore can unwrap (StrongBox when available).
 - **Encrypted `.ptabs` Backups** — Passphrase-protected exports use Argon2id key derivation (`t=3`, `64 MiB`, `p=1`) and cascaded `XChaCha20-Poly1305` → `AES-256-GCM`, checked by decrypting again after export.
 - **App & Note Locks** — Optional biometric or device-credential lock for the whole app or single notes. Screenshot and screen-recording blocking (`FLAG_SECURE`) is on by default and can be turned off in Settings.
