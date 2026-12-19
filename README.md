@@ -30,7 +30,7 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 ## Known Limitations
 
 - The interface is English only; strings are not yet translatable.
-- Note metadata (colors, pin and lock flags, folders, timestamps, reminder times) is stored unencrypted. See [SECURITY.md](SECURITY.md).
+- Note metadata (colors, pin and lock flags, which folder a note is in, timestamps, reminder times) is stored unencrypted. Folder names themselves are encrypted. See [SECURITY.md](SECURITY.md).
 - Reminders can arrive late on Android 14+ unless you allow "Alarms & reminders" for PaperTabs.
 - Markdown .zip exports and PNG shares are not encrypted; only .ptabs backups are.
 
@@ -48,7 +48,7 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 
 ## Installing
 
-Download the latest APK from [papertabs.liecosys.xyz](https://papertabs.liecosys.xyz/releases/) or this repository's [Releases](https://github.com/LIECOSYS-TECH/PaperTabs/releases) page and install it. Android will ask you to allow installs from your browser or file manager the first time. Each release lists its changes.
+Download the latest APK from [papertabs.liecosys.xyz](https://papertabs.liecosys.xyz/releases/) or this repository's [Releases](https://github.com/LIECOSYS-TECH/PaperTabs/releases) page and install it. Android will ask you to allow installs from your browser or file manager the first time. Each release lists its changes. Release APKs are built and published by this repository's public GitHub Actions workflows, and the build fails if the finished APK declares a network permission.
 
 ## Verifying a download
 
