@@ -69,11 +69,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -243,7 +246,8 @@ fun MainBoardScreen(
 
     var draggingNoteId by remember { mutableStateOf<Long?>(null) }
     var heldNoteId by remember { mutableStateOf<Long?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var dragStartSlot by remember { mutableStateOf(Offset.Zero) }
+    var dragTotal by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(draggingNoteId) {
         val activeId = draggingNoteId ?: return@LaunchedEffect
@@ -251,7 +255,7 @@ fun MainBoardScreen(
             val layout = gridState.layoutInfo
             val item = layout.visibleItemsInfo.firstOrNull { it.key == activeId }
             if (item != null) {
-                val itemTop = item.offset.y + dragOffset.y
+                val itemTop = dragStartSlot.y + dragTotal.y
                 val itemBottom = itemTop + item.size.height
                 val edgeThreshold = 140f
                 val delta = when {
@@ -259,12 +263,7 @@ fun MainBoardScreen(
                     itemBottom > layout.viewportEndOffset - edgeThreshold -> 24f
                     else -> 0f
                 }
-                if (delta != 0f) {
-                    val consumed = gridState.scrollBy(delta)
-                    if (consumed != 0f) {
-                        dragOffset = Offset(dragOffset.x, dragOffset.y + consumed)
-                    }
-                }
+                if (delta != 0f) gridState.scrollBy(delta)
             }
             kotlinx.coroutines.delay(16L)
         }
@@ -487,20 +486,25 @@ fun MainBoardScreen(
                                     )
                                 }
                             }
-                            Column {
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
                                 val headerTitle = when (val f = activeFolderFilter) {
                                     is FolderFilter.All -> stringResource(R.string.board_title)
                                     is FolderFilter.Unfiled -> "Unfiled"
                                     is FolderFilter.Folder -> uiState.folders.firstOrNull { it.id == f.folderId }?.name
                                         ?: stringResource(R.string.board_title)
                                 }
+                                var titleSize by remember(headerTitle) { mutableFloatStateOf(26f) }
                                 Text(
                                     text = headerTitle,
                                     style = MaterialTheme.typography.headlineLarge.copy(
-                                        fontSize = 26.sp,
+                                        fontSize = titleSize.sp,
                                         color = PaperPalette.PrimaryInk
                                     ),
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    onTextLayout = { result ->
+                                        if (result.didOverflowWidth && titleSize > 16f) titleSize -= 1f
+                                    }
                                 )
                                 val noteCountLabel = when (displayedNotes.size) {
                                     0 -> "Local board · Empty"
@@ -1149,70 +1153,73 @@ fun MainBoardScreen(
                                     } while (ev.changes.any { it.pressed })
                                     if (heldNoteId == noteId) heldNoteId = null
                                 }
-                            }.pointerInput(noteId) {
-                                var lastSwapAtMs = 0L
-                                detectDragGestures(
-                                    onDragStart = {
-                                        if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        draggingNoteId = noteId
-                                        dragOffset = Offset.Zero
-                                        lastSwapAtMs = 0L
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragOffset += dragAmount
-
-                                        val nowMs = android.os.SystemClock.uptimeMillis()
-                                        if (nowMs - lastSwapAtMs < 90L) return@detectDragGestures
-
-                                        val currentItem = gridState.layoutInfo.visibleItemsInfo
-                                            .firstOrNull { it.key == noteId } ?: return@detectDragGestures
-                                        val currentCenterX =
-                                            currentItem.offset.x + dragOffset.x + currentItem.size.width / 2f
-                                        val currentCenterY =
-                                            currentItem.offset.y + dragOffset.y + currentItem.size.height / 2f
-
-                                        val targetItem = gridState.layoutInfo.visibleItemsInfo
-                                            .firstOrNull { candidate ->
-                                                candidate.key != noteId &&
-                                                    isPointInside(
-                                                        x = currentCenterX,
-                                                        y = currentCenterY,
-                                                        offset = candidate.offset,
-                                                        size = candidate.size
-                                                    )
-                                            }
-                                        if (targetItem != null) {
-                                            val targetId = targetItem.key as? Long
-                                            if (targetId != null) {
-                                                lastSwapAtMs = nowMs
-                                                if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                val deltaX = targetItem.offset.x - currentItem.offset.x
-                                                val deltaY = targetItem.offset.y - currentItem.offset.y
-                                                viewModel.moveNoteInDrag(noteId, targetId)
-                                                dragOffset = Offset(
-                                                    x = dragOffset.x - deltaX,
-                                                    y = dragOffset.y - deltaY
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        draggingNoteId = null
-                                        dragOffset = Offset.Zero
-                                        viewModel.commitDragOrder()
-                                    },
-                                    onDragCancel = {
-                                        draggingNoteId = null
-                                        dragOffset = Offset.Zero
-                                        viewModel.cancelDragOrder()
+                            }
+                        } else {
+                            Modifier
+                        }
+                        val cellCoords = remember(noteId) { arrayOfNulls<LayoutCoordinates>(1) }
+                        val dragGesture = if (canDrag) {
+                            Modifier.pointerInput(noteId) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val coords = cellCoords[0] ?: return@awaitEachGesture
+                                    val handleZone = 56.dp.toPx()
+                                    if (down.position.x < size.width - handleZone || down.position.y > handleZone) {
+                                        return@awaitEachGesture
                                     }
-                                )
+                                    val start = gridState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == noteId } ?: return@awaitEachGesture
+                                    dragStartSlot = Offset(start.offset.x.toFloat(), start.offset.y.toFloat())
+                                    dragTotal = Offset.Zero
+                                    draggingNoteId = noteId
+                                    if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    var lastRoot = coords.localToRoot(down.position)
+                                    var lastSwapAtMs = 0L
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        val rootNow = coords.localToRoot(change.position)
+                                        dragTotal += rootNow - lastRoot
+                                        lastRoot = rootNow
+                                        change.consume()
+
+                                        val layout = gridState.layoutInfo
+                                        val me = layout.visibleItemsInfo.firstOrNull { it.key == noteId } ?: continue
+                                        val nowMs = android.os.SystemClock.uptimeMillis()
+                                        if (nowMs - lastSwapAtMs < 90L) continue
+                                        val top = dragStartSlot + dragTotal
+                                        val centreX = top.x + me.size.width / 2f
+                                        val centreY = top.y + me.size.height / 2f
+                                        val target = layout.visibleItemsInfo.firstOrNull { candidate ->
+                                            candidate.key != noteId && isPointInside(
+                                                x = centreX,
+                                                y = centreY,
+                                                offset = candidate.offset,
+                                                size = candidate.size
+                                            )
+                                        }
+                                        val targetId = target?.key as? Long ?: continue
+                                        lastSwapAtMs = nowMs
+                                        if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.moveNoteInDrag(noteId, targetId)
+                                    }
+                                    draggingNoteId = null
+                                    dragTotal = Offset.Zero
+                                    viewModel.commitDragOrder()
+                                }
                             }
                         } else {
                             Modifier
                         }
 
+                        Box(
+                            modifier = Modifier
+                                .then(if (!isDragging) Modifier.animateItem() else Modifier)
+                                .zIndex(if (isDragging) 1f else 0f)
+                                .onGloballyPositioned { cellCoords[0] = it }
+                                .then(dragGesture)
+                        ) {
                         PaperNoteCard(
                             noteWithLines = noteWithLines,
                             isDragging = isDragging || heldNoteId == noteId,
@@ -1262,18 +1269,20 @@ fun MainBoardScreen(
                                     onOpenNote(noteId)
                                 }
                             },
-                            modifier = Modifier
-                                .then(if (!isDragging) Modifier.animateItem() else Modifier)
-                                .zIndex(if (isDragging) 1f else 0f)
-                                .graphicsLayer {
-                                    scaleX = dragScale
-                                    scaleY = dragScale
-                                    if (isDragging) {
-                                        translationX = dragOffset.x
-                                        translationY = dragOffset.y
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = dragScale
+                                scaleY = dragScale
+                                if (isDragging) {
+                                    val slot = gridState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == noteId }?.offset
+                                    if (slot != null) {
+                                        translationX = dragStartSlot.x + dragTotal.x - slot.x.toFloat()
+                                        translationY = dragStartSlot.y + dragTotal.y - slot.y.toFloat()
                                     }
                                 }
+                            }
                         )
+                        }
                     }
                 }
             }

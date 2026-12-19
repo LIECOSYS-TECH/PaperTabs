@@ -231,7 +231,8 @@ fun SettingsScreen(
                                         settingsScope.launch { PaperNoteWidgetUpdater.updateAll(context) }
                                         PaperSonarController.show(
                                             message = "Theme: ${mode.label}",
-                                            tone = SonarTone.NEUTRAL
+                                            tone = SonarTone.NEUTRAL,
+                                            key = "setting-theme"
                                         )
                                     }
                                     .padding(vertical = 10.dp, horizontal = 6.dp),
@@ -364,7 +365,8 @@ fun SettingsScreen(
                                         FontStyleStore.setStyle(context, style)
                                         PaperSonarController.show(
                                             message = "Font: ${style.label}",
-                                            tone = SonarTone.NEUTRAL
+                                            tone = SonarTone.NEUTRAL,
+                                            key = "setting-font"
                                         )
                                     }
                                     .padding(vertical = 10.dp, horizontal = 6.dp),
@@ -512,6 +514,7 @@ fun SettingsScreen(
                                 FontStyleStore.setAutoSortChecked(context, enabled)
                                 PaperSonarController.show(
                                     message = if (enabled) "Checked items move to the bottom" else "Checked items stay in place",
+                                    key = "toggle-auto-sort",
                                     tone = SonarTone.NEUTRAL
                                 )
                             },
@@ -550,6 +553,7 @@ fun SettingsScreen(
                                 FontStyleStore.setHideLockedTitles(context, enabled)
                                 PaperSonarController.show(
                                     message = if (enabled) "Locked titles hidden in alerts & Trash" else "Locked titles visible",
+                                    key = "toggle-hide-titles",
                                     tone = SonarTone.NEUTRAL
                                 )
                             },
@@ -588,6 +592,7 @@ fun SettingsScreen(
                                 FontStyleStore.setFlagSecureEnabled(context, enabled)
                                 PaperSonarController.show(
                                     message = if (enabled) "Screenshots & recents preview blocked" else "Screenshots allowed",
+                                    key = "toggle-screenshots",
                                     tone = SonarTone.NEUTRAL
                                 )
                             },
@@ -626,6 +631,7 @@ fun SettingsScreen(
                                 if (enabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 PaperSonarController.show(
                                     message = if (enabled) "Haptic feedback on" else "Haptic feedback off",
+                                    key = "toggle-haptics",
                                     tone = SonarTone.NEUTRAL
                                 )
                             },
@@ -777,6 +783,11 @@ fun SettingsScreen(
                                     .paperSelected(selected, swatch.name)
                                     .paperPress(pressScale = 0.85f, role = Role.RadioButton) {
                                         FontStyleStore.setDefaultNoteColor(context, swatch.hex)
+                                        PaperSonarController.show(
+                                            message = "Default color: ${swatch.name}",
+                                            tone = SonarTone.NEUTRAL,
+                                            key = "setting-default-color"
+                                        )
                                     }
                             )
                         }
@@ -811,6 +822,11 @@ fun SettingsScreen(
                                     )
                                     .paperPress(pressScale = 0.92f) {
                                         FontStyleStore.setTrashRetentionDays(context, days)
+                                        PaperSonarController.show(
+                                            message = "Auto-purge after $days ${if (days == 1) "day" else "days"}",
+                                            tone = SonarTone.NEUTRAL,
+                                            key = "setting-auto-purge"
+                                        )
                                     }
                                     .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center

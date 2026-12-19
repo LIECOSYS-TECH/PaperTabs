@@ -884,6 +884,7 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
                                     detectVerticalDragGestures(
                                         onDragStart = {
                                             if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.beginLineDrag()
                                             draggingLineKey = line.clientKey
                                             dragOffsetY = 0f
                                         },
@@ -902,19 +903,21 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
 
                                             if (dragOffsetY > threshold && currentIndex < linesSnapshot.lastIndex) {
                                                 if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                viewModel.moveLine(currentIndex, currentIndex + 1)
+                                                viewModel.moveLineDuringDrag(currentIndex, currentIndex + 1)
                                                 dragOffsetY -= stepPx
                                             } else if (dragOffsetY < -threshold && currentIndex > 0) {
                                                 if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                viewModel.moveLine(currentIndex, currentIndex - 1)
+                                                viewModel.moveLineDuringDrag(currentIndex, currentIndex - 1)
                                                 dragOffsetY += stepPx
                                             }
                                         },
                                         onDragEnd = {
+                                            viewModel.endLineDrag(cancelled = false)
                                             draggingLineKey = null
                                             dragOffsetY = 0f
                                         },
                                         onDragCancel = {
+                                            viewModel.endLineDrag(cancelled = true)
                                             draggingLineKey = null
                                             dragOffsetY = 0f
                                         }

@@ -141,7 +141,7 @@ fun FolderDrawerContent(
         }
 
         DrawerNavItem(
-            label = "All Stickies",
+            label = "All Notes",
             count = notes.size,
             selected = activeFilter is FolderFilter.All,
             onClick = { onSelectFilter(FolderFilter.All) }

@@ -596,9 +596,17 @@ class NoteEditorViewModel(
         flushSave()
     }
 
-    fun moveLine(fromIndex: Int, toIndex: Int) {
+    private var lineDragBase: EditorSnapshot? = null
+
+    fun beginLineDrag() {
+        if (!canEdit || lineDragBase != null) return
+        val state = _uiState.value
+        if (!state.isLoaded || state.decryptionError || state.notFoundError) return
+        lineDragBase = EditorSnapshot(state.title, state.colorHex, state.lines)
+    }
+
+    fun moveLineDuringDrag(fromIndex: Int, toIndex: Int) {
         if (!canEdit || fromIndex == toIndex) return
-        pushUndoSnapshot()
         _uiState.update { state ->
             val mutable = state.lines.toMutableList()
             if (fromIndex !in mutable.indices || toIndex !in mutable.indices) return@update state
@@ -606,6 +614,22 @@ class NoteEditorViewModel(
             mutable.add(toIndex, item)
             state.copy(lines = mutable)
         }
+    }
+
+    fun endLineDrag(cancelled: Boolean) {
+        val base = lineDragBase ?: return
+        lineDragBase = null
+        val current = _uiState.value
+        if (current.lines == base.lines) return
+        if (cancelled) {
+            _uiState.update { it.copy(lines = base.lines) }
+            return
+        }
+        undoStack.addLast(base)
+        if (undoStack.size > 40) undoStack.removeFirst()
+        redoStack.clear()
+        lastEditWasText = false
+        _uiState.update { it.copy(canUndo = true, canRedo = false) }
         markDirty()
     }
 

@@ -179,20 +179,19 @@ object PaperSonarController {
                 (source != null && it.source == source) || it.message == message
             }
             if (match != null) {
-                list.map {
-                    if (it.uid != match.uid) it else it.copy(
-                        source = source ?: it.source,
-                        message = message,
-                        tone = tone,
-                        morphIcon = resolvedMorph,
-                        actionLabel = actionLabel,
-                        onAction = onAction,
-                        rewindCount = rewindCount,
-                        durationMs = duration,
-                        version = it.version + 1,
-                        leaving = false
-                    )
-                }
+                val updated = match.copy(
+                    source = source ?: match.source,
+                    message = message,
+                    tone = tone,
+                    morphIcon = resolvedMorph,
+                    actionLabel = actionLabel,
+                    onAction = onAction,
+                    rewindCount = rewindCount,
+                    durationMs = duration,
+                    version = match.version + 1,
+                    leaving = false
+                )
+                listOf(updated) + list.filter { it.uid != match.uid }
             } else {
                 val fresh = SonarToast(
                     uid = uids.incrementAndGet(),
@@ -430,6 +429,21 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
     }
 }
 
+private class TextEdges(val prefix: String, val middle: String, val suffix: String)
+
+private fun textEdges(from: String, to: String): TextEdges {
+    val shorter = minOf(from.length, to.length)
+    var head = 0
+    while (head < shorter && from[head] == to[head]) head++
+    var tail = 0
+    while (tail < shorter - head && from[from.length - 1 - tail] == to[to.length - 1 - tail]) tail++
+    return TextEdges(
+        prefix = to.substring(0, head),
+        middle = to.substring(head, to.length - tail),
+        suffix = to.substring(to.length - tail)
+    )
+}
+
 @Composable
 private fun SonarCard(
     toast: SonarToast,
@@ -452,6 +466,12 @@ private fun SonarCard(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val textHolder = remember(toast.uid) { arrayOf(toast.text) }
+    val edges = remember(toast.text) {
+        val computed = textEdges(textHolder[0], toast.text)
+        textHolder[0] = toast.text
+        computed
+    }
     val dot = with(density) { 34.dp.toPx() }
     val radius = with(density) { 16.dp.toPx() }
     val stackStep = with(density) { 10.dp.toPx() }
@@ -473,10 +493,10 @@ private fun SonarCard(
                 appear.animateTo(1f, tween(150))
             } else {
                 launch { appear.animateTo(1f, tween(80)) }
-                fall.animateTo(1f, tween(280, easing = GRAVITY))
+                fall.animateTo(1f, tween(200, easing = GRAVITY))
                 launch {
-                    delay(380)
-                    content.animateTo(1f, tween(300))
+                    delay(110)
+                    content.animateTo(1f, tween(240))
                 }
                 shapeAnim.animateTo(1f, tween(620, easing = EASE))
             }
@@ -484,10 +504,10 @@ private fun SonarCard(
             if (reduced) {
                 appear.animateTo(0f, tween(150))
             } else {
-                content.animateTo(0f, tween(160))
-                shapeAnim.animateTo(0f, tween(560, easing = EASE))
-                launch { delay(220); appear.animateTo(0f, tween(80)) }
-                fall.animateTo(0f, tween(300, easing = RISE))
+                launch { content.animateTo(0f, tween(140)) }
+                shapeAnim.animateTo(0f, tween(620, easing = EASE))
+                launch { delay(120); appear.animateTo(0f, tween(80)) }
+                fall.animateTo(0f, tween(200, easing = RISE))
             }
             PaperSonarController.remove(toast.uid)
         }
@@ -501,9 +521,8 @@ private fun SonarCard(
     }
 
     val stackSpec = if (reduced) snap<Float>() else tween(340, easing = EASE)
-    val collapsedBack = !fanned && index > 0
-    val boxW by animateFloatAsState(if (collapsedBack) front.w else sizing.w, stackSpec, label = "sonarW")
-    val boxH by animateFloatAsState(if (collapsedBack) front.h else sizing.h, stackSpec, label = "sonarH")
+    val boxW by animateFloatAsState(sizing.w, stackSpec, label = "sonarW")
+    val boxH by animateFloatAsState(sizing.h, stackSpec, label = "sonarH")
     val stackScale by animateFloatAsState(if (fanned) 1f else Math.pow(0.95, idx.toDouble()).toFloat(), stackSpec, label = "sonarScale")
     val stackDy by animateFloatAsState(if (fanned) fanDy else stackStep * idx, stackSpec, label = "sonarDy")
     val stackAlpha by animateFloatAsState(
@@ -679,26 +698,35 @@ private fun SonarCard(
                 )
                 Box(Modifier.width(10.dp))
             }
-            AnimatedContent(
-                targetState = toast.text,
-                transitionSpec = {
-                    val t: ContentTransform = if (reduced) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        (fadeIn(tween(260, delayMillis = 60)) +
-                            slideInVertically(tween(260, delayMillis = 60, easing = EASE)) { six }) togetherWith
-                            (fadeOut(tween(200)) +
-                                slideOutVertically(tween(200, easing = EASE)) { -six })
+            Row(
+                modifier = Modifier.requiredWidth(with(density) { textWidthOf(toast.text).toDp() + 2.dp }),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (edges.prefix.isNotEmpty()) {
+                    Text(text = edges.prefix, style = textStyle, softWrap = false)
+                }
+                AnimatedContent(
+                    targetState = edges.middle,
+                    transitionSpec = {
+                        val t: ContentTransform = if (reduced) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(tween(260, delayMillis = 60)) +
+                                slideInVertically(tween(260, delayMillis = 60, easing = EASE)) { six }) togetherWith
+                                (fadeOut(tween(200)) +
+                                    slideOutVertically(tween(200, easing = EASE)) { -six })
+                        }
+                        t.using(SizeTransform(clip = false) { _, _ -> snap() })
+                    },
+                    label = "sonarText"
+                ) { mid ->
+                    if (mid.isNotEmpty()) {
+                        Text(text = mid, style = textStyle, softWrap = false)
                     }
-                    t.using(SizeTransform(clip = false) { _, _ -> snap() })
-                },
-                label = "sonarText"
-            ) { msg ->
-                Text(
-                    text = msg,
-                    style = textStyle,
-                    modifier = Modifier.requiredWidth(with(density) { textWidthOf(msg).toDp() })
-                )
+                }
+                if (edges.suffix.isNotEmpty()) {
+                    Text(text = edges.suffix, style = textStyle, softWrap = false)
+                }
             }
             val action = toast.actionLabel
             val onAction = toast.onAction

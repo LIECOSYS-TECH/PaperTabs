@@ -678,3 +678,23 @@ jobs:
       - name: Sign the LIECOSYS bot out
         if: always() && env.BOT_SIGNED_IN == 'true'
         run: gh api -X DELETE /installation/token > /dev/null || true
+
+  prune-caches:
+    name: Keep only the useful caches
+    needs: [check, build-and-release, publish]
+    if: always() && needs.check.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Delete caches that will never be restored again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        run: python3 -I .github/scripts/prune_caches.py --repo "$GITHUB_REPOSITORY" --default-ref "$DEFAULT_REF"
