@@ -1,17 +1,53 @@
 # Changelog
 
-All notable changes to **PaperTabs** are generated automatically from [Conventional Commits](https://www.conventionalcommits.org/) when a release is published.
+What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
+
+## [0.1.2] - 2026-12-24
+
+Stronger locked notes, Android 13 or newer required.
+
+### New
+- Set the self-destruct timer to any date and time, and get a warning before the note is deleted.
+- Private keyboard asks your keyboard not to learn what you type.
+- PaperTabs can suggest a strong backup passphrase and no longer accepts ones that are easy to guess.
+- Clear all data in Settings.
+
+### Changed
+- PaperTabs now needs Android 13 or newer. Version 0.1.1 stays available for older phones.
+- Titles of locked notes are now hidden on the board, in search and in reminders. You can change this in Settings.
+- Hold a note or a line for half a second to drag it, so scrolling no longer moves things.
+
+### Fixed
+- Very long notes open at once instead of freezing or crashing.
+- A start-up problem no longer pushes you to erase your notes.
+- Changes made just before leaving a note and boxes ticked on a widget are no longer lost.
+- Self-destructed notes disappear on time, also when the note is open.
+- With app lock on, a widget can still show the note you picked, and a tap opens PaperTabs.
+- Going back from a note keeps you in the folder you were in.
+
+### Security
+- A locked note closes when you leave the app or the screen turns off.
+- Text you copy from a locked note is cleared from the clipboard after a minute.
+- Recent apps hide your notes while app lock is on or a locked note is open.
+- Other apps can't draw over PaperTabs.
+- Restoring locked notes, deleting a folder that holds them or turning off a privacy setting asks for your screen lock.
 
 ## [0.1.1] - 2026-12-19
 
-### Fixes
-- Pills update in place; drag follows finger; cancelled drag restores
+Moving notes and checklist lines works properly now.
 
-### Documentation
-- Mention the network permission build check under Zero Network Access
-- Clarify which folder data is unencrypted and how releases are built
+### Changed
+- "All Stickies" is now called "All Notes".
+- Messages at the edge of the screen update in place instead of piling up.
+- Changing the default note color or the Trash time now shows a short confirmation.
+
+### Fixed
+- A note you drag stays under your finger, also while the board scrolls.
+- If dragging a checklist line gets interrupted, the old order comes back.
+- One Undo takes back a whole drag, not one step at a time.
+- The name at the top of the board is no longer cut off.
 
 ## [0.1.0] - 2026-12-18
 
-### Features
-- Initial release of PaperTabs by LIECOSYS, sticky notes and checklists for your Android home screen
+### New
+- Initial release of PaperTabs by LIECOSYS, sticky notes and checklists for your Android home screen.
