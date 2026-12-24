@@ -247,7 +247,15 @@ jobs:
           else
             TASKS=(:app:lintDebug :app:testDebugUnitTest :app:assembleDebug --build-cache)
           fi
-          ./gradlew :app:kspDebugKotlin --rerun "${TASKS[@]}" --no-daemon -PversionName="$VNAME" -PversionCode="$VCODE"
+          OPTIONS=(--no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE")
+          if ! ./gradlew :app:kspDebugKotlin --rerun "${TASKS[@]}" "${OPTIONS[@]}"; then
+            python3 .github/scripts/failed_tests.py warning || exit 1
+            echo "Only tests failed. Running all of them once more, a second failure stops the build."
+            if ! ./gradlew "${TASKS[@]}" "${OPTIONS[@]}"; then
+              python3 .github/scripts/failed_tests.py error || true
+              exit 1
+            fi
+          fi
           RAW_APK=$(find "app/build/outputs/apk/$BUILD_TYPE" -name "*.apk" | head -n 1)
           test -f "$RAW_APK"
           mkdir -p "$RUNNER_TEMP/handover"

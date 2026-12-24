@@ -111,9 +111,10 @@ class OpenNoteTest {
     fun anExpiredNoteIsHiddenEverywhereBeforeItsAlarm() {
         val kept = note("kept")
         val id = note("due")
-        offMain { dao.setDestruct(id, System.currentTimeMillis() + 1_200, null) }
+        offMain { dao.setDestruct(id, System.currentTimeMillis() + 3_600_000, null) }
         assertEquals(2, offMain { app.repository.observeAllNotes().first() }.size)
-        waitUntil("hidden") { offMain { app.repository.getNoteWithLines(id) } == null }
+        offMain { dao.setDestruct(id, System.currentTimeMillis() - 1, null) }
+        assertNull(offMain { app.repository.getNoteWithLines(id) })
         assertEquals(listOf(kept), offMain { app.repository.observeAllNotes().first() }.map { it.note.id })
         assertEquals(listOf(kept), offMain { app.repository.getAllNotesOnce() }.map { it.note.id })
         assertEquals(kept, offMain { dao.getMostRecentNoteWithLines() }?.note?.id)

@@ -2,6 +2,7 @@ package xyz.liecosys.papertabs.data.security
 
 import java.io.File
 import java.security.SecureRandom
+import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,12 +19,21 @@ class PassphraseMeterTest {
         ).forEach { assertEquals(it, PassphraseTier.WEAK, meter.measure(it).tier) }
     }
 
+    private class SameEveryTime(seed: Long) : SecureRandom() {
+        private val source = Random(seed)
+        val drawn = mutableListOf<Int>()
+        override fun nextInt(bound: Int) = source.nextInt(bound).also(drawn::add)
+    }
+
     @Test
     fun suggestionsAreAlwaysStrong() {
-        val random = SecureRandom()
+        val words = read("words.txt")
+        val random = SameEveryTime(1)
         repeat(500) {
+            random.drawn.clear()
             val suggestion = meter.suggest(random)
-            assertEquals(6, suggestion.replace("t-shirt", "x").replace("yo-yo", "x").replace("felt-tip", "x").replace("drop-down", "x").split("-").size)
+            assertEquals(6, random.drawn.size)
+            assertEquals(random.drawn.joinToString("-") { words[it] }, suggestion)
             assertEquals("$suggestion ${meter.effortBits(suggestion)}", PassphraseTier.STRONG, meter.measure(suggestion).tier)
         }
     }
@@ -31,7 +41,7 @@ class PassphraseMeterTest {
     @Test
     fun fourRandomWordsAreAccepted() {
         val words = read("words.txt")
-        val random = SecureRandom()
+        val random = SameEveryTime(2)
         repeat(200) {
             val text = List(4) { words[random.nextInt(words.size)] }.joinToString(" ")
             if (text.length >= 12) assertTrue(text, meter.measure(text).tier != PassphraseTier.WEAK)

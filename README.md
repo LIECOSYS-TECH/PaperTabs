@@ -1,6 +1,6 @@
 # PaperTabs
 
-By [LIECOSYS](https://liecosys.xyz).
+By [LIECOSYS](https://papertabs.liecosys.xyz).
 
 **Private, offline-first sticky notes and checklists for Android.**
 
@@ -8,13 +8,73 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 ## Features
 
-- **Notes, Checklists & Lists** — Write plain notes, interactive checklists (with optional auto-sort for completed items), bulleted lists, and numbered lists.
-- **Tactile Desk & Folders** — Organize notes in two-level encrypted folders, pin priorities, reorder via drag-and-drop in grid or list view, and search with instant highlighting.
-- **Quick Capture Anywhere** — Jot down notes from a translucent pop-up via the Quick Settings tile (`New PaperTab`), launcher shortcut (`New Note`), or Android share sheet (`Quick Note`).
-- **Home-Screen Widgets** — Pin individual notes or a scrollable board to your home screen with per-widget theme (`System`, `Light`, `Dark`) and adjustable background opacity (`25%–100%`).
-- **Reminders & Self-Destruct Timers** — Schedule exact local reminders or automatic note expiration, plus configurable Trash retention (`7–90 days`).
-- **Import, Export & Sharing** — Export and restore encrypted `.ptabs` backups (including app settings), import or open `.txt` / `.md` files safely, export Markdown `.zip` archives, or share notes as PNGs.
-- **Themes & Typography** — Warm Light and Warm Dark themes with 6 pastel note colors, matching adaptive launcher icons, and 3 bundled fonts (`Comic Neue`, `Plus Jakarta Sans`, `Caveat`).
+### Write
+
+- **Four kinds of lines:** plain text, checkboxes, bullets and numbers, mixed freely in one note. One tap changes the kind.
+- **Checklists:** tick, uncheck everything at once, clear what's done, and let finished items move to the bottom by themselves if you like.
+- **Undo and redo** for up to 40 steps, including moved lines and colors.
+- **Reorder lines** by holding their handle. The note scrolls along at the edge of the screen.
+- **Long notes:** notes with thousands of lines open at once and stay fast to type in.
+- **Open notes save while you type.**
+- **Note info:** words, characters, created and last edited.
+- **Duplicate** a note with one tap.
+
+### Organize
+
+- **Folders in two levels,** with encrypted names.
+- **Pin** what matters. Pinned notes always come first.
+- **Six note colors:** blue, yellow, pink, mint, peach and lavender, with a default for new notes.
+- **Grid or list,** in your own order by holding and dragging, or sorted by newest, oldest, title or color.
+- **Search** in titles and text, with matches highlighted. The text of locked notes is never searched.
+- **Filters** for checklists, reminders, overdue notes and color.
+- **Select several notes** to pin, color, move or delete them together.
+- **Trash** keeps deleted notes for 7, 14, 30, 60 or 90 days, and most deletions can be undone right away.
+
+### Capture
+
+- **Quick capture** opens a small sheet over whatever you're doing, with color and line type.
+- **Start it from anywhere:** the Quick Settings tile (`New PaperTab`), the app icon's shortcut (`New Note`), a widget, or the share menu of any app (`Quick Note`).
+- **Open text files:** `.txt` and `.md` files become notes. The first heading becomes the title, and lists and ticks are kept.
+
+### Widgets
+
+- **Note widget:** one note on your home screen. Tick its checkboxes without opening the app.
+- **Board widget:** a scrolling board of your pinned and recent notes.
+- **Each widget has its own look:** system, light or dark, with 25–100% background opacity.
+- **Locked notes never appear on a widget.** With app lock on, only a note you picked after unlocking is shown.
+
+### Remind and expire
+
+- **Reminders at the exact time,** once, daily, on weekdays or weekly.
+- **Snooze** for 15 minutes or 1 hour, or mark as done, right from the notification.
+- **Self-destruct:** a note deletes itself after 15 minutes, 1 hour, 24 hours, 7 days or at any date and time you pick.
+- **A warning first,** with a button to keep the note. You choose how long before, or turn it off.
+- **One list** of all active reminders and timers.
+
+### Lock and hide
+
+- **App lock** with fingerprint, face, or your phone's PIN, pattern or password.
+- **Lock single notes.** A locked note has its own second key and closes when you leave the app or the screen turns off.
+- **Hidden titles:** by default, the title of a locked note stays out of the board, search and notifications.
+- **Screenshots and screen recording are blocked** by default, and other apps can't draw over PaperTabs.
+- **Private keyboard:** asks your keyboard not to learn what you type. Locked notes always ask for it.
+- **Text copied from a locked note** is marked as private and cleared from the clipboard after a minute.
+
+### Back up and share
+
+- **Encrypted backups** (`.ptabs`) of your notes, folders and settings, protected by a passphrase. Each one is checked by decrypting it again. Notes in Trash are not included.
+- **Strong passphrases:** PaperTabs can suggest one, and refuses those that are easy to guess.
+- **Restore adds to what you have.** It never lowers the protection on your phone, and locked notes stay locked.
+- **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders.
+- **Share** a note as text or as a picture (PNG).
+- **Clear all data** erases everything PaperTabs keeps on your phone, after offering a backup and a clear confirmation.
+
+### Make it yours
+
+- **Warm light and warm dark themes,** or follow the system.
+- **Three fonts:** Comic Neue, Plus Jakarta Sans and Caveat.
+- **Six app icon colors.**
+- **Vibration** on taps, which you can turn off.
 
 ## Security & Privacy
 
@@ -24,7 +84,7 @@ PaperTabs works offline by design. It declares no network permissions, so the ap
   Every release build also runs a check in the public GitHub Actions workflow: the build fails if the finished APK declares a network permission.
 - **Keystore-Protected Vault** — Note titles, lines, and folder names are encrypted at rest with three stacked ciphers (`XChaCha20-Poly1305`, `Serpent-256-GCM`, `AES-256-GCM`) under a random key that only the Android Keystore can unwrap (StrongBox when available).
 - **Encrypted `.ptabs` Backups** — Passphrase-protected exports use Argon2id key derivation (`t=3`, `64 MiB`, `p=1`) and cascaded `XChaCha20-Poly1305` → `AES-256-GCM`, checked by decrypting again after export.
-- **App & Note Locks** — Optional biometric or device-credential lock for the whole app or single notes. Screenshot and screen-recording blocking (`FLAG_SECURE`) is on by default and can be turned off in Settings.
+- **App & Note Locks** — Optional biometric or device-credential lock for the whole app or single notes. The lines of a locked note are encrypted a second time under a key that opens only after you verify. Screenshot and screen-recording blocking (`FLAG_SECURE`) is on by default and can be turned off in Settings.
 
 See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protected (including unencrypted metadata), and how to report vulnerabilities.
 
