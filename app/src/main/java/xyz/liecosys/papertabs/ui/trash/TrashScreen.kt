@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
+import xyz.liecosys.papertabs.ui.security.ignoreCoveredTouches
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import androidx.compose.foundation.background
@@ -319,6 +320,7 @@ fun TrashScreen(
             },
             confirmButton = {
                 PaperButton(primary = true,
+                    modifier = Modifier.ignoreCoveredTouches(),
                     onClick = {
                         showEmptyTrashConfirm = false
                         val doEmpty = {
@@ -381,6 +383,7 @@ fun TrashScreen(
             },
             confirmButton = {
                 PaperButton(primary = true,
+                    modifier = Modifier.ignoreCoveredTouches(),
                     onClick = {
                         pendingDeleteNote = null
                         val doDelete = {

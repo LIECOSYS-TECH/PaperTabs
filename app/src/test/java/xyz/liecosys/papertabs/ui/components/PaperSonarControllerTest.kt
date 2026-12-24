@@ -6,9 +6,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class PaperSonarControllerTest {
+abstract class PaperSonarControllerCases {
     @Test
     fun spammedSameMessageCoalescesIntoOneToast() {
         PaperSonarController.dismiss()
@@ -16,3 +14,11 @@ class PaperSonarControllerTest {
         assertEquals(1, PaperSonarController.toasts.value.count { !it.leaving })
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class PaperSonarControllerAndroid13Test : PaperSonarControllerCases()
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class PaperSonarControllerTargetTest : PaperSonarControllerCases()

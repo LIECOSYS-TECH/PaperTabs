@@ -4,6 +4,7 @@ package xyz.liecosys.papertabs.data.local
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 @Entity(
     tableName = "notes",
@@ -24,5 +25,13 @@ data class NoteEntity(
     val destructAt: Long? = null,
     val destructNotifyMinutes: Int? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
-)
+    val updatedAt: Long = System.currentTimeMillis(),
+    val reminderShownAt: Long? = null,
+    val snoozeUntil: Long? = null,
+    val reminderLocalTime: String? = null,
+    val reminderZone: String? = null,
+    val trashedFolderName: String? = null,
+    val uuid: String? = UUID.randomUUID().toString()
+) {
+    fun hasExpired(nowMs: Long = System.currentTimeMillis()): Boolean = destructAt != null && destructAt <= nowMs
+}

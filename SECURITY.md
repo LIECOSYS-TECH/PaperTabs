@@ -2,13 +2,13 @@
 
 ## Supported versions
 
-Only the latest published release receives security fixes.
+Only the latest published release receives security fixes. PaperTabs has no network access, so it cannot tell you about updates. New versions are announced on the [releases page](https://papertabs.liecosys.xyz/releases/).
 
 ## Privacy & offline design
 
 PaperTabs (`xyz.liecosys.papertabs`) declares no network permissions:
 
-- `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE` are absent from `AndroidManifest.xml`, so the app itself cannot send data over the network.
+- The manifest removes `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE`, even if a library asks for them, so the app itself cannot send data over the network.
 - `android:allowBackup="false"`, `android:fullBackupContent="false"`, and `android:usesCleartextTraffic="false"` are set, and the data-extraction rules exclude all app data from cloud backup and device transfer.
 - `FLAG_SECURE` screen-capture protection is on by default and can be turned off in Settings. Biometric / device-credential locking is optional and can be turned on in Settings.
 
@@ -26,16 +26,18 @@ Protection of data at rest depends on the Android Keystore key that wraps the va
 
 - **Metadata is stored unencrypted** in the local database: note color, pinned and locked flags, folder assignment, sort order, creation and update times, reminder and self-destruct times, line count and line types, and checklist state. Encrypted backups contain this metadata inside the encrypted payload only.
 - **A compromised device is out of scope:** root access, malware running as the app, or a debugger can read data while the app is unlocked, because plaintext exists in memory when notes are shown.
-- **Home-screen widgets show note text on the home screen** by design.
+- **Home-screen widgets show note text on the home screen** by design. With app lock on they show "Locked", except a widget for which you verified yourself and picked one note while app lock was on.
 - **The vault key works while the phone is locked.** It is not tied to your screen lock, so reminders can be delivered and ordinary notes decrypted in the background. The app-lock screen itself is enforced by the app.
-- **Locked notes have a second, screen-lock-bound key.** The lines of a locked note are wrapped again with a key that a non-exportable Android Keystore key (`AES-256-GCM`, user authentication required, 15-second window, biometric class 3 or device credential) has to unwrap. The app can only read them in the seconds after you verify with your fingerprint, face (class 3) or PIN, and forgets the key when the app goes to the background. Locked-note titles are protected by the vault key only; turn on "Hide locked titles" to keep them off the board and notifications.
+- **Locked notes have a second, screen-lock-bound key.** The lines of a locked note are wrapped again with a key that a non-exportable Android Keystore key (`AES-256-GCM`, user authentication required, 15-second window, biometric class 3 or device credential) has to unwrap. The app can only read them in the seconds after you verify with your fingerprint, face (class 3) or PIN, and forgets the key when the app goes to the background, or at most 10 seconds after you leave it to share, pick a file or open system settings. Locked-note titles are protected by the vault key only; "Hide locked titles", on by default, keeps them off the board, search and notifications.
 - **Removing your phone's screen lock destroys the locked-note key.** Android deletes screen-lock-bound keys when the screen lock is removed. Locked notes then cannot be opened again on that phone. Keep an encrypted `.ptabs` backup if you rely on locked notes. Enrolling a new fingerprint does not affect the key.
-- **Recently opened notes are cached in memory as plaintext** while you use the app. The cache is cleared when the app lock engages and when storage is erased.
+- **Recently opened notes are cached in memory as plaintext** while you use the app. The cache is cleared when the app goes to the background, when the screen turns off and when storage is erased.
+- **Text copied from a locked note** is marked as private and cleared from the clipboard after one minute. A keyboard that keeps its own clipboard history may still hold it.
 - **Restoring a backup adds its notes** to what is already there. Restoring the same backup twice creates duplicates.
-- **Screenshots and screen recording** are blocked by `FLAG_SECURE`, which is on by default; if you turn it off in Settings, screenshots and the recent-apps preview show note content.
-- **A weak backup passphrase weakens the backup**, whatever the cipher stack. Use a long passphrase.
+- **Screenshots and screen recording** are blocked by `FLAG_SECURE`, which is on by default; if you turn it off in Settings, screenshots and the recent-apps preview show note content. With app lock on, or while a locked note is open, the recent-apps preview is blank.
+- **A weak backup passphrase weakens the backup**, whatever the cipher stack. Weak passphrases are refused when you export, and the app can suggest a strong one.
 - **Plain exports are not encrypted.** Markdown .zip exports, PNG shares and shared text leave the app as ordinary files that other apps can read.
-- **Reminder notifications show a note's first lines** for unlocked notes while the app lock is off.
+- **Reminder notifications show a note's first lines** for unlocked notes while the app lock is off. They stay on this phone and are not copied to a watch or other paired device.
+- **Other apps cannot draw over PaperTabs.** Chat bubbles and screen dimmers disappear while PaperTabs is in front, and the buttons that destroy data ignore taps through a covering window.
 
 ## Release signing
 
@@ -43,7 +45,7 @@ Official APKs are signed with one release key. Its certificate SHA-256 fingerpri
 
 `75364f733540dd569791773f444bab1d2385b25f3f1824811879b4579a0c8d1c`
 
-`README.md` shows how to check it with `apksigner`. An APK signed with any other key is not an official build.
+`README.md` shows how to check it with `apksigner`. An APK signed with any other key is not an official build. If the certificate ever changes, this file and the website change together.
 
 ## Reporting a vulnerability
 

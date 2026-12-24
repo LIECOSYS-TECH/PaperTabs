@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_type:
-        description: 'APK build type (release is signed with the repository signing key)'
+        description: 'release = signed APK in a release, debug = only builds and tests, nothing is kept'
         required: true
         default: 'release'
         type: choice
@@ -12,7 +12,7 @@ on:
           - release
           - debug
       release_mode:
-        description: 'Create a draft test release (-test.N) or publish a release'
+        description: 'Release builds: create a draft test release (-test.N) or publish it'
         required: true
         default: 'draft'
         type: choice
@@ -31,6 +31,7 @@ jobs:
   check:
     name: Check for app changes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -39,6 +40,27 @@ jobs:
       version_code: ${{ steps.version.outputs.version_code }}
 
     steps:
+      - name: Check the inputs
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          if [ "$RELEASE_MODE" = "publish" ] && [ "$BUILD_TYPE" != "release" ]; then
+            echo "::error::Only release builds can be published."
+            exit 1
+          fi
+          if [ "$BUILD_TYPE" = "release" ] && [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::Release builds only run from $DEFAULT_BRANCH. Other branches can only build debug."
+            exit 1
+          fi
+          if [ "$BUILD_TYPE" = "release" ] && [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Set the SIGNING_CERT_SHA256 variable first."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -92,6 +114,8 @@ jobs:
 
 
           def is_app(path):
+              if path == "app/src/main/assets/CREDITS.md":
+                  return True
               if path.lower().endswith((".md", ".yml", ".yaml")):
                   return False
               return path in APP_FILES or path.startswith(APP_DIRS)
@@ -161,101 +185,22 @@ jobs:
           print(f"Resolved version: {version_name} (code {version_code}), files_changed={files_changed}")
           PYEOF
 
-  build-and-release:
-    name: Build Signed APK & Create Release
+  build:
+    name: Build and test
     needs: check
     if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
-      version_name: ${{ needs.check.outputs.version_name }}
-      version_code: ${{ needs.check.outputs.version_code }}
+      apk_sha256: ${{ steps.apk.outputs.sha256 }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Sign in as the LIECOSYS bot
-        env:
-          APP_ID: ${{ vars.LIECOSYS_BOT_APP_ID }}
-          BOT_KEY: ${{ secrets.LIECOSYS_BOT_KEY }}
-          REPO_NAME: ${{ github.event.repository.name }}
-        run: |
-          if [ -z "$APP_ID" ] || [ -z "$BOT_KEY" ]; then
-            echo "::error::Set the LIECOSYS_BOT_APP_ID variable and the LIECOSYS_BOT_KEY secret on this repository. Releases and the changelog are written by the LIECOSYS bot app, not by GitHub Actions."
-            exit 1
-          fi
-          umask 077
-          KEY_FILE="$RUNNER_TEMP/bot.pem"
-          printf '%s\n' "$BOT_KEY" > "$KEY_FILE"
-          unset BOT_KEY
-          trap 'rm -f "$KEY_FILE"' EXIT
-          export KEY_FILE
-          python3 - << 'PYEOF'
-          import base64, json, os, subprocess, time, urllib.error, urllib.request
-
-          API = "https://api.github.com"
-
-          def b64url(raw):
-              return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-
-          def call(method, path, token, payload=None):
-              data = None if payload is None else json.dumps(payload).encode()
-              req = urllib.request.Request(API + path, data=data, method=method, headers={
-                  "Authorization": f"Bearer {token}",
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "liecosys-build",
-              })
-              if data is not None:
-                  req.add_header("Content-Type", "application/json")
-              try:
-                  with urllib.request.urlopen(req, timeout=60) as res:
-                      return json.loads(res.read() or b"null")
-              except urllib.error.HTTPError as err:
-                  print(f"::error::{method} {path} returned {err.code}: {err.read()[:300].decode(errors='replace')}")
-                  raise SystemExit(1)
-
-          now = int(time.time())
-          head = b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
-          body = b64url(json.dumps({"iat": now - 60, "exp": now + 540, "iss": os.environ["APP_ID"]}).encode())
-          signed = f"{head}.{body}".encode()
-          sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", os.environ["KEY_FILE"]], input=signed, capture_output=True, check=True).stdout
-          jwt = f"{head}.{body}.{b64url(sig)}"
-          installation = call("GET", f"/repos/{os.environ['GITHUB_REPOSITORY']}/installation", jwt)
-          issued = call("POST", f"/app/installations/{installation['id']}/access_tokens", jwt, {
-              "repositories": [os.environ["REPO_NAME"]],
-              "permissions": {"contents": "write", "metadata": "read"},
-          })
-          token = issued["token"]
-          print(f"::add-mask::{token}")
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"GH_TOKEN={token}\nBOT_SIGNED_IN=true\n")
-          PYEOF
-
-      - name: Check publish inputs
-        if: inputs.release_mode == 'publish'
-        env:
-          BUILD_TYPE: ${{ inputs.build_type }}
-          REF_NAME: ${{ github.ref_name }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
-        run: |
-          if [ "$BUILD_TYPE" != "release" ]; then
-            echo "::error::Only release builds can be published."
-            exit 1
-          fi
-          if [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
-            echo "::error::Publish only from $DEFAULT_BRANCH."
-            exit 1
-          fi
-          if [ -z "$EXPECTED_CERT_SHA256" ]; then
-            echo "::error::Set the SIGNING_CERT_SHA256 variable before publishing."
-            exit 1
-          fi
 
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
@@ -266,59 +211,48 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Cache Android SDK 37.2 platform & build-tools
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Read the Android SDK versions
+        id: sdk
+        run: bash .github/scripts/android_sdk.sh versions >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Android SDK
+        if: inputs.build_type != 'release'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ env.ANDROID_HOME }}/platforms/android-37*
-            ${{ env.ANDROID_HOME }}/build-tools/37*
-          key: android-sdk-37.2-${{ runner.os }}
+            ${{ env.ANDROID_HOME }}/platforms/${{ steps.sdk.outputs.platform }}
+            ${{ env.ANDROID_HOME }}/build-tools/${{ steps.sdk.outputs.build_tools }}
+          key: android-sdk-${{ steps.sdk.outputs.platform }}-${{ steps.sdk.outputs.build_tools }}-${{ runner.os }}
 
-      - name: Set up Gradle (with fast Actions build & dependency cache)
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
+          cache-disabled: ${{ inputs.build_type == 'release' }}
           cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
 
-      - name: Ensure Android SDK licenses are accepted
-        run: |
-          if [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          fi
-
-      - name: Decode release signing keystore
-        if: inputs.build_type == 'release'
+      - name: Install the Android SDK
         env:
-          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-          RUNNER_TEMP_DIR: ${{ runner.temp }}
-        run: |
-          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
-            echo "::error::Missing SIGNING_KEYSTORE_BASE64 secret in repository Action Secrets."
-            exit 1
-          fi
-          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP_DIR/papertabs-release.jks"
-          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP_DIR/papertabs-release.jks" >> "$GITHUB_ENV"
+          FRESH: ${{ inputs.build_type == 'release' && '--fresh' || '' }}
+        run: bash .github/scripts/android_sdk.sh install $FRESH
 
-      - name: Build APK
+      - name: Build, lint and test
+        id: apk
         env:
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           VNAME: ${{ needs.check.outputs.version_name }}
           VCODE: ${{ needs.check.outputs.version_code }}
           BUILD_TYPE: ${{ inputs.build_type }}
-          RUNNER_TEMP_DIR: ${{ runner.temp }}
         run: |
           if [ "$BUILD_TYPE" = "release" ]; then
-            ./gradlew :app:kspDebugKotlin --rerun :app:testDebugUnitTest :app:assembleRelease --build-cache --no-daemon -PversionName="$VNAME" -PversionCode="$VCODE"
-            RAW_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+            TASKS=(:app:lintRelease :app:testDebugUnitTest :app:assembleRelease --no-build-cache)
           else
-            ./gradlew :app:kspDebugKotlin --rerun :app:testDebugUnitTest :app:assembleDebug --build-cache --no-daemon -PversionName="$VNAME" -PversionCode="$VCODE"
-            RAW_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+            TASKS=(:app:lintDebug :app:testDebugUnitTest :app:assembleDebug --build-cache)
           fi
+          ./gradlew :app:kspDebugKotlin --rerun "${TASKS[@]}" --no-daemon -PversionName="$VNAME" -PversionCode="$VCODE"
+          RAW_APK=$(find "app/build/outputs/apk/$BUILD_TYPE" -name "*.apk" | head -n 1)
           test -f "$RAW_APK"
-          NAMED_APK="$RUNNER_TEMP_DIR/PaperTabs-v${VNAME}-${BUILD_TYPE}.apk"
-          cp "$RAW_APK" "$NAMED_APK"
-          echo "APK_PATH=$NAMED_APK" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/handover"
+          cp "$RAW_APK" "$RUNNER_TEMP/handover/app.apk"
+          echo "sha256=$(sha256sum "$RAW_APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Check Room schemas
         id: schema_check
@@ -345,136 +279,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Check network permissions
-        run: |
-          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
-          PERMS=$("${BUILD_TOOLS_DIR}aapt2" dump permissions "$APK_PATH")
-          echo "$PERMS"
-          if echo "$PERMS" | grep -qE "android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)'"; then
-            echo "::error::The APK requests a network permission."
-            exit 1
-          fi
+      - name: Check permissions and minimum Android version
+        run: bash .github/scripts/check_apk.sh "$RUNNER_TEMP/handover/app.apk"
 
-      - name: Generate release notes (Conventional Commits)
-        env:
-          VNAME: ${{ needs.check.outputs.version_name }}
-        run: python3 .github/scripts/release_notes.py --version "$VNAME" --notes RELEASE_NOTES.md
-
-      - name: Create release with APK
-        id: release
-        env:
-          VNAME: ${{ needs.check.outputs.version_name }}
-          VCODE: ${{ needs.check.outputs.version_code }}
-          BUILD_TYPE: ${{ inputs.build_type }}
-          RELEASE_MODE: ${{ inputs.release_mode }}
-          COMMIT_SHA: ${{ github.sha }}
-          RUN_NUMBER: ${{ github.run_number }}
-          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
-        run: |
-          SHORT_SHA=$(printf "%.12s" "$COMMIT_SHA")
-          TAG="v${VNAME}"
-          if [ "$RELEASE_MODE" = "draft" ] && gh release view "$TAG" >/dev/null 2>&1; then
-            TAG="v${VNAME}.${RUN_NUMBER}"
-          fi
-          if [ ! -s RELEASE_NOTES.md ]; then
-            echo "No user-facing changes since the previous release." > RELEASE_NOTES.md
-          fi
-          CERT_LINE=""
-          if [ "$BUILD_TYPE" = "release" ]; then
-            BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
-            CERT_SHA256=$("${BUILD_TOOLS_DIR}apksigner" verify --print-certs "$APK_PATH" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
-            if [ -z "$CERT_SHA256" ]; then
-              echo "::error::Could not read the APK signing certificate."
-              exit 1
-            fi
-            if [ -n "$EXPECTED_CERT_SHA256" ] && [ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
-              echo "::error::APK is signed with an unexpected key: $CERT_SHA256"
-              exit 1
-            fi
-            CERT_LINE="Signing certificate SHA-256: ${CERT_SHA256}"
-          fi
-          {
-            echo
-            echo "---"
-            echo "Build type: ${BUILD_TYPE} | versionCode ${VCODE}"
-            echo "Commit: ${COMMIT_SHA}"
-            if [ -n "$CERT_LINE" ]; then
-              echo "$CERT_LINE"
-            fi
-            echo "APK SHA-256: $(sha256sum "$APK_PATH" | awk '{print $1}')"
-          } >> RELEASE_NOTES.md
-          ARGS=(--target "$COMMIT_SHA" --title "PaperTabs v${VNAME} (${BUILD_TYPE}) [${SHORT_SHA}]" --notes-file RELEASE_NOTES.md --draft)
-          gh release create "$TAG" "$APK_PATH" "${ARGS[@]}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-      - name: Write release manifest
+      - name: Hand the APK to the release job
         if: inputs.build_type == 'release'
-        env:
-          TAG: ${{ steps.release.outputs.tag }}
-          VNAME: ${{ needs.check.outputs.version_name }}
-          VCODE: ${{ needs.check.outputs.version_code }}
-          RELEASES_HOST: papertabs.liecosys.xyz
-        run: |
-          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
-          CERT_SHA256=$("${BUILD_TOOLS_DIR}apksigner" verify --print-certs "$APK_PATH" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
-          MIN_SDK=$("${BUILD_TOOLS_DIR}aapt2" dump badging "$APK_PATH" | grep -m1 -oE "^(min)?[sS]dkVersion:'[0-9]+'" | grep -oE '[0-9]+' || true)
-          if [ -z "$MIN_SDK" ]; then
-            MIN_SDK=$("${BUILD_TOOLS_DIR}aapt2" dump xmltree --file AndroidManifest.xml "$APK_PATH" | grep -m1 'minSdkVersion' | grep -oE '=[0-9]+' | tr -d '=' || true)
-          fi
-          if [ -z "$CERT_SHA256" ] || [ -z "$MIN_SDK" ]; then
-            echo "::error::Could not read the signing certificate or minSdk from the APK."
-            exit 1
-          fi
-          APK_SHA256=$(sha256sum "$APK_PATH" | awk '{print $1}')
-          APK_SIZE=$(stat -c %s "$APK_PATH")
-          export CERT_SHA256 MIN_SDK APK_SHA256 APK_SIZE
-          python3 - << 'PYEOF'
-          import json, os, datetime
-          notes = open("RELEASE_NOTES.md", encoding="utf-8").read().split("\n---\n")[0].strip()
-          v = os.environ["VNAME"]
-          data = {
-              "versionName": v,
-              "versionCode": int(os.environ["VCODE"]),
-              "apkUrl": f"https://{os.environ['RELEASES_HOST']}/download/PaperTabs-v{v}.apk",
-              "apkSha256": os.environ["APK_SHA256"],
-              "apkSize": int(os.environ["APK_SIZE"]),
-              "signingCertSha256": os.environ["CERT_SHA256"],
-              "minSdk": int(os.environ["MIN_SDK"]),
-              "releasedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "changelog": notes,
-          }
-          with open(os.path.join(os.environ["RUNNER_TEMP"], "latest.json"), "w", encoding="utf-8") as f:
-              json.dump(data, f, ensure_ascii=False, indent=2)
-          PYEOF
-          gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --clobber
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-handover
+          path: ${{ runner.temp }}/handover/app.apk
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Remove signing keystore
-        if: always()
-        env:
-          RUNNER_TEMP_DIR: ${{ runner.temp }}
-        run: |
-          KS="$RUNNER_TEMP_DIR/papertabs-release.jks"
-          if [ -f "$KS" ]; then
-            shred -u -z "$KS" || rm -f "$KS"
-          fi
-
-      - name: Sign the LIECOSYS bot out
-        if: always() && env.BOT_SIGNED_IN == 'true'
-        run: gh api -X DELETE /installation/token > /dev/null || true
-
-  publish:
-    name: Publish release
-    needs: build-and-release
-    if: inputs.release_mode == 'publish' && inputs.build_type == 'release' && github.ref_name == github.event.repository.default_branch
+  release:
+    name: Sign and release
+    needs: [check, build]
+    if: inputs.build_type == 'release'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: release
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     env:
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.build-and-release.outputs.tag }}
-      VNAME: ${{ needs.build-and-release.outputs.version_name }}
-      VCODE: ${{ needs.build-and-release.outputs.version_code }}
+      VNAME: ${{ needs.check.outputs.version_name }}
+      VCODE: ${{ needs.check.outputs.version_code }}
 
     steps:
       - name: Checkout repository
@@ -483,7 +314,107 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Take over the APK from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk-handover
+          path: ${{ runner.temp }}/handover
+
+      - name: Check that it is the APK that was built
+        env:
+          EXPECTED_SHA256: ${{ needs.build.outputs.apk_sha256 }}
+        run: |
+          FOUND=$(sha256sum "$RUNNER_TEMP/handover/app.apk" | cut -d' ' -f1)
+          if [ -z "$EXPECTED_SHA256" ] || [ "$FOUND" != "$EXPECTED_SHA256" ]; then
+            echo "::error::The APK is not the one the build job made: $FOUND instead of $EXPECTED_SHA256."
+            exit 1
+          fi
+
+      - name: Install a fresh Android SDK
+        run: bash .github/scripts/android_sdk.sh install --fresh
+
+      - name: Sign the APK
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          bash .github/scripts/sign_apk.sh "$RUNNER_TEMP/handover/app.apk" "$RUNNER_TEMP/signed.apk"
+          mv "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/handover/app.apk"
+
+      - name: Remove the signing keystore
+        if: always()
+        run: |
+          KEYSTORE="$RUNNER_TEMP/papertabs-release.jks"
+          if [ -f "$KEYSTORE" ]; then
+            shred -u -z "$KEYSTORE" || rm -f "$KEYSTORE"
+          fi
+
+      - name: Name the APK
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          APK_PATH="$RUNNER_TEMP/PaperTabs-v${VNAME}-${BUILD_TYPE}.apk"
+          mv "$RUNNER_TEMP/handover/app.apk" "$APK_PATH"
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+
+      - name: Write release notes
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          python3 .github/scripts/release_notes.py --version "$VNAME" --notes RELEASE_NOTES.md
+          {
+            echo
+            echo "---"
+            echo "Build type: ${BUILD_TYPE} | versionCode ${VCODE}"
+            echo "Commit: ${GITHUB_SHA}"
+            if [ "$BUILD_TYPE" = "release" ]; then
+              echo "Signing certificate SHA-256: ${EXPECTED_CERT_SHA256}"
+            fi
+            echo "APK SHA-256: $(sha256sum "$APK_PATH" | cut -d' ' -f1)"
+          } >> RELEASE_NOTES.md
+
+      - name: Write release manifest
+        if: inputs.build_type == 'release'
+        env:
+          RELEASES_HOST: papertabs.liecosys.xyz
+          CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          python3 - << 'PYEOF'
+          import datetime, hashlib, json, os
+          with open("RELEASE_NOTES.md", encoding="utf-8") as handle:
+              notes = handle.read().split("\n---\n")[0].strip()
+          with open(os.environ["APK_PATH"], "rb") as handle:
+              apk = handle.read()
+          v = os.environ["VNAME"]
+          start = notes.find("### ")
+          data = {
+              "versionName": v,
+              "versionCode": int(os.environ["VCODE"]),
+              "apkUrl": f"https://{os.environ['RELEASES_HOST']}/download/PaperTabs-v{v}.apk",
+              "apkSha256": hashlib.sha256(apk).hexdigest(),
+              "apkSize": len(apk),
+              "signingCertSha256": os.environ["CERT_SHA256"],
+              "minSdk": 33,
+              "releasedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "changelog": notes[start:] if start >= 0 else notes,
+          }
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "latest.json"), "w", encoding="utf-8") as handle:
+              json.dump(data, handle, ensure_ascii=False, indent=2)
+          PYEOF
+          echo "MANIFEST=$RUNNER_TEMP/latest.json" >> "$GITHUB_ENV"
+
+      - name: Record where the APK came from
+        if: inputs.release_mode == 'publish'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.APK_PATH }}
+
       - name: Sign in as the LIECOSYS bot
+        id: bot
         env:
           APP_ID: ${{ vars.LIECOSYS_BOT_APP_ID }}
           BOT_KEY: ${{ secrets.LIECOSYS_BOT_KEY }}
@@ -537,41 +468,44 @@ jobs:
           })
           token = issued["token"]
           print(f"::add-mask::{token}")
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"GH_TOKEN={token}\nBOT_SIGNED_IN=true\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"token={token}\n")
           PYEOF
 
-      - name: Download draft release
-        run: |
-          mkdir -p "$RUNNER_TEMP/rel"
-          gh release download "$TAG" --pattern '*.apk' --pattern 'latest.json' --dir "$RUNNER_TEMP/rel"
-          gh release view "$TAG" --json body --jq .body > RELEASE_NOTES.md
-          echo "APK_PATH=$(ls "$RUNNER_TEMP"/rel/*.apk | head -n 1)" >> "$GITHUB_ENV"
-          echo "MANIFEST=$RUNNER_TEMP/rel/latest.json" >> "$GITHUB_ENV"
-
-      - name: Verify release files
+      - name: Create the draft release
         env:
-          EXPECTED_CERT_SHA256: ${{ vars.SIGNING_CERT_SHA256 }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          python3 - << 'PYEOF'
-          import hashlib, json, os, sys
-          m = json.load(open(os.environ["MANIFEST"], encoding="utf-8"))
-          h = hashlib.sha256(open(os.environ["APK_PATH"], "rb").read()).hexdigest()
-          problems = []
-          if m["apkSha256"] != h:
-              problems.append("APK hash doesn't match latest.json")
-          if m["versionCode"] != int(os.environ["VCODE"]):
-              problems.append("versionCode doesn't match")
-          expected = os.environ.get("EXPECTED_CERT_SHA256", "")
-          if expected and m["signingCertSha256"] != expected:
-              problems.append("signing key doesn't match SIGNING_CERT_SHA256")
-          for p in problems:
-              print(f"::error::{p}")
-          sys.exit(1 if problems else 0)
-          PYEOF
+          TAG="v${VNAME}"
+          STATE=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || echo none)
+          if [ "$RELEASE_MODE" = "draft" ] && [ "$STATE" != "none" ]; then
+            TAG="v${VNAME}.${RUN_NUMBER}"
+            STATE=none
+          fi
+          if [ "$STATE" = "false" ]; then
+            echo "::error::$TAG is already published."
+            exit 1
+          fi
+          FILES=("$APK_PATH")
+          if [ -n "${MANIFEST:-}" ]; then
+            FILES+=("$MANIFEST")
+          fi
+          ARGS=(--target "$GITHUB_SHA" --title "PaperTabs v${VNAME} (${BUILD_TYPE}) [${GITHUB_SHA:0:12}]" --notes-file RELEASE_NOTES.md --draft)
+          if [ "$STATE" = "true" ]; then
+            gh release edit "$TAG" "${ARGS[@]}"
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" "${ARGS[@]}"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Check workflows still match the default branch
+        if: inputs.release_mode == 'publish'
         env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           CHANGED=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...${DEFAULT_BRANCH}" --jq '[.files[]?.filename | select(startswith(".github/workflows/"))] | join(" ")')
@@ -581,6 +515,7 @@ jobs:
           fi
 
       - name: Check R2 settings
+        if: inputs.release_mode == 'publish'
         id: r2
         env:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
@@ -600,7 +535,7 @@ jobs:
           fi
 
       - name: Upload to R2
-        if: steps.r2.outputs.ready == 'true'
+        if: inputs.release_mode == 'publish' && steps.r2.outputs.ready == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -654,36 +589,59 @@ jobs:
           echo "Uploaded PaperTabs v${VNAME} to R2." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the GitHub release
+        if: inputs.release_mode == 'publish'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
         run: gh release edit "$TAG" --draft=false --latest
 
       - name: Update CHANGELOG.md
-        run: python3 .github/scripts/release_notes.py --version "$VNAME" --notes RELEASE_NOTES.md --changelog CHANGELOG.md
+        if: inputs.release_mode == 'publish'
+        run: python3 .github/scripts/release_notes.py --version "$VNAME" --notes "$RUNNER_TEMP/notes.md" --changelog CHANGELOG.md
 
       - name: Commit CHANGELOG.md
+        if: inputs.release_mode == 'publish'
         env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           if [ -z "$(git status --porcelain -- CHANGELOG.md)" ]; then
             echo "CHANGELOG.md unchanged."
-          else
-            CURRENT=$(gh api "repos/${GITHUB_REPOSITORY}/contents/CHANGELOG.md?ref=${DEFAULT_BRANCH}" --jq .sha 2>/dev/null || true)
-            ARGS=(-f message="chore(release): update changelog for v${VNAME}" -f content="$(base64 -w0 CHANGELOG.md)" -f branch="${DEFAULT_BRANCH}")
-            if [ -n "$CURRENT" ]; then
-              ARGS+=(-f sha="$CURRENT")
-            fi
-            gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/CHANGELOG.md" "${ARGS[@]}" > /dev/null
-            echo "Committed CHANGELOG.md as the LIECOSYS bot." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          git fetch --quiet origin "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
+          if ! git diff --quiet "$GITHUB_SHA" "origin/${DEFAULT_BRANCH}" -- CHANGELOG.md; then
+            echo "::error::CHANGELOG.md was edited on ${DEFAULT_BRANCH} during this run, so it was left alone. v${VNAME} is published. Its changelog entry is written with the next release."
+            exit 1
+          fi
+          ARGS=(-f message="chore(release): update changelog for v${VNAME}" -f content="$(base64 -w0 CHANGELOG.md)" -f branch="${DEFAULT_BRANCH}")
+          if CURRENT=$(git rev-parse --verify --quiet "$GITHUB_SHA:CHANGELOG.md"); then
+            ARGS+=(-f sha="$CURRENT")
+          fi
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/CHANGELOG.md" "${ARGS[@]}" > /dev/null
+          echo "Committed CHANGELOG.md as the LIECOSYS bot." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Repair the text of older releases
+        if: inputs.release_mode == 'publish'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: python3 .github/scripts/repair_releases.py
+
+      - name: Check what the site shows
+        if: inputs.release_mode == 'publish' && steps.r2.outputs.ready == 'true'
+        run: python3 .github/scripts/check_site.py "$MANIFEST"
 
       - name: Sign the LIECOSYS bot out
-        if: always() && env.BOT_SIGNED_IN == 'true'
+        if: always() && steps.bot.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
         run: gh api -X DELETE /installation/token > /dev/null || true
 
   prune-caches:
     name: Keep only the useful caches
-    needs: [check, build-and-release, publish]
+    needs: [check, build, release]
     if: always() && needs.check.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: write

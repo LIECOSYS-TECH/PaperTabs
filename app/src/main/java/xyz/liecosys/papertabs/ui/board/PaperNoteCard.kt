@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.R
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.onClick
@@ -82,8 +85,8 @@ fun PaperNoteCard(
     searchQuery: String = "",
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    ignoreLongPress: () -> Boolean = { false },
     showDragHandle: Boolean = false,
-    dragHandleModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val note = noteWithLines.note
@@ -91,6 +94,7 @@ fun PaperNoteCard(
     var isPressed by remember { mutableStateOf(false) }
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val currentIgnoreLongPress by rememberUpdatedState(ignoreLongPress)
 
     val visibleLines = remember(noteWithLines) {
         noteWithLines.sortedLines().filter { it.text.isNotBlank() }
@@ -101,7 +105,10 @@ fun PaperNoteCard(
     val checkedCount = remember(checklistLines) {
         checklistLines.count { it.isChecked }
     }
-    val hasTitle = note.title.isNotBlank()
+    val hideLockedTitles by FontStyleStore.hideLockedTitles.collectAsStateWithLifecycle()
+    val isTitleHidden = note.isLocked && hideLockedTitles
+    val title = if (isTitleHidden) stringResource(R.string.private_note) else note.title.trim()
+    val hasTitle = title.isNotEmpty()
     val isEmptyNote = !hasTitle && visibleLines.isEmpty()
 
     val cardColor by animateColorAsState(
@@ -198,8 +205,10 @@ fun PaperNoteCard(
                         },
                         onLongPress = if (onLongClick != null) {
                             {
-                                if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                currentOnLongClick?.invoke()
+                                if (!currentIgnoreLongPress()) {
+                                    if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    currentOnLongClick?.invoke()
+                                }
                             }
                         } else null
                     )
@@ -229,7 +238,7 @@ fun PaperNoteCard(
                     ) {
                         if (hasTitle) {
                             Text(
-                                text = highlightMatches(note.title.trim(), searchQuery, highlightBg),
+                                text = highlightMatches(title, if (isTitleHidden) "" else searchQuery, highlightBg),
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Medium,
@@ -528,8 +537,7 @@ fun PaperNoteCard(
                     .align(Alignment.TopEnd)
                     .padding(top = 7.dp)
                     .size(width = 48.dp, height = 44.dp)
-                    .clip(RoundedCornerShape(topEnd = 16.dp, bottomStart = 14.dp))
-                    .then(dragHandleModifier),
+                    .clip(RoundedCornerShape(topEnd = 16.dp, bottomStart = 14.dp)),
                 contentAlignment = Alignment.TopEnd
             ) {
                 Icon(

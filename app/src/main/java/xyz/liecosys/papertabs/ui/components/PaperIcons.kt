@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -124,6 +127,15 @@ object PaperIcons {
             "Bell",
             "M 10.268,21 A 2,2 0 0,0 13.732,21",
             "M 3.262,15.326 A 1,1 0 0,0 4,17 L 20,17 A 1,1 0 0,0 20.74,15.327 C 19.41,13.956 18,12.499 18,8 A 6,6 0 0,0 6,8 C 6,12.499 4.589,13.956 3.262,15.326"
+        )
+    }
+
+    val Timer: ImageVector by lazy {
+        lucide(
+            "Timer",
+            "M 10,2 L 14,2",
+            "M 12,14 L 15,11",
+            "M 4,14 A 8,8 0 1,0 20,14 A 8,8 0 1,0 4,14"
         )
     }
 
@@ -1297,6 +1309,20 @@ object PaperIcons {
                 MorphStroke(listOf(Offset(2f, 12f), Offset(2.018f, 12.604f), Offset(2.073f, 13.205f), Offset(2.164f, 13.803f), Offset(2.291f, 14.393f), Offset(2.453f, 14.975f), Offset(2.65f, 15.546f), Offset(2.881f, 16.104f), Offset(3.145f, 16.647f), Offset(3.442f, 17.173f), Offset(3.77f, 17.681f), Offset(4.128f, 18.167f), Offset(4.515f, 18.631f), Offset(4.929f, 19.071f), Offset(5.369f, 19.485f), Offset(5.833f, 19.872f), Offset(6.319f, 20.23f), Offset(6.827f, 20.558f), Offset(7.353f, 20.855f), Offset(7.896f, 21.119f), Offset(8.454f, 21.35f), Offset(9.025f, 21.547f), Offset(9.607f, 21.709f), Offset(10.197f, 21.836f), Offset(10.795f, 21.927f), Offset(11.396f, 21.982f), Offset(12f, 22f), Offset(12.604f, 21.982f), Offset(13.205f, 21.927f), Offset(13.803f, 21.836f), Offset(14.393f, 21.709f), Offset(14.975f, 21.547f), Offset(15.546f, 21.35f), Offset(16.104f, 21.119f), Offset(16.647f, 20.855f), Offset(17.173f, 20.558f), Offset(17.681f, 20.23f), Offset(18.167f, 19.872f), Offset(18.631f, 19.485f), Offset(19.071f, 19.071f), Offset(19.485f, 18.631f), Offset(19.872f, 18.167f), Offset(20.23f, 17.681f), Offset(20.558f, 17.173f), Offset(20.855f, 16.647f), Offset(21.119f, 16.104f), Offset(21.35f, 15.546f), Offset(21.547f, 14.975f), Offset(21.709f, 14.393f), Offset(21.836f, 13.803f), Offset(21.927f, 13.205f), Offset(21.982f, 12.604f), Offset(22f, 12f), Offset(21.982f, 11.396f), Offset(21.927f, 10.795f), Offset(21.836f, 10.197f), Offset(21.709f, 9.607f), Offset(21.547f, 9.025f), Offset(21.35f, 8.454f), Offset(21.119f, 7.896f), Offset(20.855f, 7.353f), Offset(20.558f, 6.827f), Offset(20.23f, 6.319f), Offset(19.872f, 5.833f), Offset(19.485f, 5.369f), Offset(19.071f, 4.929f), Offset(18.631f, 4.515f), Offset(18.167f, 4.128f), Offset(17.681f, 3.77f), Offset(17.173f, 3.442f), Offset(16.647f, 3.145f), Offset(16.104f, 2.881f), Offset(15.546f, 2.65f), Offset(14.975f, 2.453f), Offset(14.393f, 2.291f), Offset(13.803f, 2.164f), Offset(13.205f, 2.073f), Offset(12.604f, 2.018f), Offset(12f, 2f), Offset(11.396f, 2.018f), Offset(10.795f, 2.073f), Offset(10.197f, 2.164f), Offset(9.607f, 2.291f), Offset(9.025f, 2.453f), Offset(8.454f, 2.65f), Offset(7.896f, 2.881f), Offset(7.353f, 3.145f), Offset(6.827f, 3.442f), Offset(6.319f, 3.77f), Offset(5.833f, 4.128f), Offset(5.369f, 4.515f), Offset(4.929f, 4.929f), Offset(4.515f, 5.369f), Offset(4.128f, 5.833f), Offset(3.77f, 6.319f), Offset(3.442f, 6.827f), Offset(3.145f, 7.353f), Offset(2.881f, 7.896f), Offset(2.65f, 8.454f), Offset(2.453f, 9.025f), Offset(2.291f, 9.607f), Offset(2.164f, 10.197f), Offset(2.073f, 10.795f), Offset(2.018f, 11.396f), Offset(2f, 12f))),
                 MorphStroke(listOf(Offset(12f, 8f), Offset(12f, 12f))),
                 MorphStroke(listOf(Offset(12f, 16f), Offset(12.01f, 16f)))
+            )
+        )
+    }
+
+    val MorphTimer: MorphIconData by lazy {
+        MorphIconData(
+            name = "Timer",
+            strokes = listOf(
+                MorphStroke((0..60).map { step ->
+                    val angle = step * 2 * PI / 60
+                    Offset((12 + 8 * cos(angle)).toFloat(), (14 + 8 * sin(angle)).toFloat())
+                }),
+                MorphStroke(listOf(Offset(10f, 2f), Offset(14f, 2f))),
+                MorphStroke(listOf(Offset(12f, 14f), Offset(15f, 11f)))
             )
         )
     }

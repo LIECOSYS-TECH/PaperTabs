@@ -15,6 +15,7 @@ object PaperNoteWidgetPrefs {
     private const val KEY_PREFIX = "widget_note_id_"
     private const val KEY_ALPHA_PREFIX = "widget_alpha_"
     private const val KEY_THEME_PREFIX = "widget_theme_"
+    private const val KEY_WITH_APP_LOCK_PREFIX = "widget_with_app_lock_"
     const val MOST_RECENT_NOTE_ID = -1L
 
     private val prefsVersion = MutableStateFlow(0L)
@@ -35,6 +36,15 @@ object PaperNoteWidgetPrefs {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putLong("$KEY_PREFIX$appWidgetId", noteId).commit()
         prefsVersion.value += 1L
+    }
+
+    fun isShownWithAppLock(context: Context, appWidgetId: Int): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("$KEY_WITH_APP_LOCK_PREFIX$appWidgetId", false)
+
+    fun setShownWithAppLock(context: Context, appWidgetId: Int, shown: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean("$KEY_WITH_APP_LOCK_PREFIX$appWidgetId", shown).commit()
     }
 
     fun getWidgetAlpha(context: Context, appWidgetId: Int): Float {
@@ -85,6 +95,7 @@ object PaperNoteWidgetPrefs {
             .remove("$KEY_PREFIX$appWidgetId")
             .remove("$KEY_ALPHA_PREFIX$appWidgetId")
             .remove("$KEY_THEME_PREFIX$appWidgetId")
+            .remove("$KEY_WITH_APP_LOCK_PREFIX$appWidgetId")
             .apply()
         prefsVersion.value += 1L
     }

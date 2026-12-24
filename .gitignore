@@ -28,4 +28,6 @@ Thumbs.db
 __pycache__/
 *.pyc
 *.pfx
+*.pem
+*.key
 *.b64

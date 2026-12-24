@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import androidx.compose.foundation.background
@@ -282,13 +283,15 @@ fun FolderDrawerContent(
                 )
             },
             text = {
-                OutlinedTextField(
-                    value = folderNameInput,
-                    onValueChange = { folderNameInput = it },
-                    label = { Text("Folder name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                PaperKeyboard {
+                    OutlinedTextField(
+                        value = folderNameInput,
+                        onValueChange = { folderNameInput = it },
+                        label = { Text("Folder name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 PaperButton(primary = true,
@@ -319,13 +322,15 @@ fun FolderDrawerContent(
             containerColor = PaperPalette.BoardCanvas,
             title = { Text("Rename Folder", color = PaperPalette.PrimaryInk) },
             text = {
-                OutlinedTextField(
-                    value = folderNameInput,
-                    onValueChange = { folderNameInput = it },
-                    label = { Text("Folder name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                PaperKeyboard {
+                    OutlinedTextField(
+                        value = folderNameInput,
+                        onValueChange = { folderNameInput = it },
+                        label = { Text("Folder name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 PaperButton(primary = true,

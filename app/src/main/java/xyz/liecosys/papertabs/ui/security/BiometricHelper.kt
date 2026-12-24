@@ -1,46 +1,24 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.R
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.security.UnsealResult
 
 import android.content.Context
-import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-
-object AppLockSession {
-    private val _isUnlocked = MutableStateFlow(false)
-    val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
-
-    @Volatile
-    var suppressNextBackgroundLock: Boolean = false
-
-    fun unlock() {
-        _isUnlocked.value = true
-    }
-
-    fun lock() {
-        _isUnlocked.value = false
-        LockedNoteVault.seal()
-    }
-
-    fun syncWithPreference(appLockEnabled: Boolean) {
-        if (!appLockEnabled) {
-            _isUnlocked.value = true
-        }
-    }
-}
 
 enum class AuthStatus {
     READY,
@@ -51,16 +29,9 @@ enum class AuthStatus {
 
 object BiometricHelper {
 
-    private fun allowedAuthenticators(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        } else {
-            @Suppress("DEPRECATION")
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        }
-    }
+    private fun allowedAuthenticators(): Int =
+        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
     fun getAuthStatus(context: Context): AuthStatus {
         val manager = BiometricManager.from(context)
@@ -85,6 +56,13 @@ object BiometricHelper {
             "Biometric / device lock is currently unavailable. Check your system security settings."
     }
 
+    private fun keyProblem(result: UnsealResult): String = when (result) {
+        UnsealResult.Ready -> ""
+        UnsealResult.NoScreenLock -> unavailableReason(AuthStatus.NONE_ENROLLED)
+        UnsealResult.NotAuthenticated -> "Couldn't verify you. Try again."
+        is UnsealResult.KeyLost -> result.message
+    }
+
     private fun errorMessage(code: Int, fallback: CharSequence): String = when (code) {
         BiometricPrompt.ERROR_USER_CANCELED,
         BiometricPrompt.ERROR_NEGATIVE_BUTTON -> "Unlock cancelled. Tap Unlock to try again."
@@ -101,6 +79,8 @@ object BiometricHelper {
         activity: FragmentActivity,
         title: String,
         subtitle: String,
+        unlockNotes: Boolean = true,
+        requireLockedKey: Boolean = false,
         onSuccess: () -> Unit,
         onError: (String) -> Unit = { msg ->
             PaperSonarController.show(
@@ -115,7 +95,7 @@ object BiometricHelper {
             onError(unavailableReason(status))
             return
         }
-        AppLockSession.suppressNextBackgroundLock = true
+        if (unlockNotes) AppLockSession.beginBriefExit(AppLockSession.VERIFY_MS)
         val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(
             activity,
@@ -123,21 +103,26 @@ object BiometricHelper {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     super.onAuthenticationSucceeded(result)
-                    AppLockSession.suppressNextBackgroundLock = false
-                    val appContext = activity.applicationContext
-                    if (LockedNoteVault.unseal(appContext) == UnsealResult.Ready) {
-                        (appContext as? PaperTabsApp)?.migrateLockedNotes()
+                    if (!unlockNotes) {
+                        onSuccess()
+                        return
                     }
-                    onSuccess()
+                    val appContext = activity.applicationContext
+                    activity.lifecycleScope.launch {
+                        val opened = withContext(Dispatchers.IO) { LockedNoteVault.unseal(appContext) }
+                        AppLockSession.endBriefExit()
+                        if (opened == UnsealResult.Ready) (appContext as? PaperTabsApp)?.migrateLockedNotes()
+                        if (opened == UnsealResult.Ready || !requireLockedKey) onSuccess() else onError(keyProblem(opened))
+                    }
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
-                    AppLockSession.suppressNextBackgroundLock = false
-                    if (errorCode == BiometricPrompt.ERROR_CANCELED &&
+                    if (unlockNotes) AppLockSession.endBriefExit()
+                    if (unlockNotes && errorCode == BiometricPrompt.ERROR_CANCELED &&
                         FontStyleStore.appLockEnabled.value
                     ) {
-                        AppLockSession.lock()
+                        AppLockSession.hide()
                     }
                     onError(errorMessage(errorCode, errString))
                 }
@@ -149,5 +134,45 @@ object BiometricHelper {
             .setAllowedAuthenticators(allowedAuthenticators())
             .build()
         prompt.authenticate(promptInfo)
+    }
+
+    fun withLockedNotesOpen(
+        activity: FragmentActivity?,
+        needed: Boolean,
+        title: String,
+        subtitle: String,
+        onReady: () -> Unit,
+        onDenied: (String) -> Unit
+    ) {
+        if (!needed || LockedNoteVault.isUnsealed()) {
+            onReady()
+        } else if (activity == null) {
+            onDenied(unavailableReason(AuthStatus.UNAVAILABLE))
+        } else {
+            authenticate(activity, title, subtitle, onSuccess = onReady, onError = onDenied)
+        }
+    }
+
+    fun lowerProtection(activity: FragmentActivity?, onAllowed: () -> Unit) {
+        val status = activity?.let(::getAuthStatus)
+        if (activity == null || status == AuthStatus.NONE_ENROLLED || status == AuthStatus.NO_HARDWARE) {
+            onAllowed()
+            return
+        }
+        AppLockSession.beginBriefExit(AppLockSession.VERIFY_MS)
+        authenticate(
+            activity = activity,
+            title = activity.getString(R.string.lower_protection_title),
+            subtitle = activity.getString(R.string.lower_protection_reason),
+            unlockNotes = false,
+            onSuccess = {
+                AppLockSession.endBriefExit()
+                onAllowed()
+            },
+            onError = { msg ->
+                AppLockSession.endBriefExit()
+                PaperSonarController.show(message = msg, tone = SonarTone.WARNING)
+            }
+        )
     }
 }

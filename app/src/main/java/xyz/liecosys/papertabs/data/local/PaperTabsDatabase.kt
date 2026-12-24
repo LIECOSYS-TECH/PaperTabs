@@ -2,19 +2,41 @@
 package xyz.liecosys.papertabs.data.local
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import xyz.liecosys.papertabs.data.AppStorage
 
 @Database(
-    entities = [NoteEntity::class, NoteLineEntity::class, FolderEntity::class],
-    version = 1,
+    entities = [
+        NoteEntity::class,
+        NoteLineEntity::class,
+        FolderEntity::class,
+        VaultCanaryEntity::class,
+        QuickCaptureDraftEntity::class
+    ],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
     exportSchema = true
 )
 abstract class PaperTabsDatabase : RoomDatabase() {
 
     abstract fun noteDao(): NoteDao
+
+    fun holdsEncryptedNotes(): Boolean = exists(
+        "SELECT EXISTS(SELECT 1 FROM vault_canary)" +
+            " OR EXISTS(SELECT 1 FROM note_lines WHERE text LIKE 'PTV3:%' OR text LIKE 'PTL1:%')" +
+            " OR EXISTS(SELECT 1 FROM notes WHERE title LIKE 'PTV3:%')" +
+            " OR EXISTS(SELECT 1 FROM folders WHERE name LIKE 'PTV3:%')"
+    )
+
+    fun holdsLockedLines(): Boolean = exists(
+        "SELECT EXISTS(SELECT 1 FROM note_lines WHERE text LIKE 'PTL1:%')"
+    )
+
+    private fun exists(sql: String): Boolean =
+        openHelper.readableDatabase.query(sql).use { it.moveToFirst() && it.getInt(0) == 1 }
 
     companion object {
         @Volatile
@@ -27,6 +49,7 @@ abstract class PaperTabsDatabase : RoomDatabase() {
                     PaperTabsDatabase::class.java,
                     AppStorage.DATABASE_NAME
                 )
+                    .openHelperFactory(WideRowOpenHelperFactory())
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .build()
                     .also { INSTANCE = it }

@@ -32,24 +32,24 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 
 - The interface is English only; strings are not yet translatable.
 - Note metadata (colors, pin and lock flags, which folder a note is in, timestamps, reminder times) is stored unencrypted. Folder names themselves are encrypted. See [SECURITY.md](SECURITY.md).
-- Reminders can arrive late on Android 14+ unless you allow "Alarms & reminders" for PaperTabs.
 - Markdown .zip exports and PNG shares are not encrypted; only .ptabs backups are.
 
 ## Permissions
 
 | Permission | Purpose |
 | --- | --- |
+| `HIDE_OVERLAY_WINDOWS` | Hides other apps' bubbles and overlays while PaperTabs is open, so nothing can cover its buttons |
 | `POST_NOTIFICATIONS` | Show scheduled note reminders and self-destruct alerts |
-| `SCHEDULE_EXACT_ALARM` | Deliver reminders and self-destruct timers on time. On Android 14+ you may need to allow "Alarms & reminders" for PaperTabs; otherwise reminders can arrive late. |
+| `USE_EXACT_ALARM` | Deliver reminders and self-destruct timers on time. Android grants it at install, so there is nothing to allow. |
 | `RECEIVE_BOOT_COMPLETED` | Reschedule active reminders after a device reboot |
 | `WAKE_LOCK` | Lets widget updates finish in the background (added by WorkManager, used by the widgets) |
-| `FOREGROUND_SERVICE` | Lets urgent widget updates run on older Android versions (added by WorkManager) |
+| `FOREGROUND_SERVICE` | Lets a backup or restore finish after you leave the app. It stops as soon as that is done. |
 | `USE_BIOMETRIC` | Fingerprint or face unlock for the optional app and note locks |
-| `USE_FINGERPRINT` | The same, on older Android versions (added by the Biometric library) |
+| `USE_FINGERPRINT` | Added by the Biometric library for older Android versions. Not used on Android 13 and newer. |
 
 ## Installing
 
-Download the latest APK from [papertabs.liecosys.xyz](https://papertabs.liecosys.xyz/releases/) or this repository's [Releases](https://github.com/LIECOSYS-TECH/PaperTabs/releases) page and install it. Android will ask you to allow installs from your browser or file manager the first time. Each release lists its changes. Release APKs are built and published by this repository's public GitHub Actions workflows, and the build fails if the finished APK declares a network permission.
+Download the latest APK from [papertabs.liecosys.xyz](https://papertabs.liecosys.xyz/releases/) or this repository's [Releases](https://github.com/LIECOSYS-TECH/PaperTabs/releases) page and install it. Android will ask you to allow installs from your browser or file manager the first time. Each release lists its changes. Release APKs are built and published by this repository's public GitHub Actions workflows, and the build fails if the finished APK asks for any permission that isn't in the table above. From v0.1.2 on, `gh attestation verify PaperTabs-vX.Y.Z-release.apk --repo LIECOSYS-TECH/PaperTabs` shows that this repository's workflow made the file.
 
 ## Verifying a download
 
@@ -59,7 +59,7 @@ Every release is signed with the same key. To check an APK before you install it
 apksigner verify --print-certs PaperTabs-vX.Y.Z-release.apk
 ```
 
-The line `Signer #1 certificate SHA-256 digest` must read:
+The line that ends in `certificate SHA-256 digest` must read:
 
 `75364f733540dd569791773f444bab1d2385b25f3f1824811879b4579a0c8d1c`
 
@@ -67,14 +67,16 @@ If it doesn't match, don't install the APK. Each release's notes show the same v
 
 ## Device Support
 
-Android 8.0 (API 26) or newer.
+Android 13 (API 33) or newer.
+
+v0.1.1 is the last version for Android 8 to 12. It stays available on the [Releases](https://github.com/LIECOSYS-TECH/PaperTabs/releases) page, and a `.ptabs` backup made with it can be restored on a newer phone.
 
 ## Building from Source
 
 ### Requirements
 
 - **JDK:** 21
-- **Android SDK:** `compileSdk` 37 (minor 2), `targetSdk` 36, `minSdk` 26
+- **Android SDK:** `compileSdk` 37 (minor 2), `targetSdk` 36, `minSdk` 33
 - **Toolchain:** Android Gradle Plugin `9.5.3`, Kotlin `2.5.0`, KSP `2.3.15`, Gradle `9.9.3`
 - **Git:** `2.29+` (this repository uses **SHA-256** object format)
 
@@ -96,7 +98,7 @@ Android 8.0 (API 26) or newer.
 - **Terms and privacy:** PaperTabs is covered by its [Terms](https://papertabs.liecosys.xyz/legal/#terms), [Privacy Policy](https://papertabs.liecosys.xyz/legal/#privacy) and [Acceptable Use Policy](https://papertabs.liecosys.xyz/legal/#aup). LICENSE.md covers the source code.
 - **Third-Party Notices:** [CREDITS.md](CREDITS.md) — Open-source libraries (AndroidX, Jetpack Compose, Room, Glance, Kotlin, Kotlinx Coroutines, Bouncy Castle), Lucide icons (`ISC`), and bundled fonts (`SIL OFL 1.1`) remain under their respective licenses.
 - **Issues & feedback:** [CONTRIBUTING.md](CONTRIBUTING.md) — bug reports and feature requests are welcome; pull requests are not accepted.
-- **Changelog:** [CHANGELOG.md](CHANGELOG.md) — generated automatically from commit messages at each release.
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md) — what changed in each release, in plain words. It is written when a release is published.
 
 ## Contact
 

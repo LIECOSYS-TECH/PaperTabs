@@ -1,14 +1,22 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import android.content.ClipboardManager
+import xyz.liecosys.papertabs.ui.components.CopiedTextCleaner
+import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.components.LocalAlwaysPrivateKeyboard
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
-import xyz.liecosys.papertabs.ui.components.PaperDatePickerDialog
 import xyz.liecosys.papertabs.ui.components.PaperMenuSheet
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,11 +26,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,19 +45,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -60,53 +57,36 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import xyz.liecosys.papertabs.ui.components.PaperButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import xyz.liecosys.papertabs.ui.security.FirstLockWarning
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -122,7 +102,6 @@ import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.paperButtonSurface
 import xyz.liecosys.papertabs.ui.components.SonarTone
-import xyz.liecosys.papertabs.ui.components.PaperCheckbox
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.security.AppLockSession
@@ -133,125 +112,112 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
+import xyz.liecosys.papertabs.data.deleteDocumentIfEmpty
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import androidx.compose.ui.semantics.Role
 import xyz.liecosys.papertabs.ui.components.paperSelected
 import androidx.compose.animation.animateContentSize
 
-@OptIn(ExperimentalFoundationApi::class)
+
 @Composable
 fun NoteEditorScreen(
     viewModel: NoteEditorViewModel,
     onNavigateBack: () -> Unit,
+    onBackUp: () -> Unit,
     onDuplicated: (Long) -> Unit,
-    onDeleted: (NoteWithLines?) -> Unit
+    onDeleted: (NoteWithLines?) -> Unit,
+    onClosed: (NoteClosed) -> Unit = {}
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val currentLines by rememberUpdatedState(uiState.lines)
+    val fullState = viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState by remember(fullState) {
+        derivedStateOf { fullState.value.copy(title = "", lines = emptyList(), pendingFocusKey = null, pendingFocusAtEnd = false) }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnClosed by rememberUpdatedState(onClosed)
+    LaunchedEffect(uiState.closed) { uiState.closed?.let { currentOnClosed(it) } }
     val haptics = LocalHapticFeedback.current
     val view = LocalView.current
     val context = LocalContext.current
-    val editorScrollState = rememberScrollState()
+    val linesController = rememberEditorLinesController(viewModel)
     var didAutoFocusNewNote by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(uiState.isLoaded) {
-        if (!didAutoFocusNewNote && uiState.isLoaded &&
-            uiState.title.isEmpty() &&
-            uiState.lines.size == 1 &&
-            uiState.lines[0].text.isEmpty()
+        val loaded = fullState.value
+        if (!didAutoFocusNewNote && loaded.isLoaded &&
+            loaded.title.isEmpty() &&
+            loaded.lines.size == 1 &&
+            loaded.lines[0].text.isEmpty()
         ) {
             didAutoFocusNewNote = true
             viewModel.focusFirstLine()
         }
     }
-    val lineSpacingPx = with(LocalDensity.current) { 8.dp.toPx() }
-
+    if (uiState.isLocked) {
+        DisposableEffect(Unit) {
+            AppLockSession.lockedNoteOpened()
+            onDispose { AppLockSession.lockedNoteClosed() }
+        }
+    }
     val backgroundColor by animateColorAsState(
         targetValue = PaperPalette.colorFromHex(uiState.colorHex),
         animationSpec = tween(durationMillis = 220),
         label = "noteBackgroundColor"
     )
 
-    val focusRequesters = remember { mutableMapOf<Long, FocusRequester>() }
-    val bringIntoViewRequesters = remember { mutableMapOf<Long, BringIntoViewRequester>() }
-    val textFieldValues = remember { mutableStateMapOf<Long, TextFieldValue>() }
-    val rowHeights = remember { mutableStateMapOf<Long, Int>() }
-    var draggingLineKey by remember { mutableStateOf<Long?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showDestructDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showLockWarning by remember { mutableStateOf(false) }
     var showLockedExportWarning by remember { mutableStateOf(false) }
     var pendingExportAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
-        showReminderDialog = true
+        AppLockSession.whenUnlocked { showReminderDialog = true }
     }
 
     val openReminderPicker = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
+        if (ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            AppLockSession.suppressNextBackgroundLock = true
+            AppLockSession.beginBriefExit()
 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             showReminderDialog = true
         }
     }
 
-    val exportMarkdownLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/markdown")
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(viewModel.formatAsMarkdown().toByteArray(StandardCharsets.UTF_8))
-                }
-            }.onSuccess {
+    val writeExport: (android.net.Uri, String, () -> String) -> Unit = { uri, doneMessage, format ->
+        AppLockSession.whenUnlocked {
+            viewModel.whenReadable { readable ->
+                val saved = readable && runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(format().toByteArray(StandardCharsets.UTF_8))
+                    } ?: error("Unable to open destination file.")
+                }.isSuccess
+                if (!saved) deleteDocumentIfEmpty(context, uri)
                 PaperSonarController.show(
-                    message = "Exported Markdown (.md)",
-                    tone = SonarTone.SUCCESS,
-                    icon = PaperIcons.ExportFile
-                )
-            }.onFailure {
-                PaperSonarController.show(
-                    message = "Failed to export file",
-                    tone = SonarTone.DESTRUCTIVE,
+                    message = if (saved) doneMessage else "Failed to export file",
+                    tone = if (saved) SonarTone.SUCCESS else SonarTone.DESTRUCTIVE,
                     icon = PaperIcons.ExportFile
                 )
             }
         }
     }
 
+    val exportMarkdownLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        if (uri != null) writeExport(uri, "Exported Markdown (.md)", viewModel::formatAsMarkdown)
+    }
+
     val exportTextLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(viewModel.formatAsPlainText().toByteArray(StandardCharsets.UTF_8))
-                }
-            }.onSuccess {
-                PaperSonarController.show(
-                    message = "Exported Plain Text (.txt)",
-                    tone = SonarTone.SUCCESS,
-                    icon = PaperIcons.ExportFile
-                )
-            }.onFailure {
-                PaperSonarController.show(
-                    message = "Failed to export file",
-                    tone = SonarTone.DESTRUCTIVE,
-                    icon = PaperIcons.ExportFile
-                )
-            }
-        }
+        if (uri != null) writeExport(uri, "Exported Plain Text (.txt)", viewModel::formatAsPlainText)
     }
 
     val guardLockedExport: (() -> Unit) -> Unit = { action ->
@@ -265,6 +231,7 @@ notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) viewModel.closeIfExpired()
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 viewModel.flushSave()
             }
@@ -275,29 +242,56 @@ notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    LaunchedEffect(uiState.pendingFocusKey, uiState.pendingFocusAtEnd, uiState.lines) {
-        val key = uiState.pendingFocusKey ?: return@LaunchedEffect
-        val requester = focusRequesters[key]
-        val bringRequester = bringIntoViewRequesters[key]
-        if (requester != null) {
-            val targetLine = uiState.lines.firstOrNull { it.clientKey == key }
-            if (targetLine != null) {
-                val cursorPos = if (uiState.pendingFocusAtEnd) targetLine.text.length else 0
-                textFieldValues[key] = TextFieldValue(
-                    text = targetLine.text,
-                    selection = TextRange(cursorPos)
-                )
-            }
-            runCatching { requester.requestFocus() }
-            runCatching { bringRequester?.bringIntoView() }
-            viewModel.clearPendingFocus()
+    val resources = LocalResources.current
+    val didNotWork: (Int) -> Unit = { message ->
+        PaperSonarController.show(resources.getString(message), tone = SonarTone.DESTRUCTIVE)
+    }
+
+    val lockNote: () -> Unit = {
+        (context as? FragmentActivity)?.let { activity ->
+            BiometricHelper.authenticate(
+                activity = activity,
+                title = "Lock Note",
+                subtitle = "Verify biometrics or device PIN to lock this note",
+                requireLockedKey = true,
+                onSuccess = {
+                    viewModel.setLocked(true) { worked ->
+                        if (worked) {
+                            PaperSonarController.show(
+                                message = "Note locked",
+                                tone = SonarTone.SUCCESS,
+                                morphIcon = PaperIcons.MorphLockClosed
+                            )
+                        } else {
+                            didNotWork(R.string.lock_failed)
+                        }
+                    }
+                }
+            )
         }
     }
 
+    var showDiscardDialog by remember { mutableStateOf(false) }
     val handleBack = {
-        viewModel.flushOrDiscardEmpty()
-        onNavigateBack()
+        if (viewModel.wouldLoseEdits()) {
+            showDiscardDialog = true
+        } else {
+            viewModel.flushOrDiscardEmpty()
+            onNavigateBack()
+        }
     }
+    val unlockThen: (() -> Unit) -> Unit = { action ->
+        (context as? FragmentActivity)?.let { activity ->
+            BiometricHelper.authenticate(
+                activity = activity,
+                title = "Unlock Note",
+                subtitle = "Verify your identity to open this note",
+                requireLockedKey = true,
+                onSuccess = action
+            )
+        }
+    }
+    val hasNote = uiState.closed == null && !uiState.decryptionError && !uiState.notFoundError
 
     BackHandler(onBack = handleBack)
 
@@ -341,7 +335,7 @@ notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 )
             }
 
-            Row(
+            if (!uiState.requiresUnlock && hasNote) Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -441,13 +435,19 @@ notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                         activity = activity,
                                         title = "Unlock Note",
                                         subtitle = "Verify biometrics or device PIN to remove lock",
+                                        requireLockedKey = true,
                                         onSuccess = {
-                                            viewModel.setLocked(false)
-                                            PaperSonarController.show(
-                                                message = "Note unlocked",
-                                                tone = SonarTone.NEUTRAL,
-                                                morphIcon = PaperIcons.MorphLockOpen
-                                            )
+                                            viewModel.setLocked(false) { worked ->
+                                                if (worked) {
+                                                    PaperSonarController.show(
+                                                        message = "Note unlocked",
+                                                        tone = SonarTone.NEUTRAL,
+                                                        morphIcon = PaperIcons.MorphLockOpen
+                                                    )
+                                                } else {
+                                                    didNotWork(R.string.unlock_failed)
+                                                }
+                                            }
                                         }
                                     )
                                 } else {
@@ -459,19 +459,7 @@ notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
                             } else {
                                 if (activity != null && BiometricHelper.canAuthenticate(context)) {
-                                    BiometricHelper.authenticate(
-                                        activity = activity,
-                                        title = "Lock Note",
-                                        subtitle = "Verify biometrics or device PIN to lock this note",
-                                        onSuccess = {
-                                            viewModel.setLocked(true)
-                                            PaperSonarController.show(
-                                                message = "Note locked",
-                                                tone = SonarTone.SUCCESS,
-                                                morphIcon = PaperIcons.MorphLockClosed
-                                            )
-                                        }
-                                    )
+                                    if (FirstLockWarning.isNeeded(context)) showLockWarning = true else lockNote()
                                 } else {
                                     PaperSonarController.show(
                                         message = "Set a device PIN or biometric lock in Android Settings first",
@@ -502,12 +490,17 @@ notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         .clip(CircleShape)
                         .background(pinBg)
                         .paperPress(pressScale = 0.88f) {
-                            val nowPinned = viewModel.togglePin()
-                            PaperSonarController.show(
-                                message = if (nowPinned) "Note pinned" else "Note unpinned",
-                                tone = if (nowPinned) SonarTone.SUCCESS else SonarTone.NEUTRAL,
-                                morphIcon = if (nowPinned) PaperIcons.MorphPinOn else PaperIcons.MorphPinOff
-                            )
+                            viewModel.togglePin { worked, nowPinned ->
+                                if (worked) {
+                                    PaperSonarController.show(
+                                        message = if (nowPinned) "Note pinned" else "Note unpinned",
+                                        tone = if (nowPinned) SonarTone.SUCCESS else SonarTone.NEUTRAL,
+                                        morphIcon = if (nowPinned) PaperIcons.MorphPinOn else PaperIcons.MorphPinOff
+                                    )
+                                } else {
+                                    didNotWork(if (nowPinned) R.string.pin_failed else R.string.unpin_failed)
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -557,7 +550,7 @@ notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                             type = "text/plain"
                                             putExtra(Intent.EXTRA_TEXT, text)
                                         }
-                                        AppLockSession.suppressNextBackgroundLock = true
+                                        AppLockSession.beginBriefExit()
 context.startActivity(Intent.createChooser(sendIntent, "Share note"))
                                     }
                                 }
@@ -575,12 +568,12 @@ context.startActivity(Intent.createChooser(sendIntent, "Share note"))
                                     val snapshot = NoteWithLines(
                                         note = xyz.liecosys.papertabs.data.local.NoteEntity(
                                             id = uiState.noteId,
-                                            title = uiState.title,
+                                            title = fullState.value.title,
                                             colorHex = uiState.colorHex,
                                             isPinned = uiState.isPinned,
                                             isLocked = uiState.isLocked
                                         ),
-                                        lines = uiState.lines.mapIndexed { idx, l ->
+                                        lines = fullState.value.lines.mapIndexed { idx, l ->
                                             NoteLineEntity(
                                                 id = l.dbId,
                                                 noteId = uiState.noteId,
@@ -605,7 +598,7 @@ context.startActivity(Intent.createChooser(sendIntent, "Share note"))
                             onClick = {
                                 showMoreMenu = false
                                 guardLockedExport {
-                                    AppLockSession.suppressNextBackgroundLock = true
+                                    AppLockSession.beginBriefExit()
 exportMarkdownLauncher.launch("${viewModel.suggestedExportBaseName()}.md")
                                 }
                             }
@@ -619,7 +612,7 @@ exportMarkdownLauncher.launch("${viewModel.suggestedExportBaseName()}.md")
                             onClick = {
                                 showMoreMenu = false
                                 guardLockedExport {
-                                    AppLockSession.suppressNextBackgroundLock = true
+                                    AppLockSession.beginBriefExit()
 exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
                                 }
                             }
@@ -630,7 +623,7 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
                                 Text(if (uiState.destructAt != null) "Self-destruct timer (Active)" else "Self-destruct timer")
                             },
                             leadingIcon = {
-                                Icon(PaperIcons.Bell, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(PaperIcons.Timer, contentDescription = null, modifier = Modifier.size(18.dp))
                             },
                             onClick = {
                                 showMoreMenu = false
@@ -646,7 +639,7 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
                             onClick = {
                                 showMoreMenu = false
                                 if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.duplicateNote(onDuplicated)
+                                viewModel.duplicateNote(onDuplicated) { didNotWork(R.string.duplicate_failed) }
                             }
                         )
                         DropdownMenuItem(
@@ -675,7 +668,7 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
                             indication = null
                         ) {
                             if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.deleteNote(onDeleted)
+                            viewModel.deleteNote(onDeleted) { didNotWork(R.string.delete_failed) }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -689,7 +682,11 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
             }
         }
 
-        if (uiState.decryptionError || uiState.notFoundError) {
+        if (uiState.requiresUnlock) {
+            LockedNotePanel(onUnlock = { unlockThen { viewModel.reveal() } })
+        } else if (uiState.closed != null) {
+            Spacer(modifier = Modifier.fillMaxSize())
+        } else if (uiState.decryptionError || uiState.notFoundError) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -724,8 +721,49 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
                         color = PaperPalette.MutedOliveTaupe
                     )
                 )
+                if (uiState.decryptionError) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PaperButton(
+                            onClick = {
+                                viewModel.deleteNote(onDeleted) { didNotWork(R.string.delete_failed) }
+                            }
+                        ) { Text(stringResource(R.string.delete_note), color = PaperPalette.DeleteIconTint) }
+                        PaperButton(
+                            primary = true,
+                            onClick = {
+                                if (BiometricHelper.canAuthenticate(context)) {
+                                    unlockThen { viewModel.tryAgain() }
+                                } else {
+                                    viewModel.tryAgain()
+                                }
+                            }
+                        ) { Text(stringResource(R.string.try_again)) }
+                    }
+                }
             }
         } else {
+        if (uiState.saveNeedsUnlock) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.not_saved_yet),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 12.sp,
+                        color = PaperPalette.DeleteIconTint
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                PaperButton(onClick = { unlockThen { viewModel.unlockAndSave() } }) {
+                    Text(stringResource(R.string.unlock_to_save))
+                }
+            }
+        }
         if (uiState.saveError != null) {
             Text(
                 text = "Save failed: ${uiState.saveError}",
@@ -736,528 +774,301 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
             )
         }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(editorScrollState)
-                .padding(horizontal = 16.dp)
-        ) {
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-            ) {
-                if (uiState.title.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.title_placeholder),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 22.sp,
-                            color = PaperPalette.TitlePlaceholderInk
-                        )
-                    )
+        val clipboard = LocalClipboard.current
+        val noteClipboard = remember(clipboard, uiState.isLocked) {
+            if (uiState.isLocked) {
+                SensitiveClipboard(clipboard, context.getSystemService(ClipboardManager::class.java)) {
+                    CopiedTextCleaner.schedule(context.applicationContext)
                 }
-                BasicTextField(
-                    value = uiState.title,
-                    onValueChange = { viewModel.updateTitle(it.replace("\n", "")) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Next
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = { viewModel.focusFirstLine() }
-                    ),
-                    textStyle = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 22.sp,
-                        color = PaperPalette.PrimaryInk
-                    ),
-                    cursorBrush = SolidColor(PaperPalette.PrimaryInk),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            } else {
+                clipboard
             }
+        }
+        CompositionLocalProvider(
+            LocalClipboard provides noteClipboard,
+            LocalAlwaysPrivateKeyboard provides uiState.isLocked
+        ) {
+        EditorLines(
+            state = fullState,
+            controller = linesController,
+            header = {
+                val title by remember(fullState) { derivedStateOf { fullState.value.title } }
+                Column {
+                    Spacer(modifier = Modifier.height(6.dp))
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PaperPalette.PastelSwatches.forEach { swatch ->
-                    val isSelected = swatch.hex.equals(uiState.colorHex, ignoreCase = true)
-                    val swatchScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.12f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "swatchScale"
-                    )
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .graphicsLayer {
-                                scaleX = swatchScale
-                                scaleY = swatchScale
-                            }
-                            .clip(CircleShape)
-                            .background(swatch.color)
-                            .paperBorder(
-                                width = if (isSelected) 2.5.dp else 1.dp,
-                                color = if (isSelected) PaperPalette.PrimaryInk else PaperPalette.SwatchBorder,
-                                shape = CircleShape
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        if (title.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.title_placeholder),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 22.sp,
+                                    color = PaperPalette.TitlePlaceholderInk
+                                )
                             )
-                            .paperSelected(isSelected, swatch.name)
-                            .paperPress(pressScale = 0.88f, hapticOnPress = false, role = Role.RadioButton) {
-                                if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.selectColor(swatch.hex)
-                            }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                var numberCounter = 0
-                uiState.lines.forEachIndexed { index, line ->
-                    if (line.lineType == NoteLineEntity.TYPE_NUMBER) {
-                        numberCounter += 1
-                    } else {
-                        numberCounter = 0
-                    }
-                    val currentLineNumber = numberCounter
-                    key(line.clientKey) {
-
-                    val requester = remember(line.clientKey) {
-                        focusRequesters.getOrPut(line.clientKey) { FocusRequester() }
-                    }
-                    val bringRequester = remember(line.clientKey) {
-                        bringIntoViewRequesters.getOrPut(line.clientKey) { BringIntoViewRequester() }
-                    }
-                    val currentTfv = textFieldValues[line.clientKey]
-                    val displayTfv = if (currentTfv != null && currentTfv.text == line.text) {
-                        currentTfv
-                    } else {
-                        TextFieldValue(
-                            text = line.text,
-                            selection = TextRange(line.text.length)
-                        ).also { textFieldValues[line.clientKey] = it }
+                        }
+                        PaperKeyboard {
+                            BasicTextField(
+                                value = title,
+                                onValueChange = { viewModel.updateTitle(it.replace("\n", "")) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { viewModel.focusFirstLine() }
+                                ),
+                                textStyle = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 22.sp,
+                                    color = PaperPalette.PrimaryInk
+                                ),
+                                cursorBrush = SolidColor(PaperPalette.PrimaryInk),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
 
-                    val isDragging = draggingLineKey == line.clientKey
-                    val lineScale by animateFloatAsState(
-                        targetValue = if (isDragging) 1.015f else 1f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "lineScale"
-                    )
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .bringIntoViewRequester(bringRequester)
-                            .zIndex(if (isDragging) 1f else 0f)
-                            .graphicsLayer {
-                                scaleX = lineScale
-                                scaleY = lineScale
-                                if (isDragging) {
-                                    translationY = dragOffsetY
-                                }
-                            }
-                            .onGloballyPositioned { coords ->
-                                rowHeights[line.clientKey] = coords.size.height
-                            },
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-
-                        Box(
-                            modifier = Modifier
-                                .size(width = 28.dp, height = 38.dp)
-                                .pointerInput(line.clientKey) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = {
-                                            if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            viewModel.beginLineDrag()
-                                            draggingLineKey = line.clientKey
-                                            dragOffsetY = 0f
-                                        },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            dragOffsetY += dragAmount
-                                            val linesSnapshot = currentLines
-                                            val currentIndex = linesSnapshot.indexOfFirst {
-                                                it.clientKey == line.clientKey
-                                            }
-                                            if (currentIndex == -1) return@detectVerticalDragGestures
-                                            val approxRowHeight =
-                                                (rowHeights[line.clientKey] ?: 110).toFloat()
-                                            val stepPx = approxRowHeight + lineSpacingPx
-                                            val threshold = stepPx * 0.52f
-
-                                            if (dragOffsetY > threshold && currentIndex < linesSnapshot.lastIndex) {
-                                                if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                viewModel.moveLineDuringDrag(currentIndex, currentIndex + 1)
-                                                dragOffsetY -= stepPx
-                                            } else if (dragOffsetY < -threshold && currentIndex > 0) {
-                                                if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                viewModel.moveLineDuringDrag(currentIndex, currentIndex - 1)
-                                                dragOffsetY += stepPx
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            viewModel.endLineDrag(cancelled = false)
-                                            draggingLineKey = null
-                                            dragOffsetY = 0f
-                                        },
-                                        onDragCancel = {
-                                            viewModel.endLineDrag(cancelled = true)
-                                            draggingLineKey = null
-                                            dragOffsetY = 0f
-                                        }
-                                    )
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = PaperIcons.DragEquals,
-                                contentDescription = "Reorder line",
-                                tint = if (isDragging) PaperPalette.PrimaryInk else PaperPalette.MutedOliveTaupe,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(PaperPalette.LineBoxFill)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            when (line.lineType) {
-                                NoteLineEntity.TYPE_CHECKBOX -> {
-                                    PaperCheckbox(
-                                        checked = line.isChecked,
-                                        onCheckedChange = {
-                                            if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            viewModel.toggleLineChecked(line.clientKey)
-                                        },
-                                        boxSize = 18.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                                NoteLineEntity.TYPE_BULLET -> {
-                                    Text(
-                                        text = "•",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 17.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = PaperPalette.PrimaryInk
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
-                                NoteLineEntity.TYPE_NUMBER -> {
-                                    Text(
-                                        text = "$currentLineNumber.",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = PaperPalette.MutedOliveTaupe
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (line.text.isEmpty() && index == 0 && uiState.lines.size == 1) {
-                                    Text(
-                                        text = "Write a note...",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 15.sp,
-                                            color = PaperPalette.TitlePlaceholderInk
-                                        )
-                                    )
-                                }
-                                BasicTextField(
-                                    value = displayTfv,
-                                    onValueChange = { updatedTfv ->
-                                        if (line.lineType != NoteLineEntity.TYPE_TEXT && updatedTfv.text.contains('\n')) {
-                                            if (uiState.pendingFocusKey != null) {
-                                                textFieldValues[line.clientKey] = TextFieldValue(
-                                                    text = line.text,
-                                                    selection = TextRange(line.text.length)
-                                                )
-                                                return@BasicTextField
-                                            }
-                                            val firstSeg = updatedTfv.text.substringBefore('\n')
-                                            textFieldValues[line.clientKey] = TextFieldValue(
-                                                text = firstSeg,
-                                                selection = TextRange(firstSeg.length)
-                                            )
-                                            viewModel.handleListLineInput(line.clientKey, updatedTfv.text)
-                                        } else {
-                                            textFieldValues[line.clientKey] = updatedTfv
-                                            if (updatedTfv.text != line.text) {
-                                                viewModel.updateLineText(line.clientKey, updatedTfv.text)
-                                            }
-                                        }
-                                    },
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences
-                                    ),
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 15.sp,
-                                        color = if (line.isChecklist && line.isChecked) {
-                                            PaperPalette.CheckedTextInk
-                                        } else {
-                                            PaperPalette.PrimaryInk
-                                        },
-                                        textDecoration = if (line.isChecklist && line.isChecked) {
-                                            TextDecoration.LineThrough
-                                        } else {
-                                            TextDecoration.None
-                                        }
-                                    ),
-                                    cursorBrush = SolidColor(PaperPalette.PrimaryInk),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(requester)
-                                        .onPreviewKeyEvent { keyEvent ->
-                                            if (keyEvent.type == KeyEventType.KeyDown &&
-                                                keyEvent.key == Key.Enter &&
-                                                line.lineType != NoteLineEntity.TYPE_TEXT
-                                            ) {
-                                                if (uiState.pendingFocusKey == null) {
-                                                    val cur = textFieldValues[line.clientKey] ?: displayTfv
-                                                    val pos = cur.selection.start.coerceIn(0, cur.text.length)
-                                                    val combined = cur.text.substring(0, pos) + "\n" + cur.text.substring(pos)
-                                                    val firstSeg = combined.substringBefore('\n')
-                                                    textFieldValues[line.clientKey] = TextFieldValue(
-                                                        text = firstSeg,
-                                                        selection = TextRange(firstSeg.length)
-                                                    )
-                                                    viewModel.handleListLineInput(line.clientKey, combined)
-                                                }
-                                                true
-                                            } else if (keyEvent.type == KeyEventType.KeyDown &&
-                                                keyEvent.key == Key.Backspace &&
-                                                line.text.isEmpty() &&
-                                                uiState.lines.size > 1
-                                            ) {
-                                                viewModel.removeEmptyLineOnBackspace(line.clientKey)
-                                                true
-                                            } else {
-                                                false
-                                            }
-                                        }
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(6.dp))
-
-                            val isStyledLine = line.lineType != NoteLineEntity.TYPE_TEXT
-                            val modeBg by animateColorAsState(
-                                targetValue = if (isStyledLine) {
-                                    PaperPalette.ChecklistActiveBg
-                                } else {
-                                    Color.Transparent
-                                },
-                                animationSpec = tween(durationMillis = 180),
-                                label = "lineTypeToggleBg"
+                        PaperPalette.PastelSwatches.forEach { swatch ->
+                            val isSelected = swatch.hex.equals(uiState.colorHex, ignoreCase = true)
+                            val swatchScale by animateFloatAsState(
+                                targetValue = if (isSelected) 1.12f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "swatchScale"
                             )
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(modeBg)
-                                    .paperPress(pressScale = 0.86f) {
-                                        viewModel.cycleLineType(line.clientKey)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val lineMorphIcon = when (line.lineType) {
-                                    NoteLineEntity.TYPE_CHECKBOX -> PaperIcons.MorphChecklistOn
-                                    NoteLineEntity.TYPE_BULLET -> PaperIcons.MorphBulletList
-                                    NoteLineEntity.TYPE_NUMBER -> PaperIcons.MorphNumberList
-                                    else -> PaperIcons.MorphChecklistOff
-                                }
-                                MorphIcon(
-                                    icon = lineMorphIcon,
-                                    contentDescription = "Cycle line type",
-                                    tint = if (isStyledLine) {
-                                        PaperPalette.ChecklistActiveTint
-                                    } else {
-                                        PaperPalette.MutedOliveTaupe
-                                    },
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
+                                    .size(32.dp)
+                                    .graphicsLayer {
+                                        scaleX = swatchScale
+                                        scaleY = swatchScale
+                                    }
+                                    .clip(CircleShape)
+                                    .background(swatch.color)
+                                    .paperBorder(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) PaperPalette.PrimaryInk else PaperPalette.SwatchBorder,
+                                        shape = CircleShape
+                                    )
+                                    .paperSelected(isSelected, swatch.name)
+                                    .paperPress(pressScale = 0.88f, hapticOnPress = false, role = Role.RadioButton) {
+                                        if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.selectColor(swatch.hex)
+                                    }
+                            )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+                }
+            },
+            footer = {
+                Column {
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    val hasCheckedItems by remember(fullState) {
+                        derivedStateOf { fullState.value.lines.any { it.isChecklist && it.isChecked } }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.add_line),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = PaperPalette.MutedOliveTaupe
+                            ),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .paperPress(pressScale = 0.93f) { viewModel.appendLineAtEnd() }
+                                .paperButtonSurface()
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+
+                        if (hasCheckedItems) {
+                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = "Uncheck all",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PaperPalette.MutedOliveTaupe
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(PaperPalette.LineBoxFill)
+                                    .paperPress(pressScale = 0.94f) {
+                                        viewModel.uncheckAllChecklistLines()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            Text(
+                                text = "Clear done",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PaperPalette.DeleteIconTint
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(PaperPalette.DeleteIconBg)
+                                    .paperPress(pressScale = 0.94f) {
+                                        viewModel.clearCompletedChecklistLines()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    val reminderAt = uiState.reminderAt
+                    if (reminderAt != null) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val repeatSuffix = when (uiState.reminderRepeat) {
+                            NoteReminderScheduler.REPEAT_DAILY -> " · Daily"
+                            NoteReminderScheduler.REPEAT_WEEKDAYS -> " · Weekdays"
+                            NoteReminderScheduler.REPEAT_WEEKLY -> " · Weekly"
+                            else -> ""
+                        }
+                        val reminderLabel = remember(reminderAt, repeatSuffix) {
+                            formatReminderBadge(context, reminderAt) + repeatSuffix
+                        }
+                        Row(
+                            modifier = Modifier
+                                .padding(start = 32.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(PaperPalette.ChecklistActiveBg)
+                                .paperPress(pressScale = 0.95f) { openReminderPicker() }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = PaperIcons.Bell,
+                                contentDescription = null,
+                                tint = PaperPalette.ChecklistActiveTint,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = reminderLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PaperPalette.ChecklistActiveTint
+                                )
+                            )
+                        }
+                    }
+
+                    val destructAt = uiState.destructAt
+                    if (destructAt != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .padding(start = 32.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(PaperPalette.DeleteIconBg)
+                                .paperPress(pressScale = 0.95f) { showDestructDialog = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "⏳ Self-destructs ${formatFullDateTime(context, destructAt)}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PaperPalette.DeleteIconTint
+                                )
+                            )
+                        }
+                    }
+
+                    if (uiState.updatedAt > 0L) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        val editedLabel = remember(uiState.updatedAt) {
+                            formatEditedTime(context, uiState.updatedAt)
+                        }
+                        Text(
+                            text = editedLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 12.sp,
+                                color = PaperPalette.MutedOliveTaupe
+                            ),
+                            modifier = Modifier
+                                .padding(start = 32.dp)
+                                .clip(CircleShape)
+                                .paperPress(pressScale = 0.95f) { showInfoDialog = true }
+                                .paperButtonSurface()
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            val hasCheckedItems = remember(uiState.lines) {
-                uiState.lines.any { it.isChecklist && it.isChecked }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 32.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.add_line),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = PaperPalette.MutedOliveTaupe
-                    ),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .paperPress(pressScale = 0.93f) { viewModel.appendLineAtEnd() }
-                        .paperButtonSurface()
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-
-                if (hasCheckedItems) {
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = "Uncheck all",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.MutedOliveTaupe
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(PaperPalette.LineBoxFill)
-                            .paperPress(pressScale = 0.94f) {
-                                viewModel.uncheckAllChecklistLines()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                    Text(
-                        text = "Clear done",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.DeleteIconTint
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(PaperPalette.DeleteIconBg)
-                            .paperPress(pressScale = 0.94f) {
-                                viewModel.clearCompletedChecklistLines()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            val reminderAt = uiState.reminderAt
-            if (reminderAt != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                val repeatSuffix = when (uiState.reminderRepeat) {
-                    NoteReminderScheduler.REPEAT_DAILY -> " · Daily"
-                    NoteReminderScheduler.REPEAT_WEEKDAYS -> " · Weekdays"
-                    NoteReminderScheduler.REPEAT_WEEKLY -> " · Weekly"
-                    else -> ""
-                }
-                val reminderLabel = remember(reminderAt, repeatSuffix) {
-                    formatReminderBadge(context, reminderAt) + repeatSuffix
-                }
-                Row(
-                    modifier = Modifier
-                        .padding(start = 32.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PaperPalette.ChecklistActiveBg)
-                        .paperPress(pressScale = 0.95f) { openReminderPicker() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = PaperIcons.Bell,
-                        contentDescription = null,
-                        tint = PaperPalette.ChecklistActiveTint,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = reminderLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.ChecklistActiveTint
-                        )
-                    )
-                }
-            }
-
-            val destructAt = uiState.destructAt
-            if (destructAt != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .padding(start = 32.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PaperPalette.DeleteIconBg)
-                        .paperPress(pressScale = 0.95f) { showDestructDialog = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "⏳ Self-destructs ${formatFullDateTime(context, destructAt)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.DeleteIconTint
-                        )
-                    )
-                }
-            }
-
-            if (uiState.updatedAt > 0L) {
-                Spacer(modifier = Modifier.height(16.dp))
-                val editedLabel = remember(uiState.updatedAt) {
-                    formatEditedTime(context, uiState.updatedAt)
-                }
-                Text(
-                    text = editedLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 12.sp,
-                        color = PaperPalette.MutedOliveTaupe
-                    ),
-                    modifier = Modifier
-                        .padding(start = 32.dp)
-                        .clip(CircleShape)
-                        .paperPress(pressScale = 0.95f) { showInfoDialog = true }
-                        .paperButtonSurface()
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(140.dp))
+        )
         }
         }
+    }
+
+    if (showDiscardDialog) {
+        PaperAlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            titleContentColor = PaperPalette.PrimaryInk,
+            textContentColor = PaperPalette.PrimaryInk,
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text(stringResource(R.string.discard_title)) },
+            text = { Text(stringResource(R.string.discard_body)) },
+            dismissButton = {
+                PaperButton(
+                    onClick = {
+                        showDiscardDialog = false
+                        viewModel.discardEdits()
+                        onNavigateBack()
+                    }
+                ) { Text(stringResource(R.string.discard), color = PaperPalette.DeleteIconTint) }
+            },
+            confirmButton = {
+                PaperButton(
+                    primary = true,
+                    onClick = {
+                        showDiscardDialog = false
+                        unlockThen { viewModel.unlockAndSave() }
+                    }
+                ) { Text(stringResource(R.string.unlock_to_save)) }
+            }
+        )
+    }
+
+    if (showLockWarning) {
+        FirstLockWarning.Sheet(
+            onBackUp = {
+                showLockWarning = false
+                onBackUp()
+            },
+            onLock = {
+                showLockWarning = false
+                lockNote()
+            },
+            onDismiss = { showLockWarning = false }
+        )
     }
 
     if (showLockedExportWarning) {
@@ -1313,22 +1124,32 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
             currentReminderAt = uiState.reminderAt,
             currentRepeat = uiState.reminderRepeat,
             onSelectReminder = { timestampMs, repeat ->
-                viewModel.setReminder(timestampMs, repeat)
                 showReminderDialog = false
-                PaperSonarController.show(
-                    message = "Reminder set",
-                    tone = SonarTone.SUCCESS,
-                    icon = PaperIcons.Bell
-                )
+                viewModel.setReminder(timestampMs, repeat) { worked ->
+                    if (worked) {
+                        PaperSonarController.show(
+                            message = "Reminder set",
+                            tone = SonarTone.SUCCESS,
+                            icon = PaperIcons.Bell
+                        )
+                    } else {
+                        didNotWork(R.string.reminder_failed)
+                    }
+                }
             },
             onClearReminder = {
-                viewModel.setReminder(null, null)
                 showReminderDialog = false
-                PaperSonarController.show(
-                    message = "Reminder cleared",
-                    tone = SonarTone.NEUTRAL,
-                    icon = PaperIcons.Bell
-                )
+                viewModel.setReminder(null, null) { worked ->
+                    if (worked) {
+                        PaperSonarController.show(
+                            message = "Reminder cleared",
+                            tone = SonarTone.NEUTRAL,
+                            icon = PaperIcons.Bell
+                        )
+                    } else {
+                        didNotWork(R.string.reminder_failed)
+                    }
+                }
             },
             onDismiss = { showReminderDialog = false }
         )
@@ -1339,33 +1160,51 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
             currentDestructAt = uiState.destructAt,
             currentNotifyMinutes = uiState.destructNotifyMinutes,
             onSelectDestruct = { destructAtMs, notifyMins ->
-                viewModel.setDestruct(destructAtMs, notifyMins)
                 showDestructDialog = false
-                PaperSonarController.show(
-                    message = "Self-destruct armed",
-                    tone = SonarTone.WARNING,
-                    icon = PaperIcons.Bell
-                )
+                val before = uiState.destructAt
+                val warningBefore = uiState.destructNotifyMinutes
+                viewModel.setDestruct(destructAtMs, notifyMins) { worked ->
+                    if (worked) {
+                        PaperSonarController.show(
+                            message = resources.getString(R.string.destruct_set, formatShortMoment(context, destructAtMs)),
+                            tone = SonarTone.WARNING,
+                            morphIcon = PaperIcons.MorphTimer,
+                            actionLabel = resources.getString(R.string.undo),
+                            onAction = {
+                                viewModel.setDestruct(before, warningBefore) { undone ->
+                                    if (!undone) didNotWork(R.string.destruct_failed)
+                                }
+                            }
+                        )
+                    } else {
+                        didNotWork(R.string.destruct_failed)
+                    }
+                }
             },
             onClearDestruct = {
-                viewModel.setDestruct(null, null)
                 showDestructDialog = false
-                PaperSonarController.show(
-                    message = "Self-destruct disabled",
-                    tone = SonarTone.NEUTRAL,
-                    icon = PaperIcons.Bell
-                )
+                viewModel.setDestruct(null, null) { worked ->
+                    if (worked) {
+                        PaperSonarController.show(
+                            message = "Self-destruct disabled",
+                            tone = SonarTone.NEUTRAL,
+                            morphIcon = PaperIcons.MorphTimer
+                        )
+                    } else {
+                        didNotWork(R.string.destruct_failed)
+                    }
+                }
             },
             onDismiss = { showDestructDialog = false }
         )
     }
 
     if (showInfoDialog) {
-        val wordCount = remember(uiState.title, uiState.lines) {
-            countWords(uiState.title, uiState.lines)
+        val wordCount = remember(fullState.value.title, fullState.value.lines) {
+            countWords(fullState.value.title, fullState.value.lines)
         }
-        val charCount = remember(uiState.title, uiState.lines) {
-            countCharacters(uiState.title, uiState.lines)
+        val charCount = remember(fullState.value.title, fullState.value.lines) {
+            countCharacters(fullState.value.title, fullState.value.lines)
         }
         NoteInfoDialog(
             createdAt = uiState.createdAt,
@@ -1376,6 +1215,39 @@ exportTextLauncher.launch("${viewModel.suggestedExportBaseName()}.txt")
             destructAt = uiState.destructAt,
             onDismiss = { showInfoDialog = false }
         )
+    }
+}
+
+@Composable
+private fun LockedNotePanel(onUnlock: () -> Unit) {
+    val currentOnUnlock by rememberUpdatedState(onUnlock)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { currentOnUnlock() } }
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MorphIcon(
+                icon = PaperIcons.MorphLockClosed,
+                contentDescription = null,
+                tint = PaperPalette.PrimaryInk,
+                modifier = Modifier.size(36.dp)
+            )
+            Text(
+                text = stringResource(R.string.note_is_locked),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PaperPalette.PrimaryInk
+                )
+            )
+            PaperButton(onClick = onUnlock) { Text(stringResource(R.string.tap_to_unlock)) }
+        }
     }
 }
 
@@ -1400,13 +1272,9 @@ private fun ReminderPickerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
-    var pickedUtcDateMillis by remember { mutableStateOf<Long?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
     var selectedRepeat by remember { mutableStateOf(currentRepeat) }
-    var timeError by remember { mutableStateOf<String?>(null) }
     val notificationsGranted by rememberNotificationsAllowed()
-    val exactAlarmsAllowed by rememberExactAlarmsAllowed()
 
     val repeatOptions = listOf(
         null to "Once",
@@ -1446,30 +1314,6 @@ private fun ReminderPickerDialog(
                     )
                     PaperButton(onClick = { openNotificationSettings(context) }) {
                         Text("Notification settings")
-                    }
-                } else if (!exactAlarmsAllowed) {
-                    Text(
-                        text = "Exact alarms are off, so reminders may arrive late.",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
-                            color = PaperPalette.MutedOliveTaupe
-                        )
-                    )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        PaperButton(onClick = {
-                                AppLockSession.suppressNextBackgroundLock = true
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(
-                                            android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                            android.net.Uri.parse("package:${context.packageName}")
-                                        )
-                                    )
-                                }
-                            }
-                        ) {
-                            Text("Allow exact alarms")
-                        }
                     }
                 }
                 if (currentReminderAt != null) {
@@ -1535,7 +1379,7 @@ private fun ReminderPickerDialog(
 
                 ReminderPresetRow(
                     label = "Pick date & time...",
-                    onClick = { showDatePicker = true }
+                    onClick = { showPicker = true }
                 )
             }
         },
@@ -1553,248 +1397,14 @@ private fun ReminderPickerDialog(
         }
     )
 
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = currentReminderAt ?: System.currentTimeMillis()
-        )
-        PaperDatePickerDialog(
-            shape = RoundedCornerShape(24.dp),
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                PaperButton(primary = true,
-                    onClick = {
-                        pickedUtcDateMillis = datePickerState.selectedDateMillis ?: System.currentTimeMillis()
-                        showDatePicker = false
-                        showTimePicker = true
-                    }
-                ) {
-                    Text("Next")
-                }
-            },
-            dismissButton = {
-                PaperButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel")
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    if (showTimePicker) {
-        val initCal = remember(currentReminderAt) {
-            Calendar.getInstance().apply {
-                if (currentReminderAt != null && currentReminderAt > System.currentTimeMillis()) {
-                    timeInMillis = currentReminderAt
-                } else {
-                    add(Calendar.HOUR_OF_DAY, 1)
-                    set(Calendar.MINUTE, 0)
-                }
-            }
-        }
-        val timePickerState = rememberTimePickerState(
-            initialHour = initCal.get(Calendar.HOUR_OF_DAY),
-            initialMinute = initCal.get(Calendar.MINUTE)
-        )
-        PaperAlertDialog(
-            shape = RoundedCornerShape(24.dp),
-            titleContentColor = PaperPalette.PrimaryInk,
-            textContentColor = PaperPalette.PrimaryInk,
-            onDismissRequest = {
-                timeError = null
-                showTimePicker = false
-            },
-            title = { Text("Pick time") },
-            text = {
-                Column(
-                modifier = Modifier.animateContentSize(
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                    TimePicker(state = timePickerState)
-                    timeError?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 12.sp,
-                                color = PaperPalette.DeleteIconTint
-                            )
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                PaperButton(primary = true,
-                    onClick = {
-                        val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                            timeInMillis = pickedUtcDateMillis ?: System.currentTimeMillis()
-                        }
-                        val localCal = Calendar.getInstance().apply {
-                            set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
-                            set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
-                            set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
-                            set(Calendar.HOUR_OF_DAY, timePickerState.hour)
-                            set(Calendar.MINUTE, timePickerState.minute)
-                            set(Calendar.SECOND, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }
-                        if (localCal.timeInMillis <= System.currentTimeMillis()) {
-                            timeError = "Pick a time in the future."
-                        } else {
-                            timeError = null
-                            showTimePicker = false
-                            onSelectReminder(localCal.timeInMillis, selectedRepeat)
-                        }
-                    }
-                ) {
-                    Text("Set reminder")
-                }
-            },
-            dismissButton = {
-                PaperButton(onClick = {
-                        timeError = null
-                        showTimePicker = false
-                    }
-                ) {
-                    Text("Cancel")
-                }
-            }
+    if (showPicker) {
+        MomentPicker(
+            current = currentReminderAt,
+            confirmLabel = stringResource(R.string.set_reminder),
+            onPick = { onSelectReminder(it, selectedRepeat) },
+            onDismiss = { showPicker = false }
         )
     }
-}
-
-@Composable
-private fun SelfDestructDialog(
-    currentDestructAt: Long?,
-    currentNotifyMinutes: Int?,
-    onSelectDestruct: (Long, Int?) -> Unit,
-    onClearDestruct: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    var notifyMinutes by remember { mutableIntStateOf(currentNotifyMinutes ?: 15) }
-    val warnOptions = listOf(
-        0 to "None",
-        5 to "5m",
-        15 to "15m",
-        60 to "1h",
-        1440 to "1d"
-    )
-
-    PaperAlertDialog(
-        shape = RoundedCornerShape(24.dp),
-        titleContentColor = PaperPalette.PrimaryInk,
-        textContentColor = PaperPalette.PrimaryInk,
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Self-destruct timer",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = PaperPalette.PrimaryInk
-                )
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.animateContentSize(
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "The note will be permanently deleted when the timer ends and cannot be recovered.",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 12.sp,
-                        color = PaperPalette.DeleteIconTint
-                    )
-                )
-                val destructNotificationsAllowed by rememberNotificationsAllowed()
-                if (!destructNotificationsAllowed) {
-                    Text(
-                        text = "Notifications are off, so you will not get a warning before this note is deleted.",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
-                            color = PaperPalette.DeleteIconTint
-                        )
-                    )
-                    PaperButton(onClick = { openNotificationSettings(context) }) {
-                        Text("Notification settings")
-                    }
-                }
-                if (currentDestructAt != null) {
-                    Text(
-                        text = "Deletes at ${formatFullDateTime(context, currentDestructAt)}",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = PaperPalette.DeleteIconTint,
-                            fontWeight = FontWeight.Medium
-                        )
-                    )
-                }
-
-                Text(
-                    text = "Warn before deletion:",
-                    style = MaterialTheme.typography.labelSmall.copy(color = PaperPalette.MutedOliveTaupe)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    warnOptions.forEach { (mins, label) ->
-                        val active = notifyMinutes == mins
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (active) PaperPalette.ChecklistActiveBg else PaperPalette.LineBoxFill
-                                )
-                                .paperSelected(active)
-                                .paperPress(pressScale = 0.94f, role = Role.RadioButton) { notifyMinutes = mins }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (active) PaperPalette.ChecklistActiveTint else PaperPalette.PrimaryInk
-                                )
-                            )
-                        }
-                    }
-                }
-
-                val chosenWarn = notifyMinutes.takeIf { it > 0 }
-                ReminderPresetRow("In 15 minutes") {
-                    onSelectDestruct(System.currentTimeMillis() + 15 * 60_000L, chosenWarn)
-                }
-                ReminderPresetRow("In 1 hour") {
-                    onSelectDestruct(System.currentTimeMillis() + 60 * 60_000L, chosenWarn)
-                }
-                ReminderPresetRow("In 24 hours") {
-                    onSelectDestruct(System.currentTimeMillis() + 24 * 60 * 60_000L, chosenWarn)
-                }
-                ReminderPresetRow("In 7 days") {
-                    onSelectDestruct(System.currentTimeMillis() + 7 * 24 * 60 * 60_000L, chosenWarn)
-                }
-            }
-        },
-        confirmButton = {
-            if (currentDestructAt != null) {
-                PaperButton(primary = true, onClick = onClearDestruct) {
-                    Text("Disable timer", color = PaperPalette.DeleteIconTint)
-                }
-            }
-        },
-        dismissButton = {
-            PaperButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
 }
 
 @Composable
@@ -1962,17 +1572,13 @@ private fun formatReminderBadge(context: android.content.Context, timestampMs: L
 }
 
 private fun notificationsAllowed(context: android.content.Context): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
-    } else {
-        true
-    }
+    ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS
+    ) == PackageManager.PERMISSION_GRANTED
 
-private fun openNotificationSettings(context: android.content.Context) {
-    AppLockSession.suppressNextBackgroundLock = true
+internal fun openNotificationSettings(context: android.content.Context) {
+    AppLockSession.beginBriefExit()
     runCatching {
         context.startActivity(
             Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -1982,30 +1588,13 @@ private fun openNotificationSettings(context: android.content.Context) {
 }
 
 @Composable
-private fun rememberNotificationsAllowed(): androidx.compose.runtime.State<Boolean> {
+internal fun rememberNotificationsAllowed(): androidx.compose.runtime.State<Boolean> {
     val context = LocalContext.current
     val state = remember { mutableStateOf(notificationsAllowed(context)) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) state.value = notificationsAllowed(context)
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
-    return state
-}
-
-@Composable
-private fun rememberExactAlarmsAllowed(): androidx.compose.runtime.State<Boolean> {
-    val context = LocalContext.current
-    val state = remember { mutableStateOf(NoteReminderScheduler.canScheduleExactAlarms(context)) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                state.value = NoteReminderScheduler.canScheduleExactAlarms(context)
-            }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }

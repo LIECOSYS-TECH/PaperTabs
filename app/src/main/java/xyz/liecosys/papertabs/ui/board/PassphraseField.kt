@@ -1,0 +1,86 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.board
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import xyz.liecosys.papertabs.ui.components.MorphIcon
+import xyz.liecosys.papertabs.ui.components.PaperFieldShape
+import xyz.liecosys.papertabs.ui.components.PaperIconButton
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+
+internal fun hasOuterSpace(passphrase: String): Boolean = passphrase != passphrase.trim()
+
+@Composable
+internal fun PassphraseField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    isShown: Boolean,
+    onShownChange: (Boolean) -> Unit,
+    enabled: Boolean,
+    contentType: ContentType,
+    imeAction: ImeAction,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    PaperKeyboard {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { text -> onValueChange(text.filterNot { it == '\n' || it == '\r' }) },
+            label = { Text(label) },
+            visualTransformation = if (isShown) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                PaperIconButton(
+                    onClick = { onShownChange(!isShown) },
+                    contentDescription = if (isShown) "Hide passphrase" else "Show passphrase",
+                    stateDescription = if (isShown) "Passphrase visible" else "Passphrase hidden",
+                    selected = isShown,
+                    size = 36.dp,
+                    modifier = Modifier.padding(end = 8.dp)
+                ) {
+                    MorphIcon(
+                        icon = if (isShown) PaperIcons.MorphEyeOpen else PaperIcons.MorphEyeClosed,
+                        contentDescription = null,
+                        tint = if (isShown) PaperPalette.AccentTint else PaperPalette.MutedOliveTaupe,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            },
+            keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Password,
+                imeAction = imeAction
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { if (enabled) onAction() },
+                onDone = { if (enabled) onAction() }
+            ),
+            singleLine = !isShown,
+            maxLines = if (isShown) 4 else 1,
+            enabled = enabled,
+            shape = PaperFieldShape,
+            colors = paperTextFieldColors(),
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics { this.contentType = contentType }
+        )
+    }
+}

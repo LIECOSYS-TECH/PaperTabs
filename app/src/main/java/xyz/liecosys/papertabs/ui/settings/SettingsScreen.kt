@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.settings
 
+import xyz.liecosys.papertabs.ui.security.needsVerificationToErase
+import xyz.liecosys.papertabs.ui.security.EraseEverythingDialog
+import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.R
+import androidx.compose.ui.res.stringResource
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.sharedContainer
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
@@ -114,6 +119,45 @@ fun SettingsScreen(
                     icon = PaperIcons.BackupShield
                 )
             }
+        )
+    }
+
+    val activity = context as? FragmentActivity
+    var showEraseDialog by remember { mutableStateOf(false) }
+    val verifyTitle = stringResource(R.string.erase_verify_title)
+    val verifyReason = stringResource(R.string.erase_verify_reason)
+    val askToErase: () -> Unit = {
+        settingsScope.launch {
+            if (activity == null) return@launch
+            if (!needsVerificationToErase(activity)) {
+                showEraseDialog = true
+                return@launch
+            }
+            AppLockSession.beginBriefExit(AppLockSession.VERIFY_MS)
+            BiometricHelper.authenticate(
+                activity = activity,
+                title = verifyTitle,
+                subtitle = verifyReason,
+                unlockNotes = false,
+                onSuccess = {
+                    AppLockSession.endBriefExit()
+                    showEraseDialog = true
+                },
+                onError = { msg ->
+                    AppLockSession.endBriefExit()
+                    PaperSonarController.show(message = msg, tone = SonarTone.WARNING)
+                }
+            )
+        }
+    }
+    if (showEraseDialog && activity != null) {
+        EraseEverythingDialog(
+            activity = activity,
+            onBackUp = {
+                showEraseDialog = false
+                showBackupDialog = true
+            },
+            onDismiss = { showEraseDialog = false }
         )
     }
 
@@ -550,12 +594,53 @@ fun SettingsScreen(
                             checked = hideLockedTitles,
                             onCheckedChange = { enabled ->
                                 if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                FontStyleStore.setHideLockedTitles(context, enabled)
-                                PaperSonarController.show(
-                                    message = if (enabled) "Locked titles hidden in alerts & Trash" else "Locked titles visible",
-                                    key = "toggle-hide-titles",
-                                    tone = SonarTone.NEUTRAL
+                                val apply = {
+                                    FontStyleStore.setHideLockedTitles(context, enabled)
+                                    PaperSonarController.show(
+                                        message = if (enabled) "Locked titles hidden in alerts & Trash" else "Locked titles visible",
+                                        key = "toggle-hide-titles",
+                                        tone = SonarTone.NEUTRAL
+                                    )
+                                }
+                                if (enabled) apply() else BiometricHelper.lowerProtection(activity) { apply() }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = PaperPalette.BoardCanvas,
+                                checkedTrackColor = PaperPalette.ChecklistActiveTint
+                            )
+                        )
+                    }
+
+                    val privateKeyboard by FontStyleStore.privateKeyboard.collectAsStateWithLifecycle()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.private_keyboard),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PaperPalette.PrimaryInk
                                 )
+                            )
+                            Text(
+                                text = stringResource(R.string.private_keyboard_about),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    color = PaperPalette.MutedOliveTaupe
+                                )
+                            )
+                        }
+                        Switch(
+                            checked = privateKeyboard,
+                            onCheckedChange = { enabled ->
+                                if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                val apply = {
+                                    FontStyleStore.setPrivateKeyboard(context, enabled)
+                                }
+                                if (enabled) apply() else BiometricHelper.lowerProtection(activity) { apply() }
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = PaperPalette.BoardCanvas,
@@ -589,12 +674,15 @@ fun SettingsScreen(
                             checked = flagSecureEnabled,
                             onCheckedChange = { enabled ->
                                 if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                FontStyleStore.setFlagSecureEnabled(context, enabled)
-                                PaperSonarController.show(
-                                    message = if (enabled) "Screenshots & recents preview blocked" else "Screenshots allowed",
-                                    key = "toggle-screenshots",
-                                    tone = SonarTone.NEUTRAL
-                                )
+                                val apply = {
+                                    FontStyleStore.setFlagSecureEnabled(context, enabled)
+                                    PaperSonarController.show(
+                                        message = if (enabled) "Screenshots & recents preview blocked" else "Screenshots allowed",
+                                        key = "toggle-screenshots",
+                                        tone = SonarTone.NEUTRAL
+                                    )
+                                }
+                                if (enabled) apply() else BiometricHelper.lowerProtection(activity) { apply() }
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = PaperPalette.BoardCanvas,
@@ -736,6 +824,50 @@ fun SettingsScreen(
                     }
                 }
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(PaperPalette.LineBoxFill)
+                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(16.dp))
+                        .paperPress(pressScale = 0.97f, onClick = askToErase)
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(PaperPalette.DeleteIconBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MorphIcon(
+                            icon = PaperIcons.MorphCircleX,
+                            contentDescription = null,
+                            tint = PaperPalette.DeleteIconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.clear_all_data),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = PaperPalette.DeleteIconTint
+                            )
+                        )
+                        Text(
+                            text = stringResource(R.string.clear_all_data_about),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 12.sp,
+                                color = PaperPalette.MutedOliveTaupe
+                            )
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Column(
@@ -806,7 +938,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        listOf(7, 14, 30, 60, 90).forEach { days ->
+                        FontStyleStore.TRASH_RETENTION_CHOICES.forEach { days ->
                             val selected = trashRetentionDays == days
                             Box(
                                 modifier = Modifier
@@ -869,18 +1001,9 @@ fun SettingsScreen(
                         )
                     )
                     var showTechDetails by rememberSaveable { mutableStateOf(false) }
-                    Text(
-                        text = if (showTechDetails) "Hide technical details" else "Technical details",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.PrimaryInk
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .paperPress(pressScale = 0.98f) { showTechDetails = !showTechDetails }
-                            .wrapContentHeight(Alignment.CenterVertically)
-                    )
+                    PaperButton(onClick = { showTechDetails = !showTechDetails }) {
+                        Text(if (showTechDetails) "Hide technical details" else "Technical details")
+                    }
                     if (showTechDetails) {
                         Text(
                             text = "• Android Keystore (StrongBox when available) wraps the vault key\n" +

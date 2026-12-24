@@ -68,21 +68,6 @@ data class BackupNoteDto(
     val lines: List<BackupLineDto>
 )
 
-enum class PassphraseTier {
-    EMPTY,
-    WEAK,
-    FAIR,
-    GOOD,
-    STRONG
-}
-
-data class PassphraseStrength(
-    val tier: PassphraseTier,
-    val score: Float,
-    val label: String,
-    val warning: String?
-)
-
 object BackupCryptoManager {
 
     private val MAGIC = "SNBK1".toByteArray(StandardCharsets.US_ASCII)
@@ -169,70 +154,6 @@ object BackupCryptoManager {
 
     fun normalizePassphrase(passphrase: String): String =
         Normalizer.normalize(passphrase, Normalizer.Form.NFKC)
-
-    fun evaluatePassphraseStrength(passphrase: String): PassphraseStrength {
-        val normalized = normalizePassphrase(passphrase)
-        if (normalized.isEmpty()) {
-            return PassphraseStrength(
-                tier = PassphraseTier.EMPTY,
-                score = 0f,
-                label = "",
-                warning = null
-            )
-        }
-        val len = normalized.length
-        val hasLower = normalized.any { it.isLowerCase() }
-        val hasUpper = normalized.any { it.isUpperCase() }
-        val hasDigit = normalized.any { it.isDigit() }
-        val hasSymbol = normalized.any { !it.isLetterOrDigit() && !it.isWhitespace() }
-        val hasSpace = normalized.any { it.isWhitespace() }
-        val uniqueChars = normalized.toSet().size
-
-        var points = 0
-        points += when {
-            len >= 16 -> 4
-            len >= 12 -> 3
-            len >= 8 -> 2
-            len >= 4 -> 1
-            else -> 0
-        }
-        val varietyCount = listOf(hasLower, hasUpper, hasDigit, hasSymbol || hasSpace).count { it }
-        points += (varietyCount - 1).coerceAtLeast(0)
-        if (uniqueChars <= 3 && len >= 4) points = (points - 2).coerceAtLeast(0)
-
-        return when {
-            len < MIN_PASSPHRASE_LENGTH -> PassphraseStrength(
-                tier = PassphraseTier.WEAK,
-                score = 0.12f,
-                label = "Too short",
-                warning = "Use at least $MIN_PASSPHRASE_LENGTH characters."
-            )
-            points <= 2 || len < 8 -> PassphraseStrength(
-                tier = PassphraseTier.WEAK,
-                score = 0.28f,
-                label = "Weak",
-                warning = "Short passphrases are easier to guess. 12+ chars or 3+ words recommended."
-            )
-            points <= 4 -> PassphraseStrength(
-                tier = PassphraseTier.FAIR,
-                score = 0.55f,
-                label = "Fair",
-                warning = if (len < 10) "Adding a few more characters will make this stronger." else null
-            )
-            points == 5 -> PassphraseStrength(
-                tier = PassphraseTier.GOOD,
-                score = 0.78f,
-                label = "Good",
-                warning = null
-            )
-            else -> PassphraseStrength(
-                tier = PassphraseTier.STRONG,
-                score = 1.0f,
-                label = "Strong",
-                warning = null
-            )
-        }
-    }
 
     fun encryptBackup(
         notes: List<NoteWithLines>,
@@ -353,6 +274,13 @@ object BackupCryptoManager {
 
     fun decryptBackup(blob: ByteArray, passphrase: String): List<BackupNoteDto> =
         decryptBackupWithFolders(blob, passphrase).notes
+
+    fun decryptTypedPassphrase(blob: ByteArray, passphrase: String): BackupPayload =
+        runCatching { decryptBackupWithFolders(blob, passphrase) }.getOrElse { problem ->
+            val trimmed = passphrase.trim()
+            if (trimmed == passphrase) throw problem
+            runCatching { decryptBackupWithFolders(blob, trimmed) }.getOrElse { throw problem }
+        }
 
     fun decryptBackupWithFolders(blob: ByteArray, passphrase: String): BackupPayload {
         require(blob.size <= MAX_BACKUP_BYTES) {

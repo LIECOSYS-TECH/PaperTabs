@@ -19,10 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class PaperSheetTest {
+abstract class PaperSheetCases {
     @get:Rule
     val rule = createComposeRule()
 
@@ -47,3 +44,13 @@ class PaperSheetTest {
         rule.onNodeWithText("Sheet body").assertIsDisplayed()
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PaperSheetAndroid13Test : PaperSheetCases()
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PaperSheetTargetTest : PaperSheetCases()

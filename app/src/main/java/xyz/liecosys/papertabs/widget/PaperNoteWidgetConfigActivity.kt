@@ -1,12 +1,15 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import xyz.liecosys.papertabs.ui.security.OverlayGuard
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -56,19 +59,29 @@ import androidx.fragment.app.FragmentActivity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import xyz.liecosys.papertabs.ui.components.PaperButton
-import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.security.BiometricHelper
 
+class WidgetSetupSession : ViewModel() {
+    var verified by mutableStateOf(false)
+}
+
 class PaperNoteWidgetConfigActivity : FragmentActivity() {
+
+    private val session: WidgetSetupSession by viewModels()
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) session.verified = false
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        OverlayGuard.hideOverlays(window)
         FontStyleStore.init(this)
         if (FontStyleStore.flagSecureEnabled.value) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        AppLockSession.syncWithPreference(FontStyleStore.appLockEnabled.value)
         setResult(RESULT_CANCELED)
 
         val appWidgetId = intent?.extras?.getInt(
@@ -89,15 +102,15 @@ class PaperNoteWidgetConfigActivity : FragmentActivity() {
 
             PaperTabsTheme(fontStyle = fontStyle, themeMode = themeMode) {
                 val appLockEnabled by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
-                val isAppUnlocked by AppLockSession.isUnlocked.collectAsStateWithLifecycle()
-                if (appLockEnabled && !isAppUnlocked) {
+                if (appLockEnabled && !session.verified) {
                     val promptUnlock = {
                         if (BiometricHelper.canAuthenticate(this@PaperNoteWidgetConfigActivity)) {
                             BiometricHelper.authenticate(
                                 activity = this@PaperNoteWidgetConfigActivity,
                                 title = "Unlock PaperTabs",
                                 subtitle = "Verify your identity to pick a note for this widget",
-                                onSuccess = { AppLockSession.unlock() },
+                                unlockNotes = false,
+                                onSuccess = { session.verified = true },
                                 onError = { finish() }
                             )
                         } else {
@@ -149,6 +162,11 @@ class PaperNoteWidgetConfigActivity : FragmentActivity() {
                 }
 
                 val selectAndFinish: (Long) -> Unit = { noteId ->
+                    PaperNoteWidgetPrefs.setShownWithAppLock(
+                        this,
+                        appWidgetId,
+                        appLockEnabled && session.verified && noteId > 0L
+                    )
                     PaperNoteWidgetPrefs.setSelectedNoteId(this, appWidgetId, noteId)
                     PaperNoteWidgetPrefs.setWidgetAlpha(this, appWidgetId, widgetAlpha)
                     PaperNoteWidgetPrefs.setWidgetTheme(this, appWidgetId, widgetTheme)

@@ -1,0 +1,60 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.editor
+
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.local.NoteWithLines
+
+internal data class SavedLine(
+    val id: Long,
+    val text: String,
+    val lineType: String,
+    val isChecked: Boolean
+)
+
+internal data class SavedNote(
+    val title: String,
+    val colorHex: String,
+    val lines: List<SavedLine>
+) {
+    val byId: Map<Long, SavedLine> = lines.associateBy { it.id }
+}
+
+internal fun NoteLineEntity.effectiveType(): String =
+    if (isChecklist && lineType == NoteLineEntity.TYPE_TEXT) NoteLineEntity.TYPE_CHECKBOX else lineType
+
+internal fun NoteWithLines.toSavedNote() = SavedNote(
+    title = note.title,
+    colorHex = note.colorHex,
+    lines = sortedLines().map { SavedLine(it.id, it.text, it.effectiveType(), it.isChecked) }
+)
+
+internal fun <T> merged(mine: T, before: T, now: T): T = if (mine == before) now else mine
+
+internal fun mergeLines(
+    mine: List<EditableLine>,
+    before: SavedNote,
+    now: SavedNote,
+    keyFor: (Long) -> Long
+): List<EditableLine> {
+    if (before.lines == now.lines) return mine
+    val kept = mine.mapNotNullTo(ArrayList(mine.size + 4)) { line ->
+        val old = before.byId[line.dbId] ?: return@mapNotNullTo line
+        val new = now.byId[line.dbId]
+        when {
+            new != null -> line.copy(
+                text = merged(line.text, old.text, new.text),
+                lineType = merged(line.lineType, old.lineType, new.lineType),
+                isChecked = merged(line.isChecked, old.isChecked, new.isChecked)
+            )
+            line.text == old.text && line.lineType == old.lineType && line.isChecked == old.isChecked -> null
+            else -> line.copy(dbId = 0L)
+        }
+    }
+    now.lines.forEachIndexed { index, line ->
+        if (line.id in before.byId || kept.any { it.dbId == line.id }) return@forEachIndexed
+        val previous = now.lines.getOrNull(index - 1)?.id
+        val at = kept.indexOfFirst { it.dbId == previous }.takeIf { it >= 0 }?.plus(1) ?: if (index == 0) 0 else kept.size
+        kept.add(at, EditableLine(keyFor(line.id), line.id, line.text, line.lineType, line.isChecked))
+    }
+    return kept.ifEmpty { listOf(EditableLine(clientKey = keyFor(0L))) }
+}

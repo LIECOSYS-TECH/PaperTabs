@@ -16,8 +16,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED &&
             action != Intent.ACTION_MY_PACKAGE_REPLACED &&
             action != Intent.ACTION_TIME_CHANGED &&
-            action != Intent.ACTION_TIMEZONE_CHANGED &&
-            action != ACTION_EXACT_ALARM_PERMISSION_CHANGED
+            action != Intent.ACTION_TIMEZONE_CHANGED
         ) {
             return
         }
@@ -33,10 +32,5 @@ class ReminderBootReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
-    }
-
-    private companion object {
-        const val ACTION_EXACT_ALARM_PERMISSION_CHANGED =
-            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
     }
 }

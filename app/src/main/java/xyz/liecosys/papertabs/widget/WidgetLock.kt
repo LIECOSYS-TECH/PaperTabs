@@ -24,6 +24,9 @@ internal object WidgetLock {
         FontStyleStore.init(context.applicationContext)
         return FontStyleStore.appLockEnabled.value
     }
+
+    fun isLockedFor(context: Context, appWidgetId: Int): Boolean =
+        isLocked(context) && !PaperNoteWidgetPrefs.isShownWithAppLock(context, appWidgetId)
 }
 
 @Composable

@@ -1,9 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
+import android.view.MotionEvent
+import android.content.Intent
+import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
-import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -24,17 +26,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import xyz.liecosys.papertabs.ui.components.PaperButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,14 +50,30 @@ import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class ManageSpaceActivity : FragmentActivity() {
 
+    private var authed by mutableStateOf(false)
+    private var showConfirmWipe by mutableStateOf(false)
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        OverlayGuard.watch(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            authed = false
+            showConfirmWipe = false
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        OverlayGuard.hideOverlays(window)
         FontStyleStore.init(this)
         if (FontStyleStore.flagSecureEnabled.value) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -69,15 +84,10 @@ class ManageSpaceActivity : FragmentActivity() {
         setContent {
             val fontStyle by FontStyleStore.currentStyle.collectAsStateWithLifecycle()
             val themeMode by FontStyleStore.themeMode.collectAsStateWithLifecycle()
-            val appLockEnabled by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
 
             var noteCount by remember { mutableIntStateOf(0) }
-            var hasLocked by remember { mutableStateOf(false) }
-            var showConfirmWipe by remember { mutableStateOf(false) }
+            var needsAuth by remember { mutableStateOf(true) }
             var loaded by remember { mutableStateOf(false) }
-            var authed by remember { mutableStateOf(false) }
-            val needsAuth = appLockEnabled || hasLocked
-            val scope = rememberCoroutineScope()
 
             fun promptUnlock() {
                 if (BiometricHelper.canAuthenticate(this@ManageSpaceActivity)) {
@@ -85,6 +95,7 @@ class ManageSpaceActivity : FragmentActivity() {
                         activity = this@ManageSpaceActivity,
                         title = "Verify Identity",
                         subtitle = "Unlock storage tools",
+                        unlockNotes = false,
                         onSuccess = { authed = true },
                         onError = { msg ->
                             Toast.makeText(this@ManageSpaceActivity, msg, Toast.LENGTH_SHORT).show()
@@ -104,7 +115,8 @@ class ManageSpaceActivity : FragmentActivity() {
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
                     noteCount = runCatching { repository.getActiveNoteCountOnce() }.getOrDefault(0)
-                    hasLocked = runCatching { repository.hasAnyLockedNotes() }.getOrDefault(false)
+                    needsAuth = BiometricHelper.canAuthenticate(this@ManageSpaceActivity) ||
+                        needsVerificationToErase(this@ManageSpaceActivity)
                 }
                 loaded = true
             }
@@ -262,30 +274,9 @@ PaperSheetProvider {
                             .clip(RoundedCornerShape(50))
                             .background(PaperPalette.DeleteIconBg)
                             .paperBorder(1.dp, PaperPalette.DeleteIconTint.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                            .ignoreCoveredTouches()
                             .paperPress(pressScale = 0.96f) {
-                                if (appLockEnabled || hasLocked) {
-                                    if (BiometricHelper.canAuthenticate(this@ManageSpaceActivity)) {
-                                        BiometricHelper.authenticate(
-                                            activity = this@ManageSpaceActivity,
-                                            title = "Verify Identity",
-                                            subtitle = "Locked notes require authentication before erasing data",
-                                            onSuccess = { showConfirmWipe = true },
-                                            onError = { msg ->
-                                                Toast.makeText(this@ManageSpaceActivity, msg, Toast.LENGTH_SHORT).show()
-                                            }
-                                        )
-                                    } else {
-                                        Toast.makeText(
-                                            this@ManageSpaceActivity,
-                                            BiometricHelper.unavailableReason(
-                                                BiometricHelper.getAuthStatus(this@ManageSpaceActivity)
-                                            ),
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                } else {
-                                    showConfirmWipe = true
-                                }
+                                showConfirmWipe = true
                             }
                             .padding(16.dp)
                     ) {
@@ -296,11 +287,7 @@ PaperSheetProvider {
                                 color = PaperPalette.DeleteIconTint
                             )
                             Text(
-                                text = if (appLockEnabled || hasLocked) {
-                                    "Protected by Biometric / Device PIN verification"
-                                } else {
-                                    "Permanently removes all notes and local database"
-                                },
+                                text = "Permanently removes all notes and local database",
                                 fontSize = 12.sp,
                                 color = PaperPalette.MutedOliveTaupe
                             )
@@ -327,34 +314,19 @@ PaperSheetProvider {
                 }
                 }
 
-                if (showConfirmWipe) {
-                    PaperAlertDialog(
-                        shape = RoundedCornerShape(24.dp),
-                        titleContentColor = PaperPalette.PrimaryInk,
-                        textContentColor = PaperPalette.PrimaryInk,
-                        onDismissRequest = { showConfirmWipe = false },
-                        title = { Text("Erase all PaperTabs data?") },
-                        text = { Text("This permanently deletes every note, locked note, and local encryption key. This cannot be undone.") },
-                        confirmButton = {
-                            PaperButton(primary = true,
-                                onClick = {
-                                    showConfirmWipe = false
-                                    scope.launch {
-                                        (application as PaperTabsApp).performFullWipe(this@ManageSpaceActivity)
-                                        Toast.makeText(this@ManageSpaceActivity, "All app data erased", Toast.LENGTH_SHORT).show()
-                                        finishAffinity()
-                                        android.os.Process.killProcess(android.os.Process.myPid())
-                                    }
-                                }
-                            ) {
-                                Text("Erase Everything", color = PaperPalette.DeleteIconTint)
-                            }
+                if (showConfirmWipe && (authed || !needsAuth)) {
+                    EraseEverythingDialog(
+                        activity = this@ManageSpaceActivity,
+                        onBackUp = {
+                            showConfirmWipe = false
+                            startActivity(
+                                Intent(this@ManageSpaceActivity, MainActivity::class.java)
+                                    .putExtra(MainActivity.EXTRA_BACK_UP, true)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            )
+                            finish()
                         },
-                        dismissButton = {
-                            PaperButton(onClick = { showConfirmWipe = false }) {
-                                Text("Cancel")
-                            }
-                        }
+                        onDismiss = { showConfirmWipe = false }
                     )
                 }
             }

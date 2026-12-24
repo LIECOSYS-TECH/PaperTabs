@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import android.text.format.DateFormat
@@ -45,7 +47,7 @@ fun RemindersOverviewDialog(
 ) {
     val context = LocalContext.current
     val now = remember { System.currentTimeMillis() }
-    val hideLocked = FontStyleStore.hideLockedTitles.value
+    val hideLocked by FontStyleStore.hideLockedTitles.collectAsStateWithLifecycle()
     val is24 = DateFormat.is24HourFormat(context)
     val fmt = remember(is24) {
         SimpleDateFormat(if (is24) "MMM d, HH:mm" else "MMM d, h:mm a", Locale.getDefault())

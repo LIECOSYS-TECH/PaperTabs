@@ -1,39 +1,27 @@
+# Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 import argparse
 import datetime
+import pathlib
 import re
 import subprocess
 import sys
 
-GROUPS = [
-    ("feat", "Features"),
-    ("fix", "Fixes"),
-    ("security", "Security"),
-    ("sec", "Security"),
-    ("perf", "Performance"),
-    ("refactor", "Refactoring"),
-    ("docs", "Documentation"),
-]
-SUBJECT = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]+)\))?(?P<bang>!)?: (?P<desc>.+)$")
+LABELS = ("New", "Changed", "Fixed", "Security", "Removed")
+FALLBACK = {"feat": "New", "fix": "Fixed", "perf": "Changed", "security": "Security", "sec": "Security", "revert": "Changed"}
+SUBJECT = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\([^)]+\))?(?P<bang>!)?: (?P<desc>.+)$")
+LINE = re.compile(r"^(?:[-*] )?(?P<label>" + "|".join(LABELS) + r"): (?P<text>.+)$")
 RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+OVERRIDES = pathlib.Path(".github/release-notes")
 HEADER = (
     "# Changelog\n\n"
-    "All notable changes to **PaperTabs** are generated automatically from "
-    "[Conventional Commits](https://www.conventionalcommits.org/) when a release is published.\n"
+    "What changed in each release of **PaperTabs**. This file is generated when a release is published, "
+    "so edits made here are lost.\n"
 )
-NO_CHANGES = "No user-facing changes."
+NO_CHANGES = "Nothing you would notice. Only changes behind the scenes."
 
 
 def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
-
-
-def previous_tag():
-    result = subprocess.run(
-        ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout.strip() if result.returncode == 0 else ""
 
 
 def release_tags():
@@ -47,52 +35,64 @@ def tag_date(tag):
 
 def commits_between(start, end):
     revision = f"{start}..{end}" if start else end
-    raw = git("log", revision, "--no-merges", "--format=%s%x1f%b%x1e")
+    raw = git("log", revision, "--reverse", "--no-merges", "--format=%s%x1f%b%x1e")
     for record in raw.split("\x1e"):
         record = record.strip("\n")
-        if not record:
-            continue
-        subject, _, body = record.partition("\x1f")
-        yield subject.strip(), body
+        if record:
+            subject, _, body = record.partition("\x1f")
+            yield subject.strip(), body
+
+
+def sentence(text):
+    text = text.strip()
+    text = text[0].upper() + text[1:]
+    return text if text.endswith((".", "!", "?")) else text + "."
 
 
 def build_sections(start, end="HEAD"):
-    buckets = {label: [] for _, label in GROUPS}
+    summaries = []
+    buckets = {label: [] for label in LABELS}
     for subject, body in commits_between(start, end):
         match = SUBJECT.match(subject)
+        found = [m for m in (LINE.match(row.strip()) for row in body.splitlines()) if m]
+        for item in found:
+            line = "- " + sentence(item.group("text"))
+            if line not in buckets[item.group("label")]:
+                buckets[item.group("label")].append(line)
         if not match:
             continue
-        kind = match.group("type").lower()
-        label = next((lbl for key, lbl in GROUPS if key == kind), None)
-        if label is None:
-            continue
-        description = match.group("desc").strip()
-        description = description[0].upper() + description[1:]
-        scope = match.group("scope")
         breaking = bool(match.group("bang")) or "BREAKING CHANGE" in body
-        line = "- " + (f"**{scope}:** " if scope else "") + description + (" **(BREAKING)**" if breaking else "")
-        if line not in buckets[label]:
-            buckets[label].append(line)
-    parts = []
-    for label in dict.fromkeys(lbl for _, lbl in GROUPS):
-        if buckets[label]:
-            parts.append(f"### {label}\n" + "\n".join(buckets[label]) + "\n")
-    return "\n".join(parts).strip()
+        label = FALLBACK.get(match.group("type").lower(), "Changed" if breaking else None)
+        if found:
+            summaries.append(sentence(match.group("desc")))
+        elif label:
+            line = "- " + sentence(match.group("desc"))
+            if line not in buckets[label]:
+                buckets[label].append(line)
+    parts = [" ".join(summaries)] if summaries else []
+    parts += [f"### {label}\n" + "\n".join(rows) for label, rows in buckets.items() if rows]
+    return "\n\n".join(parts)
+
+
+def notes_for(version, start, end):
+    override = OVERRIDES / f"{version}.md"
+    if override.is_file():
+        return override.read_text(encoding="utf-8").strip()
+    return build_sections(start, end) or NO_CHANGES
 
 
 def rebuild_changelog(path, version, today):
-    tags = release_tags()
     entries = []
     previous = ""
-    for tag in tags:
-        entries.append((tag[1:], tag_date(tag), build_sections(previous, tag) or NO_CHANGES))
+    for tag in release_tags():
+        entries.append((tag[1:], tag_date(tag), notes_for(tag[1:], previous, tag)))
         previous = tag
-    if f"v{version}" not in tags:
-        entries.append((version, today, build_sections(previous, "HEAD") or NO_CHANGES))
+    if version not in [entry[0] for entry in entries]:
+        entries.append((version, today, notes_for(version, previous, "HEAD")))
     entries.reverse()
     body = "\n".join(f"## [{ver}] - {date}\n\n{notes}\n" for ver, date, notes in entries)
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(HEADER + ("\n" + body if body else ""))
+        handle.write(HEADER + "\n" + body)
 
 
 def main():
@@ -102,9 +102,9 @@ def main():
     parser.add_argument("--changelog", help="CHANGELOG.md to rebuild from git tags")
     args = parser.parse_args()
 
-    notes = build_sections(previous_tag())
+    tags = [tag for tag in release_tags() if tag != f"v{args.version}"]
     with open(args.notes, "w", encoding="utf-8") as handle:
-        handle.write(notes + "\n" if notes else "")
+        handle.write(notes_for(args.version, tags[-1] if tags else "", "HEAD") + "\n")
 
     if args.changelog:
         rebuild_changelog(args.changelog, args.version, datetime.date.today().isoformat())

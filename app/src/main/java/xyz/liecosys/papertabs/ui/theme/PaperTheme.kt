@@ -69,12 +69,15 @@ object FontStyleStore {
     private const val KEY_APP_LOCK = "app_lock_enabled"
     private const val KEY_AUTO_SORT_CHECKED = "auto_sort_checked"
     private const val KEY_ICON_COLOR = "app_icon_color"
+    private const val KEY_SHORTCUT_ICON = "shortcut_icon_color"
     private const val KEY_FLAG_SECURE = "flag_secure_enabled"
     private const val KEY_HAPTICS = "haptics_enabled"
+    private const val KEY_PRIVATE_KEYBOARD = "private_keyboard"
     private const val KEY_HIDE_LOCKED_TITLES = "hide_locked_titles"
     private const val KEY_DEFAULT_NOTE_COLOR = "default_note_color"
     private const val KEY_TRASH_RETENTION_DAYS = "trash_retention_days"
     private const val KEY_BOARD_LIST_VIEW = "board_list_view"
+    val TRASH_RETENTION_CHOICES = listOf(7, 14, 30, 60, 90)
 
     private val _currentStyle = MutableStateFlow(PaperFontStyle.COMIC_NEUE)
     val currentStyle: StateFlow<PaperFontStyle> = _currentStyle.asStateFlow()
@@ -97,7 +100,10 @@ object FontStyleStore {
     private val _hapticsEnabled = MutableStateFlow(true)
     val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
 
-    private val _hideLockedTitles = MutableStateFlow(false)
+    private val _privateKeyboard = MutableStateFlow(true)
+    val privateKeyboard: StateFlow<Boolean> = _privateKeyboard.asStateFlow()
+
+    private val _hideLockedTitles = MutableStateFlow(true)
     val hideLockedTitles: StateFlow<Boolean> = _hideLockedTitles.asStateFlow()
 
     private val _defaultNoteColor = MutableStateFlow(PaperPalette.DefaultColorHex)
@@ -118,7 +124,8 @@ object FontStyleStore {
         _iconColor.value = AppIconColor.fromKey(prefs.getString(KEY_ICON_COLOR, null))
         _flagSecureEnabled.value = prefs.getBoolean(KEY_FLAG_SECURE, true)
         _hapticsEnabled.value = prefs.getBoolean(KEY_HAPTICS, true)
-        _hideLockedTitles.value = prefs.getBoolean(KEY_HIDE_LOCKED_TITLES, false)
+        _privateKeyboard.value = prefs.getBoolean(KEY_PRIVATE_KEYBOARD, true)
+        _hideLockedTitles.value = prefs.getBoolean(KEY_HIDE_LOCKED_TITLES, true)
         _defaultNoteColor.value = prefs.getString(KEY_DEFAULT_NOTE_COLOR, PaperPalette.DefaultColorHex)
             ?: PaperPalette.DefaultColorHex
         _trashRetentionDays.value = prefs.getInt(KEY_TRASH_RETENTION_DAYS, 30).coerceIn(1, 365)
@@ -178,6 +185,12 @@ object FontStyleStore {
         _flagSecureEnabled.value = enabled
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_FLAG_SECURE, enabled).apply()
+    }
+
+    fun setPrivateKeyboard(context: Context, enabled: Boolean) {
+        _privateKeyboard.value = enabled
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_PRIVATE_KEYBOARD, enabled).apply()
     }
 
     fun setHideLockedTitles(context: Context, enabled: Boolean) {
@@ -246,8 +259,8 @@ object FontStyleStore {
             _appLockEnabled.value ||
             _autoSortChecked.value ||
             _iconColor.value != AppIconColor.BLUE ||
-            _flagSecureEnabled.value ||
-            _hideLockedTitles.value ||
+            !_flagSecureEnabled.value ||
+            !_hideLockedTitles.value ||
             !_defaultNoteColor.value.equals(PaperPalette.DefaultColorHex, ignoreCase = true) ||
             _trashRetentionDays.value != 30 ||
             _isListView.value
@@ -257,17 +270,22 @@ object FontStyleStore {
         settings.themeMode?.let { setThemeMode(context, ThemeMode.fromKey(it)) }
         settings.autoSortChecked?.let { setAutoSortChecked(context, it) }
         settings.appIconColor?.let { setAppIconColor(context, AppIconColor.fromKey(it)) }
-        settings.hideLockedTitles?.let { setHideLockedTitles(context, it) }
+        if (settings.hideLockedTitles == true) setHideLockedTitles(context, true)
         settings.defaultNoteColor?.let { hex ->
             if (PaperPalette.PastelSwatches.any { it.hex.equals(hex, ignoreCase = true) }) {
                 setDefaultNoteColor(context, hex)
             }
         }
-        settings.trashRetentionDays?.let { setTrashRetentionDays(context, it) }
+        settings.trashRetentionDays?.takeIf { it in TRASH_RETENTION_CHOICES }?.let { setTrashRetentionDays(context, it) }
         settings.isListView?.let { setListView(context, it) }
     }
 
-    fun syncShortcut(context: Context) {
+    fun syncShortcutIfIconChanged(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(KEY_SHORTCUT_ICON, null) != _iconColor.value.key) syncShortcut(context)
+    }
+
+    private fun syncShortcut(context: Context) {
         runCatching {
             val sm = context.getSystemService(ShortcutManager::class.java) ?: return
             val color = _iconColor.value
@@ -283,6 +301,8 @@ object FontStyleStore {
                 .setIntent(intent)
                 .build()
             sm.setDynamicShortcuts(listOf(shortcut))
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(KEY_SHORTCUT_ICON, color.key).apply()
         }
     }
 }

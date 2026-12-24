@@ -18,9 +18,11 @@ android {
         }
     }
 
+    buildToolsVersion = "37.0.0"
+
     defaultConfig {
         applicationId = "xyz.liecosys.papertabs"
-        minSdk = 26
+        minSdk = 33
         targetSdk = 36
         versionCode = ciVersionCode
         versionName = ciVersionName
@@ -30,23 +32,15 @@ android {
         }
     }
 
-    signingConfigs {
-        val ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
-        val ksStorePass = System.getenv("SIGNING_STORE_PASSWORD")
-        val ksAlias = System.getenv("SIGNING_KEY_ALIAS")
-        val ksKeyPass = System.getenv("SIGNING_KEY_PASSWORD") ?: ksStorePass
+    sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
 
-        if (!ksPath.isNullOrBlank() && !ksStorePass.isNullOrBlank() && !ksAlias.isNullOrBlank()) {
-            create("release") {
-                storeFile = file(ksPath)
-                storePassword = ksStorePass
-                keyAlias = ksAlias
-                keyPassword = ksKeyPass
-            }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.setForkEvery(1L)
+            it.maxParallelForks = 2
         }
     }
-
-    testOptions { unitTests.isIncludeAndroidResources = true }
 
     buildTypes {
         release {
@@ -56,9 +50,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfigs.findByName("release")?.let { releaseSigning ->
-                signingConfig = releaseSigning
-            }
         }
     }
 
@@ -116,5 +107,6 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.room:room-testing:${libs.versions.room.get()}")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

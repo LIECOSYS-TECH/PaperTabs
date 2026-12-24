@@ -3,7 +3,11 @@
 
 package xyz.liecosys.papertabs
 
-import xyz.liecosys.papertabs.ui.components.paperBorder
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.ui.editor.NoteClosed
+import android.app.NotificationManager
+import android.view.MotionEvent
+import xyz.liecosys.papertabs.ui.security.OverlayGuard
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import android.Manifest
@@ -11,8 +15,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -24,39 +28,29 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import xyz.liecosys.papertabs.ui.components.PaperSheetRegistry
+import xyz.liecosys.papertabs.ui.security.AppLockScreen
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,12 +66,9 @@ import xyz.liecosys.papertabs.ui.board.MainBoardScreen
 import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
 import xyz.liecosys.papertabs.ui.board.decodeSafePlainText
 import xyz.liecosys.papertabs.ui.board.resolveBoardImportName
-import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
-import xyz.liecosys.papertabs.ui.components.PaperSonarHost
-import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.editor.NoteEditorScreen
 import xyz.liecosys.papertabs.ui.editor.NoteEditorViewModel
 import xyz.liecosys.papertabs.ui.security.AppLockSession
@@ -88,7 +79,13 @@ import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.trash.TrashScreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import xyz.liecosys.papertabs.ui.board.BackupRestoreDialog
+import xyz.liecosys.papertabs.ui.board.NotePngShareHelper
+import xyz.liecosys.papertabs.ui.security.FirstFrameHold
+import xyz.liecosys.papertabs.ui.security.VaultProblemScreen
 import kotlinx.coroutines.withContext
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.runtime.CompositionLocalProvider
@@ -96,19 +93,15 @@ import xyz.liecosys.papertabs.ui.components.LocalSharedTransitionScope
 import xyz.liecosys.papertabs.ui.components.LocalNavVisibilityScope
 import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
 import xyz.liecosys.papertabs.ui.components.sharedContainer
-import xyz.liecosys.papertabs.ui.theme.ThemeBootstrap
 import xyz.liecosys.papertabs.data.AppStorage
-import android.widget.Toast
 
 class MainActivity : FragmentActivity() {
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(ThemeBootstrap.wrap(newBase))
-    }
 
     companion object {
         const val EXTRA_NOTE_ID = "extra_note_id"
         const val EXTRA_CREATE_NEW = "extra_create_new"
+        const val EXTRA_BACK_UP = "extra_back_up"
+        const val EXTRA_KEEP_NOTE_ID = "extra_keep_note_id"
         private const val ROUTE_BOARD = "board"
         private const val ROUTE_SETTINGS = "settings"
         private const val ROUTE_TRASH = "trash"
@@ -116,35 +109,49 @@ class MainActivity : FragmentActivity() {
     }
 
     private var pendingWidgetNoteId by mutableStateOf<Long?>(null)
+    private var pendingBackup by mutableStateOf(false)
+    private var pendingKeepNoteId by mutableStateOf<Long?>(null)
     private var pendingCreateNew by mutableStateOf(false)
     private var pendingViewUri by mutableStateOf<Uri?>(null)
+    private var isVeiled = false
+    private var isCovered by mutableStateOf(false)
+    private val contentView: View get() = findViewById(android.R.id.content)
+    private val cover: () -> Unit = { coverContent() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        OverlayGuard.hideOverlays(window)
         FontStyleStore.init(this)
-        FontStyleStore.syncShortcut(this)
         if (FontStyleStore.flagSecureEnabled.value) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+        setRecentsScreenshotEnabled(!FontStyleStore.appLockEnabled.value)
+        AppLockSession.addCover(cover)
         AppLockSession.syncWithPreference(FontStyleStore.appLockEnabled.value)
         NoteReminderScheduler.ensureNotificationChannel(this)
-        xyz.liecosys.papertabs.ui.board.NotePngShareHelper.cleanupTempFiles(this)
+        lifecycleScope.launch(Dispatchers.IO) {
+            FontStyleStore.syncShortcutIfIconChanged(applicationContext)
+            NotePngShareHelper.cleanupTempFiles(applicationContext)
+        }
         extractWidgetIntent(intent)
 
         val app = application as PaperTabsApp
         val repository = app.repository
+        val firstFrame = FirstFrameHold(contentView)
 
         setContent {
             val fontStyle by FontStyleStore.currentStyle.collectAsStateWithLifecycle()
             val themeMode by FontStyleStore.themeMode.collectAsStateWithLifecycle()
             val appLockEnabled by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
             val flagSecureEnabled by FontStyleStore.flagSecureEnabled.collectAsStateWithLifecycle()
-            val isAppUnlocked by AppLockSession.isUnlocked.collectAsStateWithLifecycle()
+            val isAppUnlocked by AppLockSession.isUnlocked.collectAsState()
             val vaultState by app.vaultState.collectAsStateWithLifecycle()
-            var lockError by remember { mutableStateOf<String?>(null) }
-            var showVaultResetConfirm by remember { mutableStateOf(false) }
-            val scope = rememberCoroutineScope()
+
+            val isLockedNoteOpen by AppLockSession.isLockedNoteOpen.collectAsState()
+            LaunchedEffect(appLockEnabled, isLockedNoteOpen) {
+                setRecentsScreenshotEnabled(!AppLockSession.hidesFromRecents)
+            }
 
             LaunchedEffect(flagSecureEnabled) {
                 if (flagSecureEnabled) {
@@ -158,235 +165,27 @@ class MainActivity : FragmentActivity() {
             }
 
             PaperTabsTheme(fontStyle = fontStyle, themeMode = themeMode) {
+val vaultFailed = vaultState != null && vaultState != VaultInitState.Ready
+val locked = appLockEnabled && !isAppUnlocked && !vaultFailed
+if (isCovered) {
+    LaunchedEffect(Unit) {
+        repeat(3) { withFrameNanos { } }
+        if (!isVeiled) contentView.visibility = View.VISIBLE
+        isCovered = false
+    }
+}
+Box(Modifier.fillMaxSize()) {
+Box(Modifier.fillMaxSize().then(if (locked) Modifier.clearAndSetSemantics { } else Modifier)) {
 PaperSheetProvider(pill = true) {
 
                 val currentVaultState = vaultState
-                if (currentVaultState is VaultInitState.KeystoreMismatch ||
-                    currentVaultState is VaultInitState.CorruptCanary
-                ) {
-                    val errorMsg = when (currentVaultState) {
-                        is VaultInitState.KeystoreMismatch -> currentVaultState.message
-                        is VaultInitState.CorruptCanary -> currentVaultState.message
-                        else -> "Unable to initialize local vault."
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(PaperPalette.BoardCanvas)
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape)
-                                    .background(PaperPalette.DeleteIconBg)
-                                    .paperBorder(1.dp, PaperPalette.DeleteIconTint.copy(alpha = 0.4f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                MorphIcon(
-                                    icon = PaperIcons.MorphLockClosed,
-                                    contentDescription = "Vault Error",
-                                    tint = PaperPalette.DeleteIconTint,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
-                            Text(
-                                text = "Your notes can't be unlocked",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = PaperPalette.PrimaryInk
-                                ),
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = "$errorMsg\n\nThis usually happens if app data was restored after an uninstall without the device Keystore key. You can reset the vault to start fresh.",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
-                                    color = PaperPalette.MutedOliveTaupe
-                                ),
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(PaperPalette.DeleteIconBg)
-                                        .paperBorder(1.dp, PaperPalette.DeleteIconTint.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                                        .paperPress(pressScale = 0.94f) {
-                                            showVaultResetConfirm = true
-                                        }
-                                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                                ) {
-                                    Text(
-                                        text = "Reset & Start Fresh",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = PaperPalette.DeleteIconTint
-                                        )
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(PaperPalette.LineBoxFill)
-                                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(16.dp))
-                                        .paperPress(pressScale = 0.94f) { finish() }
-                                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                                ) {
-                                    Text(
-                                        text = "Close",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = PaperPalette.PrimaryInk
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (showVaultResetConfirm) {
-                        PaperAlertDialog(
-                            shape = RoundedCornerShape(24.dp),
-                            titleContentColor = PaperPalette.PrimaryInk,
-                            textContentColor = PaperPalette.PrimaryInk,
-                            onDismissRequest = { showVaultResetConfirm = false },
-                            containerColor = PaperPalette.BoardCanvas,
-                            title = { Text("Reset vault and erase unreadable data?") },
-                            text = {
-                                Text("This will delete the unreadable database and create a new encryption vault. If you have a .ptabs backup file, you can restore it afterward.")
-                            },
-                            confirmButton = {
-                                PaperButton(primary = true,
-                                    onClick = {
-                                        showVaultResetConfirm = false
-                                        scope.launch {
-                                            app.performFullWipe(this@MainActivity)
-                                            Toast.makeText(this@MainActivity, "Vault reset. Open PaperTabs again.", Toast.LENGTH_LONG).show()
-                                            finishAffinity()
-                                            android.os.Process.killProcess(android.os.Process.myPid())
-                                        }
-                                    }
-                                ) {
-                                    Text("Reset Vault", color = PaperPalette.DeleteIconTint)
-                                }
-                            },
-                            dismissButton = {
-                                PaperButton(onClick = { showVaultResetConfirm = false }) {
-                                    Text("Cancel")
-                                }
-                            }
-                        )
-                    }
+                if (currentVaultState == null) {
+                    Box(Modifier.fillMaxSize().background(PaperPalette.BoardCanvas))
                     return@PaperSheetProvider
                 }
-
-                if (appLockEnabled && !isAppUnlocked) {
-                    LaunchedEffect(appLockEnabled, isAppUnlocked) {
-                        if (BiometricHelper.canAuthenticate(this@MainActivity)) {
-                            BiometricHelper.authenticate(
-                                activity = this@MainActivity,
-                                title = "Unlock PaperTabs",
-                                subtitle = "Verify your identity to open your notes",
-                                onSuccess = {
-                                    lockError = null
-                                    AppLockSession.unlock()
-                                },
-                                onError = { msg -> lockError = msg }
-                            )
-                        } else {
-                            lockError = "Device screen lock was removed. Set a PIN, pattern, or biometric lock in device Settings to unlock PaperTabs."
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(PaperPalette.BoardCanvas)
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape)
-                                    .background(PaperPalette.PastelSkyBlue)
-                                    .paperBorder(1.dp, PaperPalette.CardBorder, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                MorphIcon(
-                                    icon = PaperIcons.MorphLockClosed,
-                                    contentDescription = "Locked",
-                                    tint = PaperPalette.PrimaryInk,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "PaperTabs is Locked",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = PaperPalette.PrimaryInk
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = lockError ?: "Authenticate with biometrics or device PIN",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
-                                    color = PaperPalette.MutedOliveTaupe
-                                ),
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(20.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(PaperPalette.FabBackground)
-                                    .paperBorder(1.dp, PaperPalette.FabBorder, RoundedCornerShape(16.dp))
-                                    .paperPress(pressScale = 0.94f) {
-                                        if (BiometricHelper.canAuthenticate(this@MainActivity)) {
-                                            BiometricHelper.authenticate(
-                                                activity = this@MainActivity,
-                                                title = "Unlock PaperTabs",
-                                                subtitle = "Verify your identity to open your notes",
-                                                onSuccess = {
-                                                    lockError = null
-                                                    AppLockSession.unlock()
-                                                },
-                                                onError = { msg -> lockError = msg }
-                                            )
-                                        } else {
-                                            lockError = "Device screen lock was removed. Set a PIN, pattern, or biometric lock in device Settings to unlock PaperTabs."
-                                        }
-                                    }
-                                    .padding(horizontal = 24.dp, vertical = 12.dp)
-                            ) {
-                                Text(
-                                    text = "Unlock",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = PaperPalette.PrimaryInk
-                                    )
-                                )
-                            }
-                        }
-                    }
+                if (currentVaultState != VaultInitState.Ready) {
+                    VaultProblemScreen(this@MainActivity, currentVaultState, onTryAgain = app::recheckVaultState)
+                    LaunchedEffect(Unit) { firstFrame.release() }
                     return@PaperSheetProvider
                 }
 
@@ -397,34 +196,86 @@ PaperSheetProvider(pill = true) {
                     factory = MainBoardViewModel.Factory(repository)
                 )
 
+                var showBackup by remember { mutableStateOf(false) }
+                LaunchedEffect(boardViewModel) {
+                    boardViewModel.uiState.first { it.isLoaded }
+                    repeat(2) { withFrameNanos { } }
+                    firstFrame.release()
+                }
+                LaunchedEffect(pendingBackup, locked) {
+                    if (pendingBackup && !locked) {
+                        pendingBackup = false
+                        showBackup = true
+                    }
+                }
+                if (showBackup) {
+                    BackupRestoreDialog(
+                        viewModel = boardViewModel,
+                        onDismiss = { showBackup = false },
+                        onStatusMessage = { message ->
+                            PaperSonarController.show(
+                                message = message,
+                                tone = SonarTone.SUCCESS,
+                                icon = PaperIcons.BackupShield
+                            )
+                        }
+                    )
+                }
+
                 val firstBootPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) {
-                    AppLockSession.suppressNextBackgroundLock = false
+                    AppLockSession.endBriefExit()
                 }
 
-                LaunchedEffect(Unit) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        val prefs = getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
-                        val alreadyAsked = prefs.getBoolean("asked_notification_permission_on_boot", false)
-                        val granted = ContextCompat.checkSelfPermission(
-                            this@MainActivity,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (!alreadyAsked && !granted) {
-                            prefs.edit()
-                                .putBoolean("asked_notification_permission_on_boot", true)
-                                .apply()
-                            AppLockSession.suppressNextBackgroundLock = true
-                            firstBootPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
+                LaunchedEffect(locked) {
+                    if (locked) return@LaunchedEffect
+                    val prefs = getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
+                    val alreadyAsked = prefs.getBoolean("asked_notification_permission_on_boot", false)
+                    val granted = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!alreadyAsked && !granted) {
+                        prefs.edit()
+                            .putBoolean("asked_notification_permission_on_boot", true)
+                            .apply()
+                        AppLockSession.beginBriefExit()
+                        firstBootPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
+                }
+
+                val keepScope = rememberCoroutineScope()
+                LaunchedEffect(pendingKeepNoteId, locked) {
+                    val keepId = pendingKeepNoteId ?: return@LaunchedEffect
+                    if (locked) return@LaunchedEffect
+                    pendingKeepNoteId = null
+                    BiometricHelper.authenticate(
+                        activity = this@MainActivity,
+                        title = getString(R.string.keep_note_title),
+                        subtitle = getString(R.string.keep_note_reason),
+                        onSuccess = {
+                            keepScope.launch {
+                                if (runCatching { repository.setDestruct(keepId, null, null) }.isFailure) {
+                                    PaperSonarController.show(
+                                        getString(R.string.destruct_failed),
+                                        tone = SonarTone.DESTRUCTIVE
+                                    )
+                                    return@launch
+                                }
+                                getSystemService(NotificationManager::class.java)
+                                    .cancel(NoteReminderScheduler.destructWarnNotificationIdFor(keepId))
+                                PaperSonarController.show(getString(R.string.note_kept), tone = SonarTone.SUCCESS)
+                            }
+                        }
+                    )
                 }
 
                 var pendingImport by remember { mutableStateOf<Pair<String, String>?>(null) }
                 val importScope = rememberCoroutineScope()
 
-                LaunchedEffect(pendingWidgetNoteId, pendingCreateNew, pendingViewUri) {
+                LaunchedEffect(pendingWidgetNoteId, pendingCreateNew, pendingViewUri, locked) {
+                    if (locked) return@LaunchedEffect
                     val viewUri = pendingViewUri
                     if (viewUri != null) {
                         pendingViewUri = null
@@ -486,6 +337,7 @@ PaperSheetProvider(pill = true) {
                                     activity = this@MainActivity,
                                     title = "Locked Note",
                                     subtitle = "Verify your identity to open this note",
+                                    requireLockedKey = true,
                                     onSuccess = {
                                         navController.navigate("editor/$targetNoteId") {
                                             launchSingleTop = true
@@ -677,6 +529,7 @@ PaperSheetProvider(pill = true) {
                                     onNavigateBack = {
                                         navController.popBackStack()
                                     },
+                                    onBackUp = { showBackup = true },
                                     onDuplicated = { copyId ->
                                         PaperSonarController.show(
                                             message = "Note duplicated",
@@ -707,6 +560,23 @@ PaperSheetProvider(pill = true) {
                                             )
                                         }
                                         navController.popBackStack()
+                                    },
+                                    onClosed = { reason ->
+                                        when (reason) {
+                                            NoteClosed.SelfDestructed -> PaperSonarController.show(
+                                                message = getString(R.string.note_self_destructed),
+                                                tone = SonarTone.DESTRUCTIVE
+                                            )
+                                            NoteClosed.InTrash -> PaperSonarController.show(
+                                                message = getString(R.string.note_in_trash),
+                                                actionLabel = getString(R.string.open_trash),
+                                                onAction = {
+                                                    navController.navigate(ROUTE_TRASH) { launchSingleTop = true }
+                                                }
+                                            )
+                                        }
+                                        PaperSheetRegistry.closeForLock()
+                                        navController.popBackStack("editor/$noteId", inclusive = true)
                                     }
                                 )
     }
@@ -719,28 +589,57 @@ PaperSheetProvider(pill = true) {
                 }
             }
 }
+if (locked) {
+    AppLockScreen(this@MainActivity)
+    LaunchedEffect(Unit) { firstFrame.release() }
+}
+}
+}
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        OverlayGuard.watch(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as PaperTabsApp).removeExpiredNotes()
+        AppLockSession.onForeground()
+    }
+
+    override fun onDestroy() {
+        AppLockSession.removeCover(cover)
+        super.onDestroy()
+    }
+
+    private fun coverContent() {
+        contentView.visibility = View.INVISIBLE
+        isCovered = true
+        PaperSheetRegistry.closeForLock()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (AppLockSession.hidesFromRecents) {
+            isVeiled = true
+            contentView.visibility = View.INVISIBLE
         }
     }
 
     override fun onResume() {
         super.onResume()
-        AppLockSession.suppressNextBackgroundLock = false
+        if (isVeiled) {
+            isVeiled = false
+            if (!isCovered) contentView.visibility = View.VISIBLE
+        }
+        AppLockSession.endBriefExit()
     }
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !AppLockSession.suppressNextBackgroundLock) {
-            xyz.liecosys.papertabs.data.security.LockedNoteVault.seal()
-        }
-        if (!isChangingConfigurations &&
-            !AppLockSession.suppressNextBackgroundLock &&
-            FontStyleStore.appLockEnabled.value
-        ) {
-            AppLockSession.lock()
-            runCatching {
-                xyz.liecosys.papertabs.data.security.NoteCryptoVault.getInstance(applicationContext).clearMemoryCache()
-            }
-        }
+        if (!isChangingConfigurations) AppLockSession.onBackground()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -757,6 +656,17 @@ PaperSheetProvider(pill = true) {
                 intent.data = null
                 return
             }
+        }
+        if (intent?.getBooleanExtra(EXTRA_BACK_UP, false) ?: false) {
+            pendingBackup = true
+            intent.removeExtra(EXTRA_BACK_UP)
+            return
+        }
+        val keepId = intent?.getLongExtra(EXTRA_KEEP_NOTE_ID, -1L) ?: -1L
+        if (keepId > 0L) {
+            pendingKeepNoteId = keepId
+            intent?.removeExtra(EXTRA_KEEP_NOTE_ID)
+            return
         }
         if (intent?.getBooleanExtra(EXTRA_CREATE_NEW, false) ?: false) {
             pendingCreateNew = true

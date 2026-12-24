@@ -1,27 +1,16 @@
--keep class xyz.liecosys.papertabs.data.local.** { *; }
--keep class xyz.liecosys.papertabs.data.security.** { *; }
--keep class xyz.liecosys.papertabs.widget.** { *; }
+-keep class xyz.liecosys.papertabs.widget.PaperNoteWidgetReceiver { *; }
+-keep class xyz.liecosys.papertabs.widget.PaperBoardWidgetReceiver { *; }
+-keep class xyz.liecosys.papertabs.reminder.NoteReminderReceiver { *; }
+-keep class xyz.liecosys.papertabs.reminder.NoteDestructReceiver { *; }
+-keep class xyz.liecosys.papertabs.reminder.ReminderActionReceiver { *; }
+-keep class xyz.liecosys.papertabs.reminder.ReminderBootReceiver { *; }
 
--keep class * extends androidx.room.RoomDatabase {
-    void <init>();
-}
--keep class * extends androidx.work.ListenableWorker {
-    public <init>(android.content.Context, androidx.work.WorkerParameters);
+-dontwarn org.bouncycastle.**
+
+-keepnames class * extends androidx.glance.appwidget.GlanceAppWidget
+-keep class * extends androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
 }
 -keep class * extends androidx.work.InputMerger {
     public <init>();
 }
--keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
--keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
-
--dontwarn org.bouncycastle.**
--keep class org.bouncycastle.crypto.** { *; }
-
--keep class xyz.liecosys.papertabs.reminder.** { *; }
-
--assumenosideeffects class android.util.Log {
-    public static int d(...);
-    public static int v(...);
-}
-
--keep class xyz.liecosys.papertabs.quickcapture.** { *; }

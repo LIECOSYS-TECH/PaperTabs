@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import java.util.Calendar
 import xyz.liecosys.papertabs.data.AppStorage
 
@@ -76,11 +75,7 @@ object NoteReminderScheduler {
 
     fun canScheduleExactAlarms(context: Context): Boolean {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
+        return alarmManager.canScheduleExactAlarms()
     }
 
     private const val SNOOZE_KEY_PREFIX = "snooze_"
@@ -129,7 +124,8 @@ object NoteReminderScheduler {
         context: Context,
         noteId: Long,
         destructAtMs: Long,
-        notifyMinutesBefore: Int?
+        notifyMinutesBefore: Int?,
+        warnNowIfLate: Boolean = false
     ) {
         val appContext = context.applicationContext
         ensureNotificationChannel(appContext)
@@ -140,7 +136,7 @@ object NoteReminderScheduler {
 
         if (notifyMinutesBefore != null && notifyMinutesBefore > 0) {
             val warnAtMs = destructAtMs - notifyMinutesBefore * 60_000L
-            if (warnAtMs > System.currentTimeMillis() + 5_000L) {
+            if (warnNowIfLate || warnAtMs > System.currentTimeMillis() + 5_000L) {
                 val warnPi = buildDestructPendingIntent(appContext, noteId, ACTION_DESTRUCT_WARN)
                 scheduleExactOrIdle(appContext, warnAtMs, warnPi)
             }
@@ -161,12 +157,7 @@ object NoteReminderScheduler {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         alarmManager.cancel(pendingIntent)
         val safeTriggerAt = triggerAtMs.coerceAtLeast(System.currentTimeMillis() + 1_000L)
-        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
-        if (canExact) {
+        if (alarmManager.canScheduleExactAlarms()) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTriggerAt, pendingIntent)
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTriggerAt, pendingIntent)

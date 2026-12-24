@@ -181,7 +181,7 @@ object NotePngShareHelper {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        AppLockSession.suppressNextBackgroundLock = true
+        AppLockSession.beginBriefExit()
         context.startActivity(Intent.createChooser(shareIntent, "Share note as PNG"))
     }
 }

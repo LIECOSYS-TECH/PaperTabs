@@ -93,6 +93,7 @@ internal class SheetEntry(val id: Long) {
     var onDismiss by mutableStateOf({})
     var container by mutableStateOf(Color.Unspecified)
     var attached by mutableStateOf(true)
+    var keepOnLock = false
     var progress by mutableFloatStateOf(0f)
     var requestClose: (() -> Unit)? = null
 }
@@ -101,6 +102,9 @@ internal object PaperSheetRegistry {
     val entries = mutableStateListOf<SheetEntry>()
     private val ids = AtomicLong(0)
     fun create() = SheetEntry(ids.incrementAndGet())
+    fun closeForLock() {
+        entries.filter { it.attached && !it.keepOnLock }.forEach { it.onDismiss() }
+    }
     fun progress(): Float {
         var p = 0f
         for (e in entries) p = max(p, e.progress)
@@ -112,6 +116,7 @@ internal object PaperSheetRegistry {
 fun PaperSheet(
     onDismissRequest: () -> Unit,
     containerColor: Color = Color.Unspecified,
+    keepOnLock: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val entry = remember { PaperSheetRegistry.create() }
@@ -119,6 +124,7 @@ fun PaperSheet(
         entry.content = content
         entry.onDismiss = onDismissRequest
         entry.container = containerColor
+        entry.keepOnLock = keepOnLock
     }
     DisposableEffect(Unit) {
         PaperSheetRegistry.entries.add(entry)
@@ -381,7 +387,8 @@ fun PaperAlertDialog(
     iconContentColor: Color = Color.Unspecified,
     titleContentColor: Color = Color.Unspecified,
     textContentColor: Color = Color.Unspecified,
-    tonalElevation: Dp = AlertDialogDefaults.TonalElevation
+    tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
+    keepOnLock: Boolean = false
 ) {
     if (!LocalPaperSheets.current) {
         AlertDialog(
@@ -402,7 +409,7 @@ fun PaperAlertDialog(
         return
     }
     val ink = PaperPalette.PrimaryInk
-    PaperSheet(onDismissRequest, containerColor) {
+    PaperSheet(onDismissRequest, containerColor, keepOnLock) {
         Column(
             modifier
                 .fillMaxWidth()

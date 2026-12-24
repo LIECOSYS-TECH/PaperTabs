@@ -2,19 +2,20 @@
 package xyz.liecosys.papertabs.data.security
 
 import android.content.Context
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import android.util.LruCache
 import org.bouncycastle.crypto.engines.SerpentEngine
 import org.bouncycastle.crypto.modes.GCMBlockCipher
 import org.bouncycastle.crypto.modes.XChaCha20Poly1305
 import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.KeyParameter
+import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.security.SecureRandom
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -25,6 +26,7 @@ sealed interface VaultInitState {
     data object Ready : VaultInitState
     data class KeystoreMismatch(val message: String) : VaultInitState
     data class CorruptCanary(val message: String) : VaultInitState
+    data class TransientError(val message: String) : VaultInitState
 }
 
 sealed interface DecryptResult {
@@ -34,10 +36,25 @@ sealed interface DecryptResult {
 
 class VaultException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
+class VaultMismatchException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
+class VaultCanaryException(message: String) : IllegalStateException(message)
+
+internal fun vaultStateFor(error: Throwable): VaultInitState {
+    val message = error.message ?: error.javaClass.simpleName
+    val keyIsWrong = generateSequence(error) { it.cause }.take(10).any {
+        it is AEADBadTagException || it is KeyPermanentlyInvalidatedException
+    }
+    return when {
+        error is VaultCanaryException -> VaultInitState.CorruptCanary(message)
+        error is VaultMismatchException || keyIsWrong -> VaultInitState.KeystoreMismatch(message)
+        else -> VaultInitState.TransientError(message)
+    }
+}
+
 class NoteCryptoVault private constructor(appContext: Context) {
 
     private val secureRandom = SecureRandom()
-    private val decryptCache = LruCache<String, String>(1024)
     private val keyXChaCha: ByteArray
     private val keySerpentGcm: ByteArray
     private val keyAesGcm: SecretKey
@@ -49,7 +66,7 @@ class NoteCryptoVault private constructor(appContext: Context) {
 
         val master96: ByteArray = if (wrappedMasterV3 != null) {
             val hwKey = getExistingHardwareRootKey()
-                ?: throw VaultException(
+                ?: throw VaultMismatchException(
                     "Android Keystore root key is missing while encrypted vault metadata exists."
                 )
             val unwrapped = runCatching { unwrapWithHardwareKey(hwKey, wrappedMasterV3) }
@@ -62,6 +79,9 @@ class NoteCryptoVault private constructor(appContext: Context) {
             }
             unwrapped
         } else {
+            if (PaperTabsDatabase.getInstance(appContext).holdsEncryptedNotes()) {
+                throw VaultMismatchException("The vault key file is missing, but encrypted notes exist.")
+            }
             val hwKey = getOrCreateHardwareRootKey()
             val fresh = ByteArray(96).also { secureRandom.nextBytes(it) }
             val wrappedMaster = wrapWithHardwareKey(hwKey, fresh)
@@ -92,8 +112,7 @@ class NoteCryptoVault private constructor(appContext: Context) {
                 throw VaultCanaryException("Vault canary verification failed.")
             }
         } else {
-            val newCanary = encrypt(CANARY_PLAINTEXT, CANARY_AAD)
-            val saved = prefs.edit().putString(KEY_CANARY, newCanary).commit()
+            val saved = prefs.edit().putString(KEY_CANARY, newCanary()).commit()
             if (!saved) {
                 throw VaultException("Failed to write vault verification canary.")
             }
@@ -140,11 +159,7 @@ class NoteCryptoVault private constructor(appContext: Context) {
             System.arraycopy(nonce3, 0, fullPayload, 0, nonce3.size)
             System.arraycopy(out3, 0, fullPayload, nonce3.size, out3.size)
 
-            val encoded = PREFIX_V3 + Base64.encodeToString(fullPayload, Base64.NO_WRAP)
-            if (aadContext != CANARY_AAD && plaintext.length <= MAX_CACHE_ENTRY_CHARS) {
-                decryptCache.put("$aadContext|$encoded", plaintext)
-            }
-            return encoded
+            return PREFIX_V3 + Base64.encodeToString(fullPayload, Base64.NO_WRAP)
         } finally {
             plainBytes.fill(0)
             out1?.fill(0)
@@ -159,8 +174,6 @@ class NoteCryptoVault private constructor(appContext: Context) {
         if (!storedValue.startsWith(PREFIX_V3)) {
             return DecryptResult.Failure(IllegalStateException("Stored value is not encrypted."))
         }
-        val cacheKey = "$aadContext|$storedValue"
-        decryptCache.get(cacheKey)?.let { return DecryptResult.Success(it) }
         return runCatching {
             val aad = aadContext.toByteArray(StandardCharsets.UTF_8)
             val fullPayload = Base64.decode(storedValue.removePrefix(PREFIX_V3), Base64.NO_WRAP)
@@ -196,11 +209,7 @@ class NoteCryptoVault private constructor(appContext: Context) {
                 val len1 = chacha.processBytes(ct1, 0, ct1.size, plainBuf, 0)
                 val totalLen1 = len1 + chacha.doFinal(plainBuf, len1)
 
-                val plain = String(plainBuf, 0, totalLen1, StandardCharsets.UTF_8)
-                if (aadContext != CANARY_AAD && plain.length <= MAX_CACHE_ENTRY_CHARS) {
-                    decryptCache.put(cacheKey, plain)
-                }
-                plain
+                String(plainBuf, 0, totalLen1, StandardCharsets.UTF_8)
             } finally {
                 payload2?.fill(0)
                 out2?.fill(0)
@@ -218,10 +227,6 @@ class NoteCryptoVault private constructor(appContext: Context) {
             is DecryptResult.Success -> res.text
             is DecryptResult.Failure -> ""
         }
-    }
-
-    fun clearMemoryCache() {
-        decryptCache.evictAll()
     }
 
     private fun getExistingHardwareRootKey(): SecretKey? {
@@ -242,28 +247,25 @@ class NoteCryptoVault private constructor(appContext: Context) {
             .setKeySize(256)
             .setRandomizedEncryptionRequired(true)
 
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching {
-                builder.setIsStrongBoxBacked(true)
-                generator.init(builder.build())
-                generator.generateKey()
-            }.getOrElse {
-                val teeBuilder = KeyGenParameterSpec.Builder(
-                    HW_KEY_ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .setRandomizedEncryptionRequired(true)
-                generator.init(teeBuilder.build())
-                generator.generateKey()
-            }
-        } else {
+        return runCatching {
+            builder.setIsStrongBoxBacked(true)
             generator.init(builder.build())
+            generator.generateKey()
+        }.getOrElse {
+            val teeBuilder = KeyGenParameterSpec.Builder(
+                HW_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+            generator.init(teeBuilder.build())
             generator.generateKey()
         }
     }
+
+    fun newCanary(): String = encrypt(CANARY_PLAINTEXT, CANARY_AAD)
 
     private fun wrapWithHardwareKey(hwKey: SecretKey, data: ByteArray): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -287,12 +289,9 @@ class NoteCryptoVault private constructor(appContext: Context) {
         return cipher.doFinal(encrypted)
     }
 
-    private class VaultCanaryException(message: String) : IllegalStateException(message)
-
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val HW_KEY_ALIAS = "papertabs_vault_root"
-        private const val MAX_CACHE_ENTRY_CHARS = 16_384
         const val PREFS_NAME = "papertabs_vault"
         private const val KEY_WRAPPED_MASTER_KEY = "wrapped_master_key_v3"
         private const val KEY_CANARY = "vault_canary_v3"
@@ -327,15 +326,7 @@ class NoteCryptoVault private constructor(appContext: Context) {
                     initError = VaultInitState.Ready
                     VaultInitState.Ready
                 }.getOrElse { err ->
-                    val state = if (err is VaultCanaryException) {
-                        VaultInitState.CorruptCanary(
-                            err.message ?: "Vault canary check failed."
-                        )
-                    } else {
-                        VaultInitState.KeystoreMismatch(
-                            err.message ?: "Android Keystore key does not match stored vault metadata."
-                        )
-                    }
+                    val state = vaultStateFor(err)
                     initError = state
                     state
                 }
@@ -344,7 +335,7 @@ class NoteCryptoVault private constructor(appContext: Context) {
 
         fun wipeVault(context: Context) {
             synchronized(this) {
-                INSTANCE?.clearMemoryCache()
+                xyz.liecosys.papertabs.data.repository.DecryptCache.clear()
                 INSTANCE = null
                 initError = null
                 context.applicationContext

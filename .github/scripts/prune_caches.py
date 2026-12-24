@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-SHA_TAIL = re.compile(r"-[0-9a-f]{40}$")
+SHA_TAIL = re.compile(r"-[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
 
 def group_of(key):

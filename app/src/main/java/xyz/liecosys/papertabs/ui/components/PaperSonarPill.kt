@@ -269,9 +269,11 @@ private class SonarColors(night: Boolean) {
     }
 }
 
+private const val BIN_OPEN_MS = 700L
+
 private class Cut(val cx: Float, val cy: Float, val d: Float)
 
-private class Sizing(val w: Float, val h: Float, val textW: Float, val maxTextW: Float)
+private class Sizing(val w: Float, val h: Float, val textW: Float, val maxTextW: Float, val wraps: Boolean)
 
 private class Pose(
     val x: Float, val y: Float, val w: Float, val h: Float, val r: Float,
@@ -310,7 +312,7 @@ private fun measureToast(
     val actionW = if (t.actionLabel != null && t.onAction != null) {
         10.dp.toPx() + textWidth(measurer, t.actionLabel, actionStyle, maxCardW)
     } else 0f
-    val maxText = (maxCardW - 32.dp.toPx() - iconW - actionW).coerceAtLeast(80.dp.toPx())
+    val maxText = (maxCardW - 34.dp.toPx() - iconW - actionW).coerceAtLeast(80.dp.toPx())
     val r = measurer.measure(
         AnnotatedString(t.text),
         textStyle,
@@ -321,10 +323,11 @@ private fun measureToast(
     val tw = ceil(right) + 1f
     val th = r.size.height.toFloat()
     Sizing(
-        w = 32.dp.toPx() + iconW + tw + actionW,
+        w = 34.dp.toPx() + iconW + tw + actionW,
         h = 24.dp.toPx() + max(th, 18.dp.toPx()),
         textW = tw,
-        maxTextW = maxText
+        maxTextW = maxText,
+        wraps = r.lineCount > 1
     )
 }
 
@@ -687,8 +690,15 @@ private fun SonarCard(
         ) {
             val iconData = toast.morphIcon
             if (iconData != null) {
+                var shownIcon by remember(iconData) { mutableStateOf(iconData) }
+                LaunchedEffect(iconData) {
+                    if (iconData == PaperIcons.MorphTrashOpen) {
+                        delay(BIN_OPEN_MS)
+                        shownIcon = PaperIcons.MorphTrashIdle
+                    }
+                }
                 MorphIcon(
-                    icon = iconData,
+                    icon = shownIcon,
                     contentDescription = null,
                     tint = tint,
                     strokeWidth = 1.5.dp,
@@ -702,6 +712,10 @@ private fun SonarCard(
                 modifier = Modifier.requiredWidth(with(density) { textWidthOf(toast.text).toDp() + 2.dp }),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (sizing.wraps) {
+                    Text(text = toast.text, style = textStyle)
+                    return@Row
+                }
                 if (edges.prefix.isNotEmpty()) {
                     Text(text = edges.prefix, style = textStyle, softWrap = false)
                 }
@@ -741,7 +755,7 @@ private fun SonarCard(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = action, style = actionStyle)
+                    Text(text = action, style = actionStyle, softWrap = false, maxLines = 1)
                 }
             }
         }

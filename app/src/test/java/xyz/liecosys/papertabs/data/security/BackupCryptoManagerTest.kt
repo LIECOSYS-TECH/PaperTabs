@@ -215,6 +215,14 @@ class BackupCryptoManagerTest {
     }
 
     @Test
+    fun aSpaceAtTheEndIsForgivenOnRestoreButStillCounts() {
+        assertEquals(1, BackupCryptoManager.decryptTypedPassphrase(encrypt(), "$passphrase ").notes.size)
+        val withSpace = encrypt("$passphrase ")
+        assertEquals(1, BackupCryptoManager.decryptTypedPassphrase(withSpace, "$passphrase ").notes.size)
+        assertThrows(Exception::class.java) { BackupCryptoManager.decryptTypedPassphrase(withSpace, passphrase) }
+    }
+
+    @Test
     fun emptyBackup_roundTrips() {
         val blob = BackupCryptoManager.encryptBackup(emptyList(), passphrase, emptyList(), null)
         val payload = BackupCryptoManager.decryptBackupWithFolders(blob, passphrase)

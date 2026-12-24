@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 
 @Dao
 interface NoteDao {
@@ -17,16 +18,16 @@ interface NoteDao {
     fun observeAllNotesWithLines(): Flow<List<NoteWithLines>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
-    suspend fun getAllNotesWithLinesOnce(): List<NoteWithLines>
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
+    suspend fun getAllNotesWithLinesOnce(nowMs: Long = System.currentTimeMillis()): List<NoteWithLines>
 
     @Transaction
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
     fun observeUnlockedNotesWithLines(): Flow<List<NoteWithLines>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
-    suspend fun getUnlockedNotesWithLinesOnce(): List<NoteWithLines>
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
+    suspend fun getUnlockedNotesWithLinesOnce(nowMs: Long = System.currentTimeMillis()): List<NoteWithLines>
 
     @Transaction
     @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
@@ -37,12 +38,12 @@ interface NoteDao {
     fun observeNoteWithLines(noteId: Long): Flow<NoteWithLines?>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 ORDER BY updatedAt DESC LIMIT 1")
-    fun observeMostRecentNoteWithLines(): Flow<NoteWithLines?>
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY updatedAt DESC LIMIT 1")
+    fun observeMostRecentNoteWithLines(nowMs: Long = System.currentTimeMillis()): Flow<NoteWithLines?>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE id = :noteId")
-    suspend fun getNoteWithLines(noteId: Long): NoteWithLines?
+    @Query("SELECT * FROM notes WHERE id = :noteId AND (destructAt IS NULL OR destructAt > :nowMs)")
+    suspend fun getNoteWithLines(noteId: Long, nowMs: Long = System.currentTimeMillis()): NoteWithLines?
 
     @Transaction
     @Query("SELECT * FROM notes WHERE isLocked = 1")
@@ -53,8 +54,8 @@ interface NoteDao {
     suspend fun getAllUnlockedNotesWithLinesIncludingTrash(): List<NoteWithLines>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 ORDER BY updatedAt DESC LIMIT 1")
-    suspend fun getMostRecentNoteWithLines(): NoteWithLines?
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun getMostRecentNoteWithLines(nowMs: Long = System.currentTimeMillis()): NoteWithLines?
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND reminderAt IS NOT NULL AND reminderAt > :nowMs")
     suspend fun getUpcomingReminderNotes(nowMs: Long): List<NoteEntity>
@@ -68,14 +69,46 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE destructAt IS NOT NULL AND destructAt <= :nowMs")
     suspend fun getExpiredDestructNotes(nowMs: Long): List<NoteEntity>
 
+    @Query("SELECT * FROM notes WHERE id = :noteId")
+    fun observeNote(noteId: Long): Flow<NoteEntity?>
+
+    @Query("SELECT * FROM notes WHERE id = :noteId")
+    suspend fun getNote(noteId: Long): NoteEntity?
+
+    @Query("DELETE FROM notes WHERE id = :noteId AND destructAt IS NOT NULL AND destructAt <= :nowMs")
+    suspend fun deleteIfExpired(noteId: Long, nowMs: Long): Int
+
     @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM notes")
     suspend fun getNextSortOrder(): Int
 
-    @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL")
-    suspend fun getActiveNoteCountOnce(): Int
+    @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL AND (destructAt IS NULL OR destructAt > :nowMs)")
+    suspend fun getActiveNoteCountOnce(nowMs: Long = System.currentTimeMillis()): Int
+
+    @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NOT NULL AND (destructAt IS NULL OR destructAt > :nowMs)")
+    suspend fun getTrashedNoteCountOnce(nowMs: Long = System.currentTimeMillis()): Int
+
+    @Query("SELECT id FROM notes WHERE uuid IS NULL")
+    suspend fun getNoteIdsWithoutUuid(): List<Long>
+
+    @Query("UPDATE notes SET uuid = :uuid WHERE id = :noteId")
+    suspend fun setUuid(noteId: Long, uuid: String)
+
+    @Transaction
+    suspend fun fillMissingUuids() {
+        getNoteIdsWithoutUuid().forEach { setUuid(it, UUID.randomUUID().toString()) }
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveVaultCanary(canary: VaultCanaryEntity)
+
+    @Query("SELECT canary FROM vault_canary LIMIT 1")
+    suspend fun getVaultCanary(): String?
 
     @Query("SELECT EXISTS(SELECT 1 FROM notes WHERE deletedAt IS NULL AND isLocked = 1)")
     suspend fun hasAnyLockedNotesOnce(): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM notes WHERE isLocked = 1)")
+    suspend fun hasAnyLockedNotesOrTrash(): Boolean
 
     @Query("SELECT isLocked FROM notes WHERE id = :noteId")
     suspend fun isNoteLocked(noteId: Long): Boolean?
@@ -95,9 +128,6 @@ interface NoteDao {
 
     @Query("UPDATE notes SET title = :title, colorHex = :colorHex, updatedAt = :updatedAt WHERE id = :noteId AND deletedAt IS NULL")
     suspend fun updateNoteContent(noteId: Long, title: String, colorHex: String, updatedAt: Long): Int
-
-    @Query("SELECT id FROM note_lines WHERE noteId = :noteId")
-    suspend fun getLineIdsForNote(noteId: Long): List<Long>
 
     @Query("DELETE FROM note_lines WHERE id IN (:lineIds)")
     suspend fun deleteLinesByIds(lineIds: List<Long>)
@@ -174,30 +204,62 @@ interface NoteDao {
         return insertedId
     }
 
+    @Query("SELECT * FROM note_lines WHERE noteId = :noteId")
+    suspend fun getLinesForNote(noteId: Long): List<NoteLineEntity>
+
+    @Query("SELECT title FROM notes WHERE id = :noteId")
+    suspend fun getNoteTitle(noteId: Long): String?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM notes WHERE id = :noteId AND deletedAt IS NULL AND isLocked = 0)")
+    suspend fun isNoteOpenlyReadable(noteId: Long): Boolean
+
+    @Query("SELECT id, noteId, length(text) AS length FROM note_lines WHERE length(text) > :maxLength")
+    suspend fun getOversizedLines(maxLength: Int): List<OversizedLine>
+
+    @Query("SELECT substr(text, :from, :count) FROM note_lines WHERE id = :lineId")
+    suspend fun getLineTextPiece(lineId: Long, from: Int, count: Int): String?
+
+    @Query("SELECT id, noteId, '' AS text, isChecklist, isChecked, lineOrder, lineType FROM note_lines WHERE id = :lineId")
+    suspend fun getLineWithoutText(lineId: Long): NoteLineEntity?
+
+    @Query("UPDATE note_lines SET lineOrder = lineOrder + :by WHERE noteId = :noteId AND lineOrder > :after")
+    suspend fun shiftLinesAfter(noteId: Long, after: Int, by: Int)
+
+    @Transaction
+    suspend fun replaceLineWithParts(line: NoteLineEntity, texts: List<String>) {
+        shiftLinesAfter(line.noteId, line.lineOrder, texts.size - 1)
+        updateLine(line.copy(text = texts.first()))
+        insertLines(
+            texts.drop(1).mapIndexed { index, text ->
+                line.copy(id = 0L, text = text, lineOrder = line.lineOrder + 1 + index)
+            }
+        )
+    }
+
     @Transaction
     suspend fun saveNoteWithLines(
         noteId: Long,
         encryptedTitle: String,
         colorHex: String,
         updatedAt: Long,
-        lines: List<NoteLineEntity>
+        lines: List<NoteLineEntity>,
+        stored: List<NoteLineEntity>
     ): List<Long> {
         val updatedRows = updateNoteContent(noteId, encryptedTitle, colorHex, updatedAt)
         if (updatedRows == 0) return emptyList()
 
-        val existingIds = getLineIdsForNote(noteId).toSet()
-        val incomingExistingIds = lines.mapNotNull { it.id.takeIf { id -> id > 0L && id in existingIds } }.toSet()
-        val toDelete = existingIds.filterNot { it in incomingExistingIds }
-        if (toDelete.isNotEmpty()) {
-            toDelete.chunked(500).forEach { deleteLinesByIds(it) }
-        }
+        val existing = stored.associateBy { it.id }
+        val kept = lines.mapNotNullTo(HashSet()) { line -> line.id.takeIf { it in existing } }
+        existing.keys.filterNot { it in kept }.chunked(500).forEach { deleteLinesByIds(it) }
 
         val resultIds = ArrayList<Long>(lines.size)
         val toInsert = mutableListOf<Pair<Int, NoteLineEntity>>()
+        val written = HashSet<Long>()
         lines.forEachIndexed { index, line ->
             val normalized = line.copy(noteId = noteId, lineOrder = index)
-            if (normalized.id > 0L && normalized.id in existingIds) {
-                updateLine(normalized)
+            val before = existing[normalized.id]
+            if (before != null && written.add(normalized.id)) {
+                if (before != normalized) updateLine(normalized)
                 resultIds.add(normalized.id)
             } else {
                 resultIds.add(0L)
@@ -247,3 +309,9 @@ interface NoteDao {
     suspend fun bulkSetNoteFolder(noteIds: List<Long>, folderId: Long?)
 
 }
+
+data class OversizedLine(
+    val id: Long,
+    val noteId: Long,
+    val length: Int
+)

@@ -26,4 +26,4 @@ For anything the license says needs prior written permission (redistribution, co
 
 ## Maintainer note
 
-Releases are automated. Commits on the default branch must follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `security:`, `perf:`, `refactor:`, `docs:`; add `!` for breaking changes) because release notes and `CHANGELOG.md` are generated from them. `chore`, `ci`, `build`, `test`, and `style` commits are left out of the changelog.
+Releases are automated. A commit on the default branch has a [Conventional Commits](https://www.conventionalcommits.org/) subject (`feat:`, `fix:`, `security:`, `docs:` and so on, 72 characters at most). Its description lists what a user will notice, one change per line. Each line starts with `New:`, `Changed:`, `Fixed:`, `Security:` or `Removed:`. The release notes and `CHANGELOG.md` are made from those lines. Without them, the subject of a `feat`, `fix`, `security`, `perf` or `revert` commit is used instead. Documents, tests and build changes are left out.

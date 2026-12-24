@@ -9,14 +9,20 @@ import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.repository.NoteRepository
 import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,7 +34,8 @@ import java.util.zip.ZipOutputStream
 data class MainBoardUiState(
     val notes: List<NoteWithLines> = emptyList(),
     val trashedNotes: List<NoteWithLines> = emptyList(),
-    val folders: List<FolderEntity> = emptyList()
+    val folders: List<FolderEntity> = emptyList(),
+    val isLoaded: Boolean = false
 )
 
 class MainBoardViewModel(
@@ -81,7 +88,7 @@ class MainBoardViewModel(
         }
     }
 
-    val uiState: StateFlow<MainBoardUiState> = combine(
+    private val boardContent: Flow<MainBoardUiState> = combine(
         repository.observeAllNotes(),
         repository.observeTrashedNotes(),
         repository.observeAllFolders(),
@@ -101,8 +108,14 @@ class MainBoardViewModel(
                 )
             },
             trashedNotes = if (pending.isEmpty()) trashed else trashed.filterNot { pending[it.note.id]?.hiddenInTrash == true },
-            folders = folders
+            folders = folders,
+            isLoaded = true
         )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<MainBoardUiState> = AppLockSession.isUnlocked.flatMapLatest { unlocked ->
+        if (unlocked) boardContent else emptyFlow()
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -241,7 +254,10 @@ class MainBoardViewModel(
     fun duplicateNote(noteId: Long, onDuplicated: (Long?) -> Unit = {}) {
         PaperSonarController.show("Duplicating…", tone = SonarTone.LOADING, key = "duplicate-note")
         viewModelScope.launch {
-            val newId = repository.duplicateNote(noteId)
+            val newId = runCatching { repository.duplicateNote(noteId) }.getOrElse {
+                if (it is CancellationException) throw it
+                null
+            }
             PaperSonarController.show(
                 if (newId != null) "Note duplicated" else "Couldn't duplicate that note",
                 tone = if (newId != null) SonarTone.SUCCESS else SonarTone.DESTRUCTIVE,
@@ -444,11 +460,15 @@ class MainBoardViewModel(
         }
     }
 
-    suspend fun importEncryptedBackup(blob: ByteArray, passphrase: String): Int {
+    suspend fun importEncryptedBackup(
+        blob: ByteArray,
+        passphrase: String,
+        skipLocked: Boolean = false
+    ): NoteRepository.ImportResult {
         val payload = withContext(Dispatchers.Default) {
-            BackupCryptoManager.decryptBackupWithFolders(blob, passphrase)
+            BackupCryptoManager.decryptTypedPassphrase(blob, passphrase)
         }
-        return repository.importBackupPayload(payload)
+        return repository.importBackupPayload(payload, skipLocked)
     }
 
     private fun sanitizeImportedText(input: String): String {

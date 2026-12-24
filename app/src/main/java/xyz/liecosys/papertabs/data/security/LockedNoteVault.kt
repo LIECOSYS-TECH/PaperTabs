@@ -3,10 +3,10 @@ package xyz.liecosys.papertabs.data.security
 
 import android.app.KeyguardManager
 import android.content.Context
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -20,8 +20,10 @@ sealed interface UnsealResult {
     data object Ready : UnsealResult
     data object NoScreenLock : UnsealResult
     data object NotAuthenticated : UnsealResult
-    data class KeyLost(val message: String) : UnsealResult
+    data class KeyLost(val message: String, val isFinal: Boolean = false) : UnsealResult
 }
+
+class LockedKeyException(message: String = "Verify with your fingerprint or PIN first.") : IllegalStateException(message)
 
 object LockedNoteVault {
 
@@ -34,11 +36,15 @@ object LockedNoteVault {
     private const val NONCE_LEN = 12
     private const val TAG_BITS = 128
     private const val DATA_KEY_LEN = 32
+    private const val LOST_KEY_MESSAGE =
+        "The key for locked notes is gone. This happens when the phone's screen lock is removed. " +
+            "Notes locked before that can't be opened. Delete them to lock notes again."
 
     private val rng = SecureRandom()
 
     @Volatile
     private var dataKey: ByteArray? = null
+    private var sealTicket = 0L
 
     fun isUnsealed(): Boolean = dataKey != null
 
@@ -48,44 +54,54 @@ object LockedNoteVault {
         prefs(context).getString(KEY_WRAPPED, null) != null
 
     @Synchronized
+    fun requestSeal(): Long = ++sealTicket
+
+    @Synchronized
+    fun sealIfStillRequested(ticket: Long) {
+        if (ticket == sealTicket) seal()
+    }
+
+    @Synchronized
     fun unseal(context: Context): UnsealResult {
+        sealTicket++
         if (dataKey != null) return UnsealResult.Ready
         val appContext = context.applicationContext
         val keyguard = appContext.getSystemService(KeyguardManager::class.java)
         val prefs = prefs(appContext)
         val wrapped = prefs.getString(KEY_WRAPPED, null)
-
-        if (wrapped == null) {
-            if (keyguard?.isDeviceSecure != true) return UnsealResult.NoScreenLock
-            return runCatching {
-                deleteRootKey()
-                val root = createRootKey()
-                val fresh = ByteArray(DATA_KEY_LEN).also { rng.nextBytes(it) }
-                val sealed = wrapWithRoot(root, fresh)
-                val saved = prefs.edit().putString(KEY_WRAPPED, sealed).commit()
-                if (!saved) {
-                    fresh.fill(0)
-                    error("Could not save the locked-note key.")
-                }
-                dataKey = fresh
-                UnsealResult.Ready
-            }.getOrElse { classify(it) }
+        if (wrapped != null) {
+            val opened = openStoredKey(wrapped)
+            if (opened !is UnsealResult.KeyLost || !opened.isFinal) return opened
         }
-
-        val root = runCatching { existingRootKey() }.getOrNull()
-            ?: return UnsealResult.KeyLost(
-                "The key for locked notes is gone. This happens when the phone's screen lock is removed."
-            )
         return runCatching {
-            val key = unwrapWithRoot(root, wrapped)
-            if (key.size != DATA_KEY_LEN) {
-                key.fill(0)
-                error("The locked-note key has the wrong length.")
+            if (PaperTabsDatabase.getInstance(appContext).holdsLockedLines()) {
+                return UnsealResult.KeyLost(LOST_KEY_MESSAGE, isFinal = true)
             }
-            dataKey = key
+            if (keyguard?.isDeviceSecure != true) return UnsealResult.NoScreenLock
+            deleteRootKey()
+            val root = createRootKey()
+            val fresh = ByteArray(DATA_KEY_LEN).also { rng.nextBytes(it) }
+            val sealed = wrapWithRoot(root, fresh)
+            val saved = prefs.edit().putString(KEY_WRAPPED, sealed).commit()
+            if (!saved) {
+                fresh.fill(0)
+                error("Could not save the locked-note key.")
+            }
+            dataKey = fresh
             UnsealResult.Ready
         }.getOrElse { classify(it) }
     }
+
+    private fun openStoredKey(wrapped: String): UnsealResult = runCatching {
+        val root = existingRootKey() ?: return UnsealResult.KeyLost(LOST_KEY_MESSAGE, isFinal = true)
+        val key = unwrapWithRoot(root, wrapped)
+        if (key.size != DATA_KEY_LEN) {
+            key.fill(0)
+            error("The locked-note key has the wrong length.")
+        }
+        dataKey = key
+        UnsealResult.Ready
+    }.getOrElse { classify(it) }
 
     @Synchronized
     fun seal() {
@@ -105,6 +121,12 @@ object LockedNoteVault {
             val ct = cipher.doFinal(inner.toByteArray(StandardCharsets.UTF_8))
             PREFIX + Base64.encodeToString(nonce + ct, Base64.NO_WRAP)
         }.getOrNull()
+    }
+
+    fun wrapChecked(inner: String, aad: String): String {
+        val wrapped = wrap(inner, aad) ?: throw LockedKeyException()
+        if (inner.isNotEmpty() && unwrap(wrapped, aad) != inner) throw LockedKeyException()
+        return wrapped
     }
 
     fun unwrap(stored: String, aad: String): String? {
@@ -136,7 +158,7 @@ object LockedNoteVault {
         while (cause != null) {
             if (cause is android.security.keystore.UserNotAuthenticatedException) return UnsealResult.NotAuthenticated
             if (cause is android.security.keystore.KeyPermanentlyInvalidatedException) {
-                return UnsealResult.KeyLost("The key for locked notes was invalidated by a change to the phone's screen lock.")
+                return UnsealResult.KeyLost(LOST_KEY_MESSAGE, isFinal = true)
             }
             cause = cause.cause
         }
@@ -167,16 +189,11 @@ object LockedNoteVault {
             .setRandomizedEncryptionRequired(true)
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            builder.setUserAuthenticationParameters(
-                AUTH_WINDOW_SECONDS,
-                KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            builder.setUserAuthenticationValidityDurationSeconds(AUTH_WINDOW_SECONDS)
-        }
-        if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        builder.setUserAuthenticationParameters(
+            AUTH_WINDOW_SECONDS,
+            KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+        )
+        if (strongBox) {
             builder.setIsStrongBoxBacked(true)
         }
         return builder.build()

@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import xyz.liecosys.papertabs.MainActivity
@@ -49,14 +48,10 @@ class NoteReminderReceiver : BroadcastReceiver() {
                     }
                 }
 
-                val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    ContextCompat.checkSelfPermission(
-                        appContext,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) == PackageManager.PERMISSION_GRANTED
-                } else {
-                    true
-                }
+                val canNotify = ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
                 if (!canNotify) return@launch
 
                 NoteReminderScheduler.ensureNotificationChannel(appContext)
@@ -64,7 +59,7 @@ class NoteReminderReceiver : BroadcastReceiver() {
                 val isLocked = noteWithLines.note.isLocked
                 val notificationPrefs = appContext
                     .getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
-                val hideLockedTitles = notificationPrefs.getBoolean("hide_locked_titles", false)
+                val hideLockedTitles = notificationPrefs.getBoolean("hide_locked_titles", true)
                 val appLockEnabled = notificationPrefs.getBoolean("app_lock_enabled", false)
                 val title = if (isLocked) {
                     if (hideLockedTitles) {
@@ -116,6 +111,7 @@ class NoteReminderReceiver : BroadcastReceiver() {
                     .setSmallIcon(R.drawable.ic_notification_note)
                     .setContentTitle(if (isLocked && hideLockedTitles) "Private Note" else "PaperTabs Reminder")
                     .setContentText("Unlock device to view note reminder")
+                    .setLocalOnly(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .build()
 
@@ -127,6 +123,7 @@ class NoteReminderReceiver : BroadcastReceiver() {
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setPublicVersion(publicVersion)
+                    .setLocalOnly(true)
                     .setAutoCancel(true)
                     .setContentIntent(contentIntent)
                     .addAction(0, "Snooze 15m", snooze15Pi)

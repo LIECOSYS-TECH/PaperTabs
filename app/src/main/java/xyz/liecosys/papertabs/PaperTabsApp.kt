@@ -1,14 +1,23 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs
 
+import xyz.liecosys.papertabs.reminder.DestructWarning
 import android.app.Application
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
+import xyz.liecosys.papertabs.data.repository.DecryptCache
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 import xyz.liecosys.papertabs.data.security.VaultInitState
 import xyz.liecosys.papertabs.reminder.NoteReminderScheduler
+import xyz.liecosys.papertabs.ui.board.BackupWork
+import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.theme.AppIconColor
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
@@ -18,10 +27,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.ui.theme.ThemeBootstrap
 import xyz.liecosys.papertabs.data.AppStorage
+
+private const val BACKUP_WAIT_MS = 60_000L
 
 class PaperTabsApp : Application() {
 
@@ -45,13 +58,31 @@ class PaperTabsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ThemeBootstrap.apply(this, FontStyleStore.getThemeModeSync(this))
+        AppLockSession.sealer = ::sealAfterSaves
+        ContextCompat.registerReceiver(
+            this,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    DecryptCache.clear()
+                    AppLockSession.hide()
+                }
+            },
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
+        appScope.launch(Dispatchers.IO) { runCatching { database.openHelper.readableDatabase } }
         appScope.launch {
-            val state = NoteCryptoVault.checkVaultState(applicationContext)
-            _vaultState.value = state
-            runCatching {
-                database.openHelper.readableDatabase
-            }
+            openVault()
+        }
+    }
+
+    private fun sealAfterSaves() {
+        val ticket = LockedNoteVault.requestSeal()
+        appScope.launch {
+            repository.saves.awaitIdle()
+            BackupWork.running.awaitIdle(BACKUP_WAIT_MS)
+            LockedNoteVault.sealIfStillRequested(ticket)
         }
     }
 
@@ -67,11 +98,28 @@ class PaperTabsApp : Application() {
         }
     }
 
-    fun recheckVaultState() {
+    fun removeExpiredNotes() {
         appScope.launch {
-            _vaultState.value = NoteCryptoVault.checkVaultState(applicationContext)
+            if (awaitVault() == VaultInitState.Ready) runCatching { repository.cleanupExpiredDestructNotes() }
         }
     }
+
+    fun recheckVaultState() {
+        _vaultState.value = null
+        appScope.launch { openVault() }
+    }
+
+    private suspend fun openVault() {
+        val state = NoteCryptoVault.checkVaultState(applicationContext)
+        if (state == VaultInitState.Ready) repository.makeReadable()
+        _vaultState.value = state
+        if (state != VaultInitState.Ready) return
+        runCatching { repository.cleanupExpiredDestructNotes() }
+        repository.fillNewFields()
+        runCatching { DestructWarning.rebuildShownOnce(applicationContext, repository) }
+    }
+
+    suspend fun awaitVault(): VaultInitState = vaultState.filterNotNull().first()
 
     suspend fun performFullWipe(context: Context) = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
@@ -94,7 +142,7 @@ class PaperTabsApp : Application() {
         appCtx.getDatabasePath(AppStorage.DATABASE_NAME + "-shm").delete()
 
         NoteCryptoVault.wipeVault(appCtx)
-        xyz.liecosys.papertabs.data.security.LockedNoteVault.wipe(appCtx)
+        LockedNoteVault.wipe(appCtx)
 
         runCatching { FontStyleStore.setAppIconColor(appCtx, AppIconColor.BLUE) }
         appCtx.getSharedPreferences(AppStorage.PREFS_NAME, MODE_PRIVATE).edit().clear().commit()

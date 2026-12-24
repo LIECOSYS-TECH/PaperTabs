@@ -1,0 +1,183 @@
+package xyz.liecosys.papertabs.ui.security
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.DecryptCache
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.data.security.UnsealResult
+import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
+import xyz.liecosys.papertabs.support.forgetDatabase
+import xyz.liecosys.papertabs.support.forgetVault
+import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.waitForVault
+import xyz.liecosys.papertabs.support.waitUntil
+import xyz.liecosys.papertabs.ui.board.BackupWork
+import xyz.liecosys.papertabs.ui.editor.NoteEditorViewModel
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.widget.PaperNoteWidgetPrefs
+import xyz.liecosys.papertabs.widget.WidgetLock
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LockTest {
+    private val app get() = ApplicationProvider.getApplicationContext<PaperTabsApp>()
+    private val looper get() = shadowOf(Looper.getMainLooper())
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun keyStore() = FakeAndroidKeyStore.install()
+    }
+
+    @Before
+    fun setUp() {
+        waitForVault(app)
+        shadowOf(app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).setIsDeviceSecure(true)
+        FontStyleStore.setAppLockEnabled(app, true)
+        AppLockSession.endBriefExit()
+        AppLockSession.unlock()
+    }
+
+    @After
+    fun forget() {
+        LockedNoteVault.seal()
+        forgetVault()
+        forgetDatabase()
+        FakeAndroidKeyStore.keys.clear()
+    }
+
+    @Test
+    fun leavingLocksAtOnce() {
+        AppLockSession.onBackground()
+        assertFalse(AppLockSession.isUnlocked.value)
+    }
+
+    @Test
+    fun sharingKeepsItOpenForTenSecondsOnly() {
+        AppLockSession.beginBriefExit()
+        AppLockSession.onBackground()
+        looper.idleFor(Duration.ofSeconds(9))
+        assertTrue(AppLockSession.isUnlocked.value)
+        looper.idleFor(Duration.ofSeconds(2))
+        assertFalse(AppLockSession.isUnlocked.value)
+    }
+
+    @Test
+    fun comingBackInTimeStopsTheTimer() {
+        AppLockSession.beginBriefExit()
+        AppLockSession.onBackground()
+        looper.idleFor(Duration.ofSeconds(5))
+        AppLockSession.onForeground()
+        looper.idleFor(Duration.ofSeconds(90))
+        assertTrue(AppLockSession.isUnlocked.value)
+        AppLockSession.onBackground()
+        assertFalse(AppLockSession.isUnlocked.value)
+    }
+
+    @Test
+    fun anOpenLockedNoteIsKeptOutOfRecentsWithoutAppLock() {
+        FontStyleStore.setAppLockEnabled(app, false)
+        assertFalse(AppLockSession.hidesFromRecents)
+        AppLockSession.lockedNoteOpened()
+        assertTrue(AppLockSession.hidesFromRecents)
+        AppLockSession.lockedNoteClosed()
+        assertFalse(AppLockSession.hidesFromRecents)
+    }
+
+    @Test
+    fun backupKeepsLockedNotesReadableUntilItIsDone() {
+        LockedNoteVault.unseal(app)
+        BackupWork.running.begin()
+        AppLockSession.hide()
+        Thread.sleep(300)
+        assertTrue(LockedNoteVault.isUnsealed())
+        BackupWork.running.end()
+        waitUntil("sealed after the backup") { !LockedNoteVault.isUnsealed() }
+    }
+
+    @Test
+    fun onlyAWidgetPickedAfterVerifyingShowsItsNoteWithAppLockOn() {
+        PaperNoteWidgetPrefs.setShownWithAppLock(app, 7, true)
+        assertFalse(WidgetLock.isLockedFor(app, 7))
+        assertTrue(WidgetLock.isLockedFor(app, 8))
+        PaperNoteWidgetPrefs.clearWidget(app, 7)
+        assertTrue(WidgetLock.isLockedFor(app, 7))
+    }
+
+    @Test
+    fun pickedFileWaitsForTheUnlock() {
+        var ran = 0
+        AppLockSession.hide()
+        AppLockSession.whenUnlocked { ran++ }
+        assertEquals(0, ran)
+        AppLockSession.unlock()
+        assertEquals(1, ran)
+    }
+
+    @Test
+    fun lockedNoteIsSavedHiddenAndComesBack() {
+        FontStyleStore.setAppLockEnabled(app, false)
+        val repo = app.repository
+        assertEquals(UnsealResult.Ready, LockedNoteVault.unseal(app))
+        val id = offMain {
+            repo.createNewNote().also {
+                repo.saveNote(it, "Title", "#CBE1F5", listOf(NoteLineEntity(noteId = it, text = "secret")))
+                repo.setLocked(it, true)
+            }
+        }
+        val editor = NoteEditorViewModel(id, repo)
+        waitUntil("loaded") { editor.uiState.value.isLoaded }
+        editor.updateLineText(editor.uiState.value.lines.single().clientKey, "secret and the last word")
+        AppLockSession.onBackground()
+        assertTrue(editor.uiState.value.requiresUnlock)
+        waitUntil("text dropped") { editor.uiState.value.lines.isEmpty() }
+        assertFalse(editor.uiState.value.canUndo)
+        waitUntil("sealed") { !LockedNoteVault.isUnsealed() }
+        val stored = offMain { app.database.noteDao().getNoteWithLines(id) }!!.lines.single().text
+        assertTrue(LockedNoteVault.isWrapped(stored))
+        assertNull(LockedNoteVault.unwrap(stored, "note:$id:line"))
+
+        editor.reveal()
+        waitUntil("reads again") { !editor.uiState.value.requiresUnlock }
+        assertTrue(editor.uiState.value.decryptionError)
+
+        assertEquals(UnsealResult.Ready, LockedNoteVault.unseal(app))
+        val reopened = NoteEditorViewModel(id, repo)
+        waitUntil("reopened") { reopened.uiState.value.isLoaded }
+        assertEquals("secret and the last word", reopened.uiState.value.lines.single().text)
+    }
+
+    @Test
+    fun unlockingAgainCancelsAWaitingSeal() {
+        LockedNoteVault.unseal(app)
+        val ticket = LockedNoteVault.requestSeal()
+        LockedNoteVault.unseal(app)
+        LockedNoteVault.sealIfStillRequested(ticket)
+        assertTrue(LockedNoteVault.isUnsealed())
+    }
+
+    @Test
+    fun noCacheAnswersAfterASeal() {
+        LockedNoteVault.unseal(app)
+        DecryptCache.put("line", "secret")
+        LockedNoteVault.seal()
+        assertNull(DecryptCache.get("line"))
+    }
+}

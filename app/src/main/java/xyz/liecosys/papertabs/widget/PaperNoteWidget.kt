@@ -51,7 +51,6 @@ import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
-import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
@@ -65,6 +64,10 @@ import kotlinx.coroutines.withContext
 private val KEY_NOTE_ID = ActionParameters.Key<Long>("noteId")
 private val KEY_LINE_ID = ActionParameters.Key<Long>("lineId")
 private val KEY_CHECKED = ActionParameters.Key<Boolean>("checked")
+private const val MORE_LINES_ITEM_ID = 0L
+
+private fun isOpenlyReadable(item: NoteWithLines): Boolean =
+    item.note.deletedAt == null && !item.note.isLocked && !item.note.hasExpired()
 
 class ToggleWidgetLineAction : ActionCallback {
     override suspend fun onAction(
@@ -72,7 +75,10 @@ class ToggleWidgetLineAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
-        if (WidgetLock.isLocked(context)) {
+        val appWidgetId = runCatching {
+            GlanceAppWidgetManager(context.applicationContext).getAppWidgetId(glanceId)
+        }.getOrDefault(-1)
+        if (WidgetLock.isLockedFor(context, appWidgetId)) {
             runCatching { PaperNoteWidget().update(context.applicationContext, glanceId) }
             return
         }
@@ -99,12 +105,14 @@ class PaperNoteWidget : GlanceAppWidget() {
     @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appContext = context.applicationContext
+        (appContext as? PaperTabsApp)?.removeExpiredNotes()
         val appWidgetId = runCatching {
             GlanceAppWidgetManager(appContext).getAppWidgetId(id)
         }.getOrDefault(-1)
 
-        val initialLocked = WidgetLock.isLocked(appContext)
-        val initialNote: NoteWithLines? = if (initialLocked) null else withContext(Dispatchers.IO) {
+        awaitVault(appContext)
+        val initialLocked = WidgetLock.isLockedFor(appContext, appWidgetId)
+        val initialNote: WidgetNote? = if (initialLocked) null else withContext(Dispatchers.IO) {
             runCatching {
                 val selectedNoteId = if (appWidgetId != -1) {
                     PaperNoteWidgetPrefs.getSelectedNoteId(appContext, appWidgetId)
@@ -112,14 +120,10 @@ class PaperNoteWidget : GlanceAppWidget() {
                     PaperNoteWidgetPrefs.MOST_RECENT_NOTE_ID
                 }
                 val dao = PaperTabsDatabase.getInstance(appContext).noteDao()
-                val raw = if (selectedNoteId > 0L) {
-                    dao.getNoteWithLines(selectedNoteId)
-                        ?.takeIf { it.note.deletedAt == null && !it.note.isLocked }
-                        ?: dao.getMostRecentNoteWithLines()
-                } else {
-                    dao.getMostRecentNoteWithLines()
-                }
-                raw?.let { decryptNote(appContext, it) }
+                val picked = if (selectedNoteId > 0L) dao.getNoteWithLines(selectedNoteId) else null
+                val raw = picked?.takeIf(::isOpenlyReadable)
+                    ?: if (WidgetLock.isLocked(appContext)) null else dao.getMostRecentNoteWithLines()
+                raw?.let { readForWidget(appContext, it, WIDGET_MAX_LINES) }
             }.getOrNull()
         }
 
@@ -141,7 +145,7 @@ class PaperNoteWidget : GlanceAppWidget() {
                     .flatMapLatest { selectedId ->
                         if (selectedId > 0L) {
                             dao.observeNoteWithLines(selectedId).flatMapLatest { pinned ->
-                                if (pinned != null && pinned.note.deletedAt == null && !pinned.note.isLocked) {
+                                if (pinned != null && isOpenlyReadable(pinned)) {
                                     flowOf(pinned)
                                 } else {
                                     dao.observeMostRecentNoteWithLines()
@@ -154,12 +158,28 @@ class PaperNoteWidget : GlanceAppWidget() {
                     .map { raw ->
                         raw?.let {
                             withContext(Dispatchers.IO) {
-                                decryptNote(appContext, it)
+                                readForWidget(appContext, it, WIDGET_MAX_LINES)
                             }
                         }
                     }
                 FontStyleStore.appLockEnabled.flatMapLatest { locked ->
-                    if (locked) flowOf(null) else unlockedNoteFlow
+                    val shown = if (!locked) {
+                        unlockedNoteFlow
+                    } else {
+                        selectionFlow.flatMapLatest { selectedId ->
+                            if (WidgetLock.isLockedFor(appContext, appWidgetId)) {
+                                flowOf(null)
+                            } else {
+                                dao.observeNoteWithLines(selectedId).map { stored ->
+                                    withContext(Dispatchers.IO) {
+                                        stored?.takeIf(::isOpenlyReadable)
+                                            ?.let { readForWidget(appContext, it, WIDGET_MAX_LINES) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    EditorWidgetRefresh.calmWhileEditing(shown)
                 }
             }
             val locked by FontStyleStore.appLockEnabled.collectAsState()
@@ -187,7 +207,8 @@ class PaperNoteWidget : GlanceAppWidget() {
                 }
             }
 
-            val noteWithLines by liveNoteFlow.collectAsState(initial = initialNote)
+            EditorWidgetRefresh.Following(appWidgetId)
+            val widgetNote by liveNoteFlow.collectAsState(initial = initialNote)
             val widgetAlpha by alphaFlow.collectAsState(initial = initialAlpha)
             val themeMode by themeFlow.collectAsState(initial = initialTheme)
             val fontStyle by FontStyleStore.currentStyle.collectAsState()
@@ -195,26 +216,14 @@ class PaperNoteWidget : GlanceAppWidget() {
             PaperNoteWidgetContent(
                 context = appContext,
                 appWidgetId = appWidgetId,
-                noteWithLines = noteWithLines,
+                noteWithLines = widgetNote?.item,
+                hiddenLines = widgetNote?.hiddenLines ?: 0,
                 widgetAlpha = widgetAlpha,
                 themeMode = themeMode,
                 fontStyleKey = fontStyle.key,
-                locked = locked
+                locked = locked && widgetNote == null
             )
         }
-    }
-
-    private fun decryptNote(context: Context, item: NoteWithLines): NoteWithLines {
-        val vault = NoteCryptoVault.getInstance(context)
-        val noteId = item.note.id
-        return item.copy(
-            note = item.note.copy(
-                title = vault.decrypt(item.note.title, "note:$noteId:title")
-            ),
-            lines = item.lines.map { line ->
-                line.copy(text = vault.decrypt(line.text, "note:$noteId:line"))
-            }
-        )
     }
 }
 
@@ -235,6 +244,7 @@ private fun PaperNoteWidgetContent(
     context: Context,
     appWidgetId: Int,
     noteWithLines: NoteWithLines?,
+    hiddenLines: Int,
     widgetAlpha: Float,
     themeMode: ThemeMode,
     fontStyleKey: String,
@@ -289,7 +299,7 @@ private fun PaperNoteWidgetContent(
         modifier = GlanceModifier
             .fillMaxSize()
             .padding(top = if (isCompactHeight) 4.dp else 6.dp)
-            .then(if (locked) GlanceModifier else GlanceModifier.clickable(actionStartActivity(launchIntent))),
+            .clickable(actionStartActivity(launchIntent)),
         contentAlignment = Alignment.TopCenter
     ) {
         if (bgBitmap != null) {
@@ -509,6 +519,25 @@ private fun PaperNoteWidgetContent(
                                     Image(
                                         provider = ImageProvider(lineBmp),
                                         contentDescription = displayText
+                                    )
+                                }
+                            }
+                        }
+                        if (hiddenLines > 0) {
+                            item(itemId = MORE_LINES_ITEM_ID) {
+                                val moreText = context.getString(R.string.widget_more_lines, hiddenLines)
+                                val moreBmp = WidgetTextRenderer.renderTextBitmap(
+                                    context = context,
+                                    text = moreText,
+                                    textSizeSp = 13f,
+                                    color = mutedInk,
+                                    maxWidthDp = availableWidthDp,
+                                    maxLines = 1
+                                )
+                                Box(modifier = GlanceModifier.padding(vertical = 4.dp)) {
+                                    Image(
+                                        provider = ImageProvider(moreBmp),
+                                        contentDescription = moreText
                                     )
                                 }
                             }

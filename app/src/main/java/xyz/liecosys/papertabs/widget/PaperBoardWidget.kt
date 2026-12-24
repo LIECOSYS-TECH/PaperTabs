@@ -17,6 +17,7 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -36,10 +37,10 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.unit.ColorProvider
 import xyz.liecosys.papertabs.MainActivity
+import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
-import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 import xyz.liecosys.papertabs.quickcapture.QuickCaptureActivity
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
@@ -58,27 +59,32 @@ class PaperBoardWidget : GlanceAppWidget() {
     @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appContext = context.applicationContext
+        (appContext as? PaperTabsApp)?.removeExpiredNotes()
         FontStyleStore.init(appContext)
+        awaitVault(appContext)
         val initialLocked = WidgetLock.isLocked(appContext)
         val initialNotes = if (initialLocked) emptyList() else withContext(Dispatchers.IO) {
             runCatching {
                 PaperTabsDatabase.getInstance(appContext).noteDao()
                     .getUnlockedNotesWithLinesOnce()
-                    .map { decryptNote(appContext, it) }
+                    .let { read(appContext, it) }
             }.getOrDefault(emptyList())
         }
 
+        val appWidgetId = runCatching { GlanceAppWidgetManager(appContext).getAppWidgetId(id) }.getOrDefault(-1)
+
         provideContent {
+            EditorWidgetRefresh.Following(appWidgetId)
             val notesFlow = remember {
                 val unlockedNotesFlow = PaperTabsDatabase.getInstance(appContext).noteDao()
                     .observeUnlockedNotesWithLines()
                     .map { list ->
                         withContext(Dispatchers.IO) {
-                            list.map { decryptNote(appContext, it) }
+                            read(appContext, list)
                         }
                     }
                 FontStyleStore.appLockEnabled.flatMapLatest { locked ->
-                    if (locked) flowOf(emptyList()) else unlockedNotesFlow
+                    if (locked) flowOf(emptyList()) else EditorWidgetRefresh.calmWhileEditing(unlockedNotesFlow)
                 }
             }
             val locked by FontStyleStore.appLockEnabled.collectAsState()
@@ -89,19 +95,11 @@ class PaperBoardWidget : GlanceAppWidget() {
         }
     }
 
-    private fun decryptNote(context: Context, item: NoteWithLines): NoteWithLines {
-        val vault = NoteCryptoVault.getInstance(context)
-        val noteId = item.note.id
-        return item.copy(
-            note = item.note.copy(
-                title = vault.decrypt(item.note.title, "note:$noteId:title")
-            ),
-            lines = item.lines.map { line ->
-                line.copy(text = vault.decrypt(line.text, "note:$noteId:line"))
-            }
-        )
-    }
+    private fun read(context: Context, stored: List<NoteWithLines>): List<NoteWithLines> =
+        stored.filterNot { it.note.hasExpired() }.take(MAX_NOTES).mapNotNull { readForWidget(context, it, maxLines = 1)?.item }
 }
+
+private const val MAX_NOTES = 40
 
 @Composable
 private fun PaperBoardWidgetContent(
@@ -175,7 +173,10 @@ private fun PaperBoardWidgetContent(
                 context = context,
                 inkColor = inkColor,
                 mutedInk = mutedInk,
-                availableWidthDp = availableWidthDp
+                availableWidthDp = availableWidthDp,
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
             )
         } else if (notes.isEmpty()) {
             Box(
@@ -198,7 +199,7 @@ private fun PaperBoardWidgetContent(
             }
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                items(notes.take(40), itemId = { it.note.id }) { item ->
+                items(notes, itemId = { it.note.id }) { item ->
                     val note = item.note
                     val title = note.title.trim()
                     val firstLine = item.sortedLines().firstOrNull { it.text.isNotBlank() }

@@ -1,6 +1,24 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import xyz.liecosys.papertabs.data.local.FolderEntity
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.components.awaitHold
+import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import xyz.liecosys.papertabs.ui.security.FirstFrameHold
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import androidx.activity.compose.BackHandler
@@ -103,6 +121,7 @@ import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.data.deleteDocumentIfEmpty
 import xyz.liecosys.papertabs.ui.security.BiometricHelper
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import java.nio.ByteBuffer
@@ -146,11 +165,11 @@ fun MainBoardScreen(
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
-    var activeFolderFilter by remember { mutableStateOf<FolderFilter>(FolderFilter.All) }
-    var sortMode by remember { mutableStateOf(BoardSortMode.MANUAL) }
-    var filterType by remember { mutableStateOf(BoardFilterType.ALL) }
-    var filterColorHex by remember { mutableStateOf<String?>(null) }
-    var showSortFilterBar by remember { mutableStateOf(false) }
+    var activeFolderFilter by rememberSaveable(stateSaver = FolderFilterSaver) { mutableStateOf<FolderFilter>(FolderFilter.All) }
+    var sortMode by rememberSaveable { mutableStateOf(BoardSortMode.MANUAL) }
+    var filterType by rememberSaveable { mutableStateOf(BoardFilterType.ALL) }
+    var filterColorHex by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSortFilterBar by rememberSaveable { mutableStateOf(false) }
     var showRemindersDialog by remember { mutableStateOf(false) }
     var showExportMdWarning by remember { mutableStateOf(false) }
     var showMoveToFolderDialog by remember { mutableStateOf(false) }
@@ -159,7 +178,7 @@ fun MainBoardScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        scope.launch {
+        AppLockSession.whenUnlocked { scope.launch {
             var importedCount = 0
             var rejectedCount = 0
             val targetFolderId = (activeFolderFilter as? FolderFilter.Folder)?.folderId
@@ -213,14 +232,14 @@ fun MainBoardScreen(
                     )
                 }
             }
-        }
+        } }
     }
 
     val exportMdZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
+        val writeZip = { scope.launch {
             runCatching {
                 val zipBytes = viewModel.exportAllMarkdownZip()
                 withContext(Dispatchers.IO) {
@@ -236,11 +255,25 @@ fun MainBoardScreen(
                     morphIcon = PaperIcons.MorphCheck
                 )
             }.onFailure { err ->
+                withContext(Dispatchers.IO) { deleteDocumentIfEmpty(context, uri) }
                 PaperSonarController.show(
                     message = err.message ?: "Export failed",
                     tone = SonarTone.WARNING
                 )
             }
+        } }
+        AppLockSession.whenUnlocked {
+            BiometricHelper.withLockedNotesOpen(
+                activity = context as? FragmentActivity,
+                needed = viewModel.uiState.value.notes.any { it.note.isLocked },
+                title = "Export Markdown Archive",
+                subtitle = "Verify your identity to export locked notes as plain text",
+                onReady = { writeZip() },
+                onDenied = { msg ->
+                    scope.launch(Dispatchers.IO) { deleteDocumentIfEmpty(context, uri) }
+                    PaperSonarController.show(message = msg, tone = SonarTone.WARNING)
+                }
+            )
         }
     }
 
@@ -272,6 +305,13 @@ fun MainBoardScreen(
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(uiState.isLoaded, uiState.folders) {
+        val open = activeFolderFilter as? FolderFilter.Folder ?: return@LaunchedEffect
+        if (uiState.isLoaded && uiState.folders.none { it.id == open.folderId }) activeFolderFilter = FolderFilter.All
+    }
 
     val exitSelection = {
         isSelectionMode = false
@@ -283,6 +323,7 @@ fun MainBoardScreen(
         searchQuery = ""
     }
 
+    val hideLockedTitles by FontStyleStore.hideLockedTitles.collectAsStateWithLifecycle()
     val displayedNotes = remember(
         uiState.notes,
         uiState.folders,
@@ -291,7 +332,8 @@ fun MainBoardScreen(
         filterType,
         filterColorHex,
         isSearchActive,
-        searchQuery
+        searchQuery,
+        hideLockedTitles
     ) {
         val now = System.currentTimeMillis()
         var list = when (val f = activeFolderFilter) {
@@ -320,7 +362,7 @@ fun MainBoardScreen(
         val q = searchQuery.trim()
         if (isSearchActive && q.isNotEmpty()) {
             list = list.filter { item ->
-                item.note.title.contains(q, ignoreCase = true) ||
+                (!(hideLockedTitles && item.note.isLocked) && item.note.title.contains(q, ignoreCase = true)) ||
                     (!item.note.isLocked && item.lines.any { it.text.contains(q, ignoreCase = true) })
             }
         }
@@ -328,7 +370,7 @@ fun MainBoardScreen(
             BoardSortMode.MANUAL -> list
             BoardSortMode.NEWEST -> list.sortedWith(compareByDescending<NoteWithLines> { it.note.isPinned }.thenByDescending { it.note.updatedAt })
             BoardSortMode.OLDEST -> list.sortedWith(compareByDescending<NoteWithLines> { it.note.isPinned }.thenBy { it.note.updatedAt })
-            BoardSortMode.TITLE_AZ -> list.sortedWith(compareByDescending<NoteWithLines> { it.note.isPinned }.thenBy { it.note.title.lowercase() })
+            BoardSortMode.TITLE_AZ -> list.sortedWith(byTitle(hideLockedTitles))
             BoardSortMode.COLOR -> list.sortedWith(compareByDescending<NoteWithLines> { it.note.isPinned }.thenBy { it.note.colorHex })
         }
     }
@@ -351,7 +393,7 @@ fun MainBoardScreen(
         if (hasLocked) {
             showExportMdWarning = true
         } else {
-            AppLockSession.suppressNextBackgroundLock = true
+            AppLockSession.beginBriefExit()
             exportMdZipLauncher.launch("PaperTabs-Markdown.zip")
         }
     }
@@ -380,10 +422,30 @@ fun MainBoardScreen(
                 viewModel.deleteFolderMoveToParent(id)
             },
             onDeleteFolderAndTrashNotes = { id ->
-                if ((activeFolderFilter as? FolderFilter.Folder)?.folderId == id) {
-                    activeFolderFilter = FolderFilter.All
+                val deleteAll = {
+                    if ((activeFolderFilter as? FolderFilter.Folder)?.folderId == id) {
+                        activeFolderFilter = FolderFilter.All
+                    }
+                    viewModel.deleteFolderAndTrashNotes(id)
                 }
-                viewModel.deleteFolderAndTrashNotes(id)
+                if (!folderHoldsLockedNote(id, uiState.folders, uiState.notes)) {
+                    deleteAll()
+                } else {
+                    val activity = context as? FragmentActivity
+                    if (activity != null && BiometricHelper.canAuthenticate(context)) {
+                        BiometricHelper.authenticate(
+                            activity = activity,
+                            title = "Trash Locked Notes",
+                            subtitle = "Verify your identity to trash locked notes",
+                            onSuccess = deleteAll
+                        )
+                    } else {
+                        PaperSonarController.show(
+                            message = "Set a device screen lock to trash locked notes",
+                            tone = SonarTone.WARNING
+                        )
+                    }
+                }
             },
             onOpenReminders = {
                 if (!isWideScreen) scope.launch { drawerState.close() }
@@ -391,7 +453,7 @@ fun MainBoardScreen(
             },
             onImportTextOrMarkdown = {
                 if (!isWideScreen) scope.launch { drawerState.close() }
-                AppLockSession.suppressNextBackgroundLock = true
+                AppLockSession.beginBriefExit()
                 importTextLauncher.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown"))
             },
             onExportMarkdownZip = {
@@ -967,6 +1029,7 @@ fun MainBoardScreen(
             }
 
             AnimatedVisibility(visible = isSearchActive && !isSelectionMode) {
+                LaunchedEffect(Unit) { searchFocus.requestFocus() }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -994,17 +1057,26 @@ fun MainBoardScreen(
                                 )
                             )
                         }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 14.sp,
-                                color = PaperPalette.PrimaryInk
-                            ),
-                            cursorBrush = SolidColor(PaperPalette.PrimaryInk),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        PaperKeyboard {
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    autoCorrectEnabled = false,
+                                    imeAction = ImeAction.Search
+                                ),
+                                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp,
+                                    color = PaperPalette.PrimaryInk
+                                ),
+                                cursorBrush = SolidColor(PaperPalette.PrimaryInk),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocus)
+                            )
+                        }
                     }
                     if (searchQuery.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1026,7 +1098,9 @@ fun MainBoardScreen(
                 }
             }
 
-                        if (displayedNotes.isEmpty()) {
+                        if (!uiState.isLoaded) {
+                OpeningNotes()
+            } else if (displayedNotes.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1093,7 +1167,7 @@ fun MainBoardScreen(
                                         .background(PaperPalette.BoardCanvas)
                                         .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(16.dp))
                                         .paperPress(pressScale = 0.94f) {
-                                            AppLockSession.suppressNextBackgroundLock = true
+                                            AppLockSession.beginBriefExit()
                                             importTextLauncher.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown"))
                                         }
                                         .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -1143,42 +1217,37 @@ fun MainBoardScreen(
                         )
 
                         val canDrag = !isSelectionMode && (!isSearchActive || searchQuery.isBlank()) && sortMode == BoardSortMode.MANUAL && filterType == BoardFilterType.ALL && filterColorHex == null && activeFolderFilter is FolderFilter.All
-                        val dragHandleModifier = if (canDrag) {
-                            Modifier.pointerInput(noteId) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                    heldNoteId = noteId
-                                    do {
-                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                    } while (ev.changes.any { it.pressed })
-                                    if (heldNoteId == noteId) heldNoteId = null
-                                }
-                            }
-                        } else {
-                            Modifier
-                        }
                         val cellCoords = remember(noteId) { arrayOfNulls<LayoutCoordinates>(1) }
                         val dragGesture = if (canDrag) {
                             Modifier.pointerInput(noteId) {
                                 awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                     val coords = cellCoords[0] ?: return@awaitEachGesture
                                     val handleZone = 56.dp.toPx()
                                     if (down.position.x < size.width - handleZone || down.position.y > handleZone) {
                                         return@awaitEachGesture
                                     }
+                                    heldNoteId = noteId
+                                    val held = try {
+                                        awaitHold(down, PointerEventPass.Initial)
+                                    } finally {
+                                        heldNoteId = null
+                                    } ?: return@awaitEachGesture
                                     val start = gridState.layoutInfo.visibleItemsInfo
                                         .firstOrNull { it.key == noteId } ?: return@awaitEachGesture
                                     dragStartSlot = Offset(start.offset.x.toFloat(), start.offset.y.toFloat())
                                     dragTotal = Offset.Zero
                                     draggingNoteId = noteId
                                     if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    var lastRoot = coords.localToRoot(down.position)
+                                    var lastRoot = coords.localToRoot(held)
                                     var lastSwapAtMs = 0L
                                     while (true) {
-                                        val event = awaitPointerEvent()
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
                                         val rootNow = coords.localToRoot(change.position)
                                         dragTotal += rootNow - lastRoot
                                         lastRoot = rootNow
@@ -1226,7 +1295,7 @@ fun MainBoardScreen(
                             isSelected = isSelected,
                             searchQuery = if (isSearchActive) searchQuery.trim() else "",
                             showDragHandle = canDrag,
-                            dragHandleModifier = dragHandleModifier,
+                            ignoreLongPress = { heldNoteId == noteId || draggingNoteId == noteId },
                             onLongClick = {
                                 if (!isSelectionMode) {
                                     isSelectionMode = true
@@ -1254,6 +1323,7 @@ fun MainBoardScreen(
                                             activity = activity,
                                             title = "Unlock Note",
                                             subtitle = "Verify your identity to open this note",
+                                            requireLockedKey = true,
                                             onSuccess = { onOpenNote(noteId) }
                                         )
                                     } else {
@@ -1325,6 +1395,7 @@ fun MainBoardScreen(
                             activity = activity,
                             title = "Unlock PaperTabs",
                             subtitle = "Verify your identity to open this note",
+                            requireLockedKey = true,
                             onSuccess = { onOpenNote(item.note.id) },
                             onError = { msg -> PaperSonarController.show(message = msg, tone = SonarTone.WARNING) }
                         )
@@ -1368,7 +1439,7 @@ fun MainBoardScreen(
                                 title = "Export Markdown Archive",
                                 subtitle = "Verify your identity to export locked notes as plain text",
                                 onSuccess = {
-                                    AppLockSession.suppressNextBackgroundLock = true
+                                    AppLockSession.beginBriefExit()
                                     exportMdZipLauncher.launch("PaperTabs-Markdown.zip")
                                 },
                                 onError = { msg -> PaperSonarController.show(message = msg, tone = SonarTone.WARNING) }
@@ -1502,3 +1573,75 @@ internal fun decodeSafePlainText(bytes: ByteArray): String? {
     if (controlCount > 0 && controlCount * 20 > decoded.length) return null
     return stripUnsafeTextChars(decoded)
 }
+
+@Composable
+private fun OpeningNotes() {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(FirstFrameHold.MAX_HOLD_MS)
+        visible = true
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "openingNotes"
+    )
+    if (!visible) return
+    val spin by rememberInfiniteTransition(label = "openingSpin").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 1000, easing = LinearEasing)),
+        label = "openingSpinAngle"
+    )
+    val reducedMotion = rememberReducedMotion()
+    Column(
+        modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+    ) {
+        MorphIcon(
+            icon = PaperIcons.MorphLoader,
+            contentDescription = null,
+            tint = PaperPalette.MutedOliveTaupe,
+            modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = if (reducedMotion) 0f else spin }
+        )
+        Text(
+            text = stringResource(R.string.opening_notes),
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 15.sp,
+                color = PaperPalette.MutedOliveTaupe
+            )
+        )
+    }
+}
+
+internal fun byTitle(hideLockedTitles: Boolean): Comparator<NoteWithLines> {
+    fun isHidden(item: NoteWithLines) = hideLockedTitles && item.note.isLocked
+    return compareByDescending<NoteWithLines> { it.note.isPinned }
+        .thenBy(::isHidden)
+        .thenBy { if (isHidden(it)) "" else it.note.title.lowercase() }
+        .thenByDescending { if (isHidden(it)) it.note.updatedAt else 0L }
+}
+
+internal fun folderHoldsLockedNote(folderId: Long, folders: List<FolderEntity>, notes: List<NoteWithLines>): Boolean {
+    val inside = mutableSetOf(folderId)
+    while (folders.any { it.parentId in inside && inside.add(it.id) }) Unit
+    return notes.any { it.note.isLocked && it.note.folderId in inside }
+}
+
+internal val FolderFilterSaver = Saver<FolderFilter, Long>(
+    save = {
+        when (it) {
+            FolderFilter.All -> -1L
+            FolderFilter.Unfiled -> -2L
+            is FolderFilter.Folder -> it.folderId
+        }
+    },
+    restore = {
+        when (it) {
+            -1L -> FolderFilter.All
+            -2L -> FolderFilter.Unfiled
+            else -> FolderFilter.Folder(it)
+        }
+    }
+)

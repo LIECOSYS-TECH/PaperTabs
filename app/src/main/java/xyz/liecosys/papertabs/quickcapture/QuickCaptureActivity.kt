@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.security.OverlayGuard
 import xyz.liecosys.papertabs.ui.components.PaperSheet
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
@@ -119,6 +121,7 @@ class QuickCaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        OverlayGuard.hideOverlays(window)
         FontStyleStore.init(this)
         if (FontStyleStore.flagSecureEnabled.value) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -372,33 +375,35 @@ PaperSheetProvider {
                                         )
                                     )
                                 }
-                                BasicTextField(
-                                    value = title,
-                                    onValueChange = {
-                                        title = it.replace("\n", "")
-                                        errorMessage = null
-                                    },
-                                    enabled = !isSaving,
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences,
-                                        imeAction = ImeAction.Next
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onNext = {
-                                            lines.firstOrNull()?.let { first ->
-                                                pendingFocusKey = first.key
+                                PaperKeyboard {
+                                    BasicTextField(
+                                        value = title,
+                                        onValueChange = {
+                                            title = it.replace("\n", "")
+                                            errorMessage = null
+                                        },
+                                        enabled = !isSaving,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Sentences,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onNext = {
+                                                lines.firstOrNull()?.let { first ->
+                                                    pendingFocusKey = first.key
+                                                }
                                             }
-                                        }
-                                    ),
-                                    textStyle = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = PaperPalette.PrimaryInk
-                                    ),
-                                    cursorBrush = SolidColor(PaperPalette.PrimaryInk),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                        ),
+                                        textStyle = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = PaperPalette.PrimaryInk
+                                        ),
+                                        cursorBrush = SolidColor(PaperPalette.PrimaryInk),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -494,77 +499,79 @@ PaperSheetProvider {
                                                     )
                                                 )
                                             }
-                                            BasicTextField(
-                                                value = displayTfv,
-                                                onValueChange = { updatedTfv ->
-                                                    errorMessage = null
-                                                    if (line.lineType != NoteLineEntity.TYPE_TEXT && updatedTfv.text.contains('\n')) {
-                                                        if (pendingFocusKey != null) {
-                                                            textFieldValues[line.key] = TextFieldValue(
-                                                                text = line.text,
-                                                                selection = TextRange(line.text.length)
-                                                            )
-                                                            return@BasicTextField
-                                                        }
-                                                        handleSplitLine(line.key, updatedTfv.text)
-                                                    } else {
-                                                        textFieldValues[line.key] = updatedTfv
-                                                        val pos = lines.indexOfFirst { it.key == line.key }
-                                                        if (pos != -1 && updatedTfv.text != lines[pos].text) {
-                                                            lines[pos] = lines[pos].copy(text = updatedTfv.text)
-                                                        }
-                                                    }
-                                                },
-                                                enabled = !isSaving,
-                                                keyboardOptions = KeyboardOptions(
-                                                    capitalization = KeyboardCapitalization.Sentences
-                                                ),
-                                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontSize = 15.sp,
-                                                    color = if (line.lineType == NoteLineEntity.TYPE_CHECKBOX && line.isChecked) {
-                                                        PaperPalette.CheckedTextInk
-                                                    } else {
-                                                        PaperPalette.PrimaryInk
-                                                    },
-                                                    textDecoration = if (line.lineType == NoteLineEntity.TYPE_CHECKBOX && line.isChecked) {
-                                                        TextDecoration.LineThrough
-                                                    } else {
-                                                        TextDecoration.None
-                                                    }
-                                                ),
-                                                cursorBrush = SolidColor(PaperPalette.PrimaryInk),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .focusRequester(requester)
-                                                    .onPreviewKeyEvent { keyEvent ->
-                                                        if (keyEvent.type == KeyEventType.KeyDown &&
-                                                            keyEvent.key == Key.Enter &&
-                                                            line.lineType != NoteLineEntity.TYPE_TEXT
-                                                        ) {
-                                                            if (pendingFocusKey == null) {
-                                                                val cur = textFieldValues[line.key] ?: displayTfv
-                                                                val pos = cur.selection.start.coerceIn(0, cur.text.length)
-                                                                val combined = cur.text.substring(0, pos) + "\n" + cur.text.substring(pos)
-                                                                handleSplitLine(line.key, combined)
+                                            PaperKeyboard {
+                                                BasicTextField(
+                                                    value = displayTfv,
+                                                    onValueChange = { updatedTfv ->
+                                                        errorMessage = null
+                                                        if (line.lineType != NoteLineEntity.TYPE_TEXT && updatedTfv.text.contains('\n')) {
+                                                            if (pendingFocusKey != null) {
+                                                                textFieldValues[line.key] = TextFieldValue(
+                                                                    text = line.text,
+                                                                    selection = TextRange(line.text.length)
+                                                                )
+                                                                return@BasicTextField
                                                             }
-                                                            true
-                                                        } else if (keyEvent.type == KeyEventType.KeyDown &&
-                                                            keyEvent.key == Key.Backspace &&
-                                                            line.text.isEmpty() &&
-                                                            lines.size > 1
-                                                        ) {
-                                                            val pos = lines.indexOfFirst { it.key == line.key }
-                                                            if (pos != -1) {
-                                                                lines.removeAt(pos)
-                                                                textFieldValues.remove(line.key)
-                                                                pendingFocusKey = lines.getOrNull((pos - 1).coerceAtLeast(0))?.key
-                                                            }
-                                                            true
+                                                            handleSplitLine(line.key, updatedTfv.text)
                                                         } else {
-                                                            false
+                                                            textFieldValues[line.key] = updatedTfv
+                                                            val pos = lines.indexOfFirst { it.key == line.key }
+                                                            if (pos != -1 && updatedTfv.text != lines[pos].text) {
+                                                                lines[pos] = lines[pos].copy(text = updatedTfv.text)
+                                                            }
                                                         }
-                                                    }
-                                            )
+                                                    },
+                                                    enabled = !isSaving,
+                                                    keyboardOptions = KeyboardOptions(
+                                                        capitalization = KeyboardCapitalization.Sentences
+                                                    ),
+                                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontSize = 15.sp,
+                                                        color = if (line.lineType == NoteLineEntity.TYPE_CHECKBOX && line.isChecked) {
+                                                            PaperPalette.CheckedTextInk
+                                                        } else {
+                                                            PaperPalette.PrimaryInk
+                                                        },
+                                                        textDecoration = if (line.lineType == NoteLineEntity.TYPE_CHECKBOX && line.isChecked) {
+                                                            TextDecoration.LineThrough
+                                                        } else {
+                                                            TextDecoration.None
+                                                        }
+                                                    ),
+                                                    cursorBrush = SolidColor(PaperPalette.PrimaryInk),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .focusRequester(requester)
+                                                        .onPreviewKeyEvent { keyEvent ->
+                                                            if (keyEvent.type == KeyEventType.KeyDown &&
+                                                                keyEvent.key == Key.Enter &&
+                                                                line.lineType != NoteLineEntity.TYPE_TEXT
+                                                            ) {
+                                                                if (pendingFocusKey == null) {
+                                                                    val cur = textFieldValues[line.key] ?: displayTfv
+                                                                    val pos = cur.selection.start.coerceIn(0, cur.text.length)
+                                                                    val combined = cur.text.substring(0, pos) + "\n" + cur.text.substring(pos)
+                                                                    handleSplitLine(line.key, combined)
+                                                                }
+                                                                true
+                                                            } else if (keyEvent.type == KeyEventType.KeyDown &&
+                                                                keyEvent.key == Key.Backspace &&
+                                                                line.text.isEmpty() &&
+                                                                lines.size > 1
+                                                            ) {
+                                                                val pos = lines.indexOfFirst { it.key == line.key }
+                                                                if (pos != -1) {
+                                                                    lines.removeAt(pos)
+                                                                    textFieldValues.remove(line.key)
+                                                                    pendingFocusKey = lines.getOrNull((pos - 1).coerceAtLeast(0))?.key
+                                                                }
+                                                                true
+                                                            } else {
+                                                                false
+                                                            }
+                                                        }
+                                                )
+                                            }
                                         }
                                     }
                                 }
