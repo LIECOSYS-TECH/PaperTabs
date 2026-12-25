@@ -2,6 +2,36 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.3] - 2026-12-25
+
+New layout within thumb reach, better reminders and backups.
+
+### New
+- Search and + sit at the bottom of the board, and a note's tools sit right above the keyboard.
+- Notes, menus and sheets grow out of what you tap and fold back into it.
+- Reminders repeat monthly, yearly or in your own rhythm, and stay marked as overdue until you mark them done.
+- Tap a .ptabs file to restore it, see what is in it first, and add only what's missing.
+- Quick Capture keeps your draft, encrypted, until you save or discard it.
+- Move a note to a folder from inside the note.
+- The board widget has its own theme and opacity, and shows boxes and counts.
+
+### Changed
+- Rounder shapes, and text you can read on every note color in light and dark mode.
+- New notes appear at the top, and you can undo moving, pinning and recoloring notes.
+- Search, sorting and selection stay when you open a note and come back.
+- Pasted lists become clean items, and Enter splits an item where the cursor is.
+
+### Fixed
+- No letter is lost when you type fast after pressing Enter.
+- Reminders that came due while notifications were off are no longer lost.
+- One very long note can no longer block every backup.
+- Urdu and Arabic text shows correctly on widgets.
+- Large text and small screens no longer push buttons off the screen.
+
+### Security
+- Widgets no longer keep text in memory after a note or the app is locked.
+- Other apps can no longer open a chosen note.
+
 ## [0.1.2] - 2026-12-24
 
 Stronger locked notes, Android 13 or newer required.
