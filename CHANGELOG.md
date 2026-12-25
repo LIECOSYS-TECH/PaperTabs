@@ -2,6 +2,36 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.4] - 2026-12-25
+
+A board sorted your way, easier writing and a backup reminder.
+
+### New
+- The board has sections for pinned notes and the others, all cards have one size, and the note you edited last is on top.
+- Drag notes in any folder. They stay where you put them until you edit them.
+- Trash is in the menu. Read a note there before you restore it, select several, or search.
+- Put folders in order by dragging. A restored note goes back to its folder.
+- Search finds words without their accents, and Urdu typed on an Arabic keyboard.
+- Pick the kind of line from a menu, or type "- ", "1. " or "[] " to begin a list.
+- Lock the app again immediately, after 1 or 5 minutes, or when the screen turns off.
+- A small card can remind you to back up, every week or month.
+- Choose a folder in Quick Capture, or tap the folder under a note's title to move it.
+- Copy a note as text, or share a picture that looks like the note.
+- Urdu and Arabic have their own readable font and run from the right.
+- TalkBack names every button and moves notes without dragging. Hard keyboards work in the whole app.
+- Three short pages explain PaperTabs at the first start.
+
+### Changed
+- Undo in a note goes back word by word, up to 200 steps.
+- After deleting several notes, Undo brings them back one by one.
+- Settings are sorted into clear groups, and every text is shorter and plainer.
+- Blue buttons do the work, red ones delete, and the start screen has your icon color.
+- Ticked items move down only after you stop ticking, and long titles wrap.
+- Searching, ticking and pinning stay quick with thousands of lines.
+
+### Fixed
+- Times follow the 24-hour setting of your phone, and Note info counts emoji.
+
 ## [0.1.3] - 2026-12-25
 
 New layout within thumb reach, better reminders and backups.
