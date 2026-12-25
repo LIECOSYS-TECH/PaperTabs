@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import xyz.liecosys.papertabs.ui.components.brandTyping
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -32,7 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,12 +55,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +85,7 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
+import xyz.liecosys.papertabs.ui.theme.written
 
 private const val SEARCH_FROM = 10
 
@@ -181,11 +184,10 @@ private fun WidgetSetupLocked(activity: FragmentActivity, onVerified: () -> Unit
     ) {
         Text(
             text = stringResource(R.string.widget_setup_locked),
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleLarge,
             color = PaperPalette.PrimaryInk
         )
-        problem?.let { Text(it, fontSize = 14.sp, textAlign = TextAlign.Center, color = PaperPalette.DeleteIconTint) }
+        problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = PaperPalette.DeleteIconTint) }
         PaperButton(primary = true, onClick = ask) { Text(stringResource(R.string.unlock)) }
         PaperButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
     }
@@ -211,6 +213,7 @@ internal fun WidgetSetup(
             }
         }
     }
+    val shown by animateFloatAsState(if (notes != null) 1f else 0f, tween(150), label = "loaded")
     val found = notes.orEmpty().filter { row ->
         query.isBlank() || row.note.title.contains(query.trim(), ignoreCase = true) ||
             row.line?.text.orEmpty().contains(query.trim(), ignoreCase = true)
@@ -228,12 +231,12 @@ internal fun WidgetSetup(
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = 8.dp),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).graphicsLayer { this.alpha = shown }
         ) {
             item {
                 Text(
                     text = stringResource(if (isBoard) R.string.widget_setup_board else R.string.widget_setup_note),
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, color = PaperPalette.PrimaryInk)
+                    style = MaterialTheme.typography.headlineLarge.copy(color = PaperPalette.PrimaryInk)
                 )
             }
             item { WidgetLookPreview(notes?.firstOrNull { it.note.id == chosen }, isBoard, alpha, theme) }
@@ -244,6 +247,7 @@ internal fun WidgetSetup(
                     item {
                         OutlinedTextField(
                             value = query,
+                            visualTransformation = brandTyping(),
                             onValueChange = { query = it },
                             singleLine = true,
                             label = { Text(stringResource(R.string.widget_setup_search)) },
@@ -267,11 +271,10 @@ internal fun WidgetSetup(
                         val line = row.line?.text.orEmpty()
                         if (title.isNotEmpty()) CardText(title, isTitle = true)
                         if (line.isNotEmpty()) CardText(line)
-                        if (title.isEmpty() && line.isEmpty()) CardText(stringResource(R.string.empty_note), isItalic = true)
+                        if (title.isEmpty() && line.isEmpty()) CardText(stringResource(R.string.empty_note), color = PaperPalette.EmptyNoteInk)
                     }
                 }
                 val hint = when {
-                    notes == null -> R.string.widget_setup_loading
                     notes.orEmpty().isEmpty() -> R.string.widget_setup_none
                     found.isEmpty() -> R.string.widget_setup_not_found
                     else -> R.string.widget_setup_no_locked
@@ -279,7 +282,7 @@ internal fun WidgetSetup(
                 item {
                     Text(
                         text = stringResource(hint),
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
                         color = PaperPalette.MutedOliveTaupe,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
@@ -309,10 +312,10 @@ private fun WidgetLookPreview(row: BoardRow?, isBoard: Boolean, alpha: Float, th
                         .background(paper.copy(alpha = alpha))
                         .padding(12.dp)
                 ) {
-                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = MaterialTheme.typography.titleSmall.written(), color = ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         text = row?.line?.text ?: stringResource(R.string.preview_fruit),
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = ink.quiet,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -339,8 +342,8 @@ private fun SetupBox(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun OpacityBox(alpha: Float, onChange: (Float) -> Unit) = SetupBox {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(stringResource(R.string.widget_setup_opacity), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PaperPalette.PrimaryInk)
-        Text("${(alpha * 100).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PaperPalette.PrimaryInk)
+        Text(stringResource(R.string.widget_setup_opacity), style = MaterialTheme.typography.bodyMedium, color = PaperPalette.PrimaryInk)
+        Text("${(alpha * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = PaperPalette.PrimaryInk)
     }
     Slider(
         value = alpha,
@@ -356,7 +359,7 @@ private fun OpacityBox(alpha: Float, onChange: (Float) -> Unit) = SetupBox {
 
 @Composable
 private fun ThemeBox(theme: ThemeMode, onChange: (ThemeMode) -> Unit) = SetupBox {
-    Text(stringResource(R.string.widget_setup_theme), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PaperPalette.PrimaryInk)
+    Text(stringResource(R.string.widget_setup_theme), style = MaterialTheme.typography.bodyMedium, color = PaperPalette.PrimaryInk)
     Spacer(modifier = Modifier.height(8.dp))
     PaperChips {
         listOf(
@@ -377,7 +380,7 @@ private fun ChoiceCard(color: Color, isChosen: Boolean, onChoose: () -> Unit, co
             .background(color)
             .paperBorder(
                 width = if (isChosen) 2.dp else 1.dp,
-                color = if (isChosen) PaperPalette.ChecklistActiveTint else PaperPalette.CardBorder,
+                color = if (isChosen) PaperPalette.AccentTint else PaperPalette.CardBorder,
                 shape = RoundedCornerShape(PaperTokens.CornerMedium)
             )
             .paperSelected(isChosen)
@@ -386,19 +389,17 @@ private fun ChoiceCard(color: Color, isChosen: Boolean, onChoose: () -> Unit, co
     ) {
         Column(modifier = Modifier.weight(1f), content = content)
         if (isChosen) {
-            MorphIcon(PaperIcons.MorphCheck, contentDescription = null, tint = PaperPalette.ChecklistActiveTint, modifier = Modifier.size(20.dp))
+            MorphIcon(PaperIcons.MorphCheck, contentDescription = null, tint = PaperPalette.AccentTint, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 @Composable
-private fun CardText(text: String, isTitle: Boolean = false, isItalic: Boolean = false) {
+private fun CardText(text: String, isTitle: Boolean = false, color: Color = PaperPalette.PrimaryInk) {
     Text(
         text = text,
-        fontSize = if (isTitle) 16.sp else 14.sp,
-        fontWeight = if (isTitle) FontWeight.Medium else FontWeight.Normal,
-        fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
-        color = PaperPalette.PrimaryInk,
+        style = (if (isTitle) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium).written(),
+        color = color,
         maxLines = if (isTitle) 1 else 2,
         overflow = TextOverflow.Ellipsis
     )

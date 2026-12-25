@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import android.text.TextDirectionHeuristics
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -160,6 +164,23 @@ fun Modifier.paperSelected(selected: Boolean, label: String? = null): Modifier =
         this.selected = selected
         if (label != null) contentDescription = label
     }
+
+@Composable
+fun SpokenField(label: String, field: @Composable () -> Unit) {
+    Box(modifier = Modifier.semantics { contentDescription = label }, propagateMinConstraints = true) { field() }
+}
+
+@Composable
+fun LineDirection(text: String, content: @Composable () -> Unit) {
+    val direction = remember(text) { directionOf(text) } ?: LocalLayoutDirection.current
+    CompositionLocalProvider(LocalLayoutDirection provides direction, content = content)
+}
+
+internal fun directionOf(text: String): LayoutDirection? = when {
+    TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(text, 0, text.length) -> LayoutDirection.Rtl
+    !TextDirectionHeuristics.FIRSTSTRONG_RTL.isRtl(text, 0, text.length) -> LayoutDirection.Ltr
+    else -> null
+}
 
 private val PageWidth = 640.dp
 

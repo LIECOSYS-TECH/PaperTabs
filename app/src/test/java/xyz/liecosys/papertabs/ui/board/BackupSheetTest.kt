@@ -6,14 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,6 +35,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
@@ -65,12 +64,11 @@ class BackupSheetTest {
     fun start() {
         waitForVault(app)
         FontStyleStore.init(app)
-        board = MainBoardViewModel(app.repository)
+        board = stopAtEnd(MainBoardViewModel(app.repository))
     }
 
     @After
     fun forget() {
-        board.viewModelScope.cancel()
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()

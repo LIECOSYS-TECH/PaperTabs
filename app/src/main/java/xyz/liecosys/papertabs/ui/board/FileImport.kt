@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.plainError
 import android.content.res.Resources
 import android.content.Context
 import android.net.Uri
@@ -41,7 +42,7 @@ internal class FileImport(
                     )
                 }.getOrElse { failure ->
                     if (failure is CancellationException) throw failure
-                    problems += FileProblem(nameOf(uri), failure.message ?: text(R.string.file_unreadable))
+                    problems += FileProblem(nameOf(uri), plainError(::text, failure, R.string.file_unreadable))
                     null
                 }
             }

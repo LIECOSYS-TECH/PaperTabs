@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.reminder
 
+import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.brandColored
+import xyz.liecosys.papertabs.ui.components.isNight
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
@@ -29,16 +33,18 @@ object DestructWarning {
                 note.title.trim().ifEmpty { context.getString(R.string.app_name) }
             )
         }
+        val isOpen = OpenNote.isOnScreen(note.id)
         val publicVersion = builder(context)
             .setContentTitle(context.getString(R.string.destruct_notice_any))
             .setContentText(context.getString(R.string.destruct_notice_public))
             .build()
         val notification = builder(context)
-            .setContentTitle(title)
+            .setContentTitle(brandColored(title, isNight(context)))
             .setContentText(context.getString(R.string.destruct_warning_text, momentText(context, destructAt)))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setOnlyAlertOnce(true)
+            .setSilent(isOpen)
             .setAutoCancel(true)
             .setContentIntent(openApp(context, note.id, "warned") { putExtra(MainActivity.EXTRA_NOTE_ID, note.id) })
             .addAction(
@@ -48,6 +54,13 @@ object DestructWarning {
             )
             .build()
         ReminderNotices.showDestruct(context, note.id, notification)
+        if (isOpen) {
+            OpenNote.say(
+                context.getString(R.string.destruct_here, momentText(context, destructAt)),
+                PaperIcons.MorphFuse,
+                SonarTone.WARNING
+            )
+        }
     }
 
     fun sayDeleted(context: Context, noteId: Long, destructAt: Long) {
@@ -68,7 +81,8 @@ object DestructWarning {
     }
 
     private fun builder(context: Context) = NotificationCompat.Builder(context, ReminderNotices.SELF_DESTRUCT)
-        .setSmallIcon(R.drawable.ic_notification_note)
+        .setSmallIcon(R.drawable.ic_notification_fuse)
+        .setColor(NOTICE_RED)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(Notification.CATEGORY_ALARM)
         .setLocalOnly(true)

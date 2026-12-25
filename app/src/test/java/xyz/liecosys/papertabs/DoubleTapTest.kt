@@ -1,6 +1,7 @@
 package xyz.liecosys.papertabs
 
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import xyz.liecosys.papertabs.support.waitFor
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,6 +23,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.introWasSeen
 import xyz.liecosys.papertabs.support.waitForVault
 
 @RunWith(RobolectricTestRunner::class)
@@ -62,16 +64,17 @@ class DoubleTapTest {
 
     @Test
     fun fastTapsMakeOneNoteAndNeverLeaveTheBoard() {
+        introWasSeen(app)
         ActivityScenario.launch(MainActivity::class.java).use {
-            rule.waitUntil(20_000) { has("New PaperTab") }
+            rule.waitFor(20_000) { has("No notes yet") }
             fastTaps("New note")
-            rule.waitUntil(20_000) {
-                rule.onAllNodesWithContentDescription("Reorder line").fetchSemanticsNodes().isNotEmpty()
+            rule.waitFor(20_000) {
+                rule.onAllNodesWithContentDescription("Line type").fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(1, offMain { app.repository.getActiveNoteCountOnce() })
             rule.waitForIdle()
             fastTaps("Back")
-            rule.waitUntil(20_000) { has("New PaperTab") }
+            rule.waitFor(20_000) { has("No notes yet") }
             rule.waitForIdle()
             rule.onNodeWithContentDescription("New note").assertExists()
             assertEquals(0, offMain { app.repository.getActiveNoteCountOnce() })

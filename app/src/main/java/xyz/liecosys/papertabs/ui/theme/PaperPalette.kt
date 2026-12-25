@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.theme
 
+import androidx.annotation.StringRes
+import xyz.liecosys.papertabs.R
 import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.runtime.getValue
@@ -12,7 +14,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.toColorInt
 
 data class PastelSwatch(
-    val name: String,
+    @param:StringRes val label: Int,
     val storedKey: String,
     val light: Color,
     val dark: Color
@@ -50,6 +52,9 @@ object PaperPalette {
     val TapeFill: Color
         get() = if (isDarkMode) Color(0x52FFFDF6) else Color(0x78FFFDF6)
 
+    val WrittenTape: Color
+        get() = if (isDarkMode) Color(0xFF6B6862) else Color(0xFFFFFDF6)
+
     val TapeBorder: Color
         get() = if (isDarkMode) Color(0x45FFFFFF) else Color(0x365A5038)
 
@@ -86,6 +91,12 @@ object PaperPalette {
     val DeleteIconBg: Color
         get() = if (isDarkMode) Color(0x33FF7A70) else Color(0x14B84A39)
 
+    val DestroyFill: Color
+        get() = if (isDarkMode) Color(0xFFFFCDC6) else Color(0xFF8A2B1E)
+
+    val DestroyInk: Color
+        get() = if (isDarkMode) Color(0xFF1E1D1A) else Color(0xFFFCF9F0)
+
     val SurfaceCard: Color
         get() = if (isDarkMode) Color(0xFF211F1C) else Color(0xFFFCF9F0)
 
@@ -97,9 +108,6 @@ object PaperPalette {
 
     val ChecklistActiveTint: Color
         get() = if (isDarkMode) Color(0xFF8CE1B8) else Color(0xFF21573B)
-
-    val ChecklistActiveBg: Color
-        get() = if (isDarkMode) Color(0x2E62D39D) else Color(0x1A2E6F4E)
 
     val CheckboxCheckedFill: Color
         get() = if (isDarkMode) Color(0xFF35A872) else Color(0xFF2E6F4E)
@@ -128,12 +136,12 @@ object PaperPalette {
     const val DefaultColorHex = "#CBE1F5"
 
     val PastelSwatches: List<PastelSwatch> = listOf(
-        PastelSwatch("Sky Blue", DefaultColorHex, light = Color(0xFFC6DFF7), dark = Color(0xFF144366)),
-        PastelSwatch("Yellow", "#F6F2B8", light = Color(0xFFF7F0A8), dark = Color(0xFF544300)),
-        PastelSwatch("Pink", "#F5C6D6", light = Color(0xFFF6C1D3), dark = Color(0xFF622440)),
-        PastelSwatch("Mint Green", "#C8E6CE", light = Color(0xFFC3E7CA), dark = Color(0xFF034933)),
-        PastelSwatch("Peach", "#F8DEC0", light = Color(0xFFF9D9B6), dark = Color(0xFF673112)),
-        PastelSwatch("Lavender", "#DFC2E6", light = Color(0xFFDEC0E8), dark = Color(0xFF462C60))
+        PastelSwatch(R.string.color_sky_blue, DefaultColorHex, light = Color(0xFFC6DFF7), dark = Color(0xFF144366)),
+        PastelSwatch(R.string.color_yellow, "#F6F2B8", light = Color(0xFFF7F0A8), dark = Color(0xFF544300)),
+        PastelSwatch(R.string.color_pink, "#F5C6D6", light = Color(0xFFF6C1D3), dark = Color(0xFF622440)),
+        PastelSwatch(R.string.color_mint, "#C8E6CE", light = Color(0xFFC3E7CA), dark = Color(0xFF034933)),
+        PastelSwatch(R.string.color_peach, "#F8DEC0", light = Color(0xFFF9D9B6), dark = Color(0xFF673112)),
+        PastelSwatch(R.string.color_lavender, "#DFC2E6", light = Color(0xFFDEC0E8), dark = Color(0xFF462C60))
     )
 
     val PastelSkyBlue: Color

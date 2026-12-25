@@ -1,21 +1,31 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.theme
 
-import androidx.compose.material3.Typography
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.annotation.StringRes
 import xyz.liecosys.papertabs.R
+import android.content.Context
+import android.graphics.Typeface
+import androidx.compose.material3.Typography
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.AndroidFont
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 
 enum class PaperFontStyle(
     val key: String,
-    val label: String
+    @param:StringRes val label: Int
 ) {
-    COMIC_NEUE("comic_neue", "Casual Hand"),
-    CLEAN_SANS("clean_sans", "Clean Sans"),
-    HANDWRITING("handwriting", "Notebook");
+    COMIC_NEUE("comic_neue", R.string.font_casual),
+    CLEAN_SANS("clean_sans", R.string.font_clean),
+    HANDWRITING("handwriting", R.string.font_notebook);
 
     companion object {
         fun fromKey(key: String?): PaperFontStyle =
@@ -23,110 +33,74 @@ enum class PaperFontStyle(
     }
 }
 
-val ComicNeueFontFamily = FontFamily(
-    Font(R.font.comic_neue_regular, FontWeight.Normal),
-    Font(R.font.comic_neue_regular, FontWeight.Medium),
-    Font(R.font.comic_neue_bold, FontWeight.SemiBold),
-    Font(R.font.comic_neue_bold, FontWeight.Bold)
-)
+private class PaperFont(val face: PaperFontStyle, override val weight: FontWeight) :
+    AndroidFont(FontLoadingStrategy.Blocking, PaperFontLoader, FontVariation.Settings()) {
+    override val style: FontStyle = FontStyle.Normal
 
-val CleanSansFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_regular, FontWeight.Normal),
-    Font(R.font.plus_jakarta_regular, FontWeight.Medium),
-    Font(R.font.plus_jakarta_bold, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_bold, FontWeight.Bold)
-)
+    override fun equals(other: Any?): Boolean = other is PaperFont && other.face == face && other.weight == weight
 
-val CaveatFontFamily = FontFamily(
-    Font(R.font.caveat_regular, FontWeight.Normal),
-    Font(R.font.caveat_regular, FontWeight.Medium),
-    Font(R.font.caveat_bold, FontWeight.SemiBold),
-    Font(R.font.caveat_bold, FontWeight.Bold)
-)
-
-fun fontFamilyFor(style: PaperFontStyle): FontFamily = when (style) {
-    PaperFontStyle.COMIC_NEUE -> ComicNeueFontFamily
-    PaperFontStyle.CLEAN_SANS -> CleanSansFontFamily
-    PaperFontStyle.HANDWRITING -> CaveatFontFamily
+    override fun hashCode(): Int = 31 * face.hashCode() + weight.hashCode()
 }
+
+private object PaperFontLoader : AndroidFont.TypefaceLoader {
+    override fun loadBlocking(context: Context, font: AndroidFont): Typeface? =
+        (font as? PaperFont)?.let { PaperTypefaces.of(context, it.face, it.weight >= FontWeight.Medium) }
+
+    override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface? = loadBlocking(context, font)
+}
+
+private val families = PaperFontStyle.entries.associateWith { face ->
+    FontFamily(listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { PaperFont(face, it) })
+}
+
+fun fontFamilyFor(style: PaperFontStyle): FontFamily = families.getValue(style)
+
+private val GrowingLine = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.Both,
+    mode = LineHeightStyle.Mode.Minimum
+)
+
+fun TextStyle.written(): TextStyle = copy(
+    textDirection = TextDirection.Content,
+    lineHeightStyle = GrowingLine.copy(trim = LineHeightStyle.Trim.None)
+)
 
 fun paperTypographyFor(style: PaperFontStyle): Typography {
     val family = fontFamilyFor(style)
+    val scale = PaperTypefaces.scaleOf(style)
+
+    fun text(size: TextUnit, line: TextUnit, isBold: Boolean, color: Color = PaperPalette.PrimaryInk) = TextStyle(
+        fontFamily = family,
+        fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal,
+        fontSize = size * scale,
+        lineHeight = line * scale,
+        lineHeightStyle = GrowingLine,
+        textDirection = TextDirection.Content,
+        color = color
+    )
+
+    val title = text(26.sp, 32.sp, isBold = true)
+    val heading = text(20.sp, 26.sp, isBold = true)
+    val body = text(17.sp, 23.sp, isBold = false, color = Color.Unspecified)
+    val list = text(15.sp, 21.sp, isBold = false)
+    val small = text(12.5.sp, 16.sp, isBold = false)
+    val material = Typography()
     return Typography(
-        headlineLarge = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.Bold,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            color = PaperPalette.PrimaryInk
-        ),
-        headlineMedium = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 24.sp,
-            lineHeight = 30.sp,
-            color = PaperPalette.PrimaryInk
-        ),
-        titleLarge = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
-            color = PaperPalette.PrimaryInk
-        ),
-        titleMedium = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
-            color = PaperPalette.PrimaryInk
-        ),
-        titleSmall = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            color = PaperPalette.PrimaryInk
-        ),
-        bodyLarge = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.Normal,
-            fontSize = 16.sp,
-            lineHeight = 22.sp
-        ),
-        bodyMedium = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.Normal,
-            fontSize = 15.sp,
-            lineHeight = 21.sp,
-            color = PaperPalette.PrimaryInk
-        ),
-        bodySmall = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.Normal,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            color = PaperPalette.PrimaryInk
-        ),
-        labelLarge = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            lineHeight = 18.sp
-        ),
-        labelMedium = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            color = PaperPalette.MutedOliveTaupe
-        ),
-        labelSmall = TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.Normal,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = PaperPalette.MutedOliveTaupe
-        )
+        displayLarge = material.displayLarge.copy(fontFamily = family),
+        displayMedium = material.displayMedium.copy(fontFamily = family),
+        displaySmall = material.displaySmall.copy(fontFamily = family),
+        headlineLarge = title,
+        headlineMedium = title,
+        headlineSmall = heading,
+        titleLarge = heading,
+        titleMedium = body.copy(fontWeight = FontWeight.Bold, color = PaperPalette.PrimaryInk),
+        titleSmall = list.copy(fontWeight = FontWeight.Bold),
+        bodyLarge = body,
+        bodyMedium = list,
+        bodySmall = small,
+        labelLarge = list.copy(fontWeight = FontWeight.Bold, color = Color.Unspecified),
+        labelMedium = small.copy(color = PaperPalette.MutedOliveTaupe),
+        labelSmall = small.copy(color = PaperPalette.MutedOliveTaupe)
     )
 }

@@ -1,11 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.PaperTabs" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#FFF4F1E6</item>
-        <item name="android:windowSplashScreenBackground">#FFF4F1E6</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_paper</item>
+        <item name="android:windowBackground">@color/paper_canvas</item>
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_blue</item>
+    </style>
+
+    <style name="Theme.PaperTabs.Blue">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_blue</item>
+    </style>
+    <style name="Theme.PaperTabs.Blue.Light">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_light</item>
+    </style>
+    <style name="Theme.PaperTabs.Blue.Dark">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_dark</item>
+    </style>
+    <style name="Theme.PaperTabs.Yellow">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+    <style name="Theme.PaperTabs.Yellow.Light">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_light</item>
+    </style>
+    <style name="Theme.PaperTabs.Yellow.Dark">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_dark</item>
+    </style>
+    <style name="Theme.PaperTabs.Pink">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_pink</item>
+    </style>
+    <style name="Theme.PaperTabs.Pink.Light">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_light</item>
+    </style>
+    <style name="Theme.PaperTabs.Pink.Dark">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_dark</item>
+    </style>
+    <style name="Theme.PaperTabs.Mint">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_mint</item>
+    </style>
+    <style name="Theme.PaperTabs.Mint.Light">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_light</item>
+    </style>
+    <style name="Theme.PaperTabs.Mint.Dark">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_dark</item>
+    </style>
+    <style name="Theme.PaperTabs.Peach">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_peach</item>
+    </style>
+    <style name="Theme.PaperTabs.Peach.Light">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_light</item>
+    </style>
+    <style name="Theme.PaperTabs.Peach.Dark">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_dark</item>
+    </style>
+    <style name="Theme.PaperTabs.Lavender">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_lavender</item>
+    </style>
+    <style name="Theme.PaperTabs.Lavender.Light">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_light</item>
+    </style>
+    <style name="Theme.PaperTabs.Lavender.Dark">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_dark</item>
     </style>
 
     <style name="Theme.PaperTabs.TranslucentOverlay" parent="android:Theme.Material.Light.NoActionBar">
@@ -14,8 +67,6 @@
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:backgroundDimAmount">0</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
     <style name="Glance.AppWidget.CheckBox" parent="" tools:override="true">

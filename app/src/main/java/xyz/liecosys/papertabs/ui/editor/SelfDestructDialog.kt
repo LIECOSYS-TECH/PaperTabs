@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,9 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.reminder.ReminderNotices
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
@@ -34,6 +32,7 @@ import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperChip
 import xyz.liecosys.papertabs.ui.components.PaperChips
 import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
+import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.paperSelected
 import xyz.liecosys.papertabs.ui.components.rememberNoticeBlock
@@ -56,7 +55,7 @@ internal fun fittingWarning(wanted: Int, remainingMs: Long): Int =
 internal fun usualWarning(remainingMs: Long): Int =
     WARNINGS.lastOrNull { it * MINUTE_MS * 3 <= remainingMs } ?: WARNINGS.first()
 
-internal fun formatShortMoment(context: Context, moment: Long): String = DateUtils.formatDateTime(
+internal fun formatShortMoment(context: Context, moment: Long): String = dateText(
     context,
     moment,
     DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL
@@ -71,7 +70,7 @@ private fun lengthText(minutes: Int): String = when {
 
 @Composable
 private fun Chips(options: List<Pair<Int, String>>, selected: Int?, enabled: (Int) -> Boolean, onSelect: (Int) -> Unit) = PaperChips {
-    options.forEach { (value, label) -> PaperChip(label, value == selected, { onSelect(value) }, enabled = enabled(value)) }
+    options.forEach { (value, label) -> PaperChip(label, value == selected, { onSelect(value) }, enabled = enabled(value), spoken = lengthText(value)) }
 }
 
 @Composable
@@ -97,17 +96,16 @@ internal fun SelfDestructDialog(
     val remaining = target(now) - now
     fun warningFor(remainingMs: Long) = wantedWarning?.let { fittingWarning(it, remainingMs) } ?: usualWarning(remainingMs)
     val warning = warningFor(remaining)
-    val small = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp)
+    val small = MaterialTheme.typography.labelSmall
 
     PaperAlertDialog(
-        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = onDismiss,
         title = {
             Text(
                 text = stringResource(R.string.destruct_title),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                style = MaterialTheme.typography.titleLarge
             )
         },
         text = {
@@ -142,10 +140,7 @@ internal fun SelfDestructDialog(
                 ) {
                     Text(
                         text = picked?.let { formatShortMoment(context, it) } ?: stringResource(R.string.pick_moment),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Medium,
-                            color = if (picked != null) PaperPalette.AccentTint else PaperPalette.PrimaryInk
-                        )
+                        style = MaterialTheme.typography.bodyMedium.copy(color = if (picked != null) PaperPalette.AccentTint else PaperPalette.PrimaryInk)
                     )
                 }
                 PaperSwitchRow(

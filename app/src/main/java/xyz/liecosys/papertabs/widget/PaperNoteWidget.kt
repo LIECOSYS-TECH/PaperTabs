@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.first
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.numberLines
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
@@ -211,11 +212,10 @@ private fun linePictures(
     widthDp: Float
 ): List<LinePicture> {
     val budget = PictureBudget()
-    var number = 0
+    val numbers = numberLines(lines)
     return buildList {
-        for (line in lines) {
+        for ((index, line) in lines.withIndex()) {
             val isBox = line.isChecklist || line.lineType == NoteLineEntity.TYPE_CHECKBOX
-            number = if (!isBox && line.lineType == NoteLineEntity.TYPE_NUMBER) number + 1 else 0
             val isChecked = ticks[line.id] ?: line.isChecked
             val picture = if (isBox) {
                 WidgetTextRenderer.draw(
@@ -231,7 +231,7 @@ private fun linePictures(
                 )
             } else {
                 val text = when {
-                    number > 0 -> "$number. ${line.text}"
+                    numbers[index] > 0 -> "${numbers[index]}. ${line.text}"
                     line.lineType == NoteLineEntity.TYPE_BULLET -> "\u2022 ${line.text}"
                     else -> line.text
                 }
@@ -280,7 +280,7 @@ private fun NoteText(view: WidgetView.Shown, ink: WidgetInk, widthDp: Float, isL
                 WidgetTextRenderer.draw(
                     context,
                     context.getString(R.string.empty_note),
-                    TextLook(13.5f, ink.quiet, widthDp, isItalic = true)
+                    TextLook(13.5f, ink.quiet, widthDp)
                 )
             )
         }

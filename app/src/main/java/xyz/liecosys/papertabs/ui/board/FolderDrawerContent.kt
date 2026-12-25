@@ -1,6 +1,16 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.paperSelected
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
+import xyz.liecosys.papertabs.ui.components.MorphIconData
+import xyz.liecosys.papertabs.ui.components.sharedSource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -29,8 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,31 +51,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.data.TextLimits
-import xyz.liecosys.papertabs.data.cleanLine
 import xyz.liecosys.papertabs.data.local.FolderEntity
-import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.repository.NotesGo
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
-import xyz.liecosys.papertabs.ui.components.PaperFieldShape
 import xyz.liecosys.papertabs.ui.components.PaperIcons
-import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.PaperMenuRow
 import xyz.liecosys.papertabs.ui.components.PaperTapSurface
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPress
-import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
 import xyz.liecosys.papertabs.ui.components.screenInsets
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.written
+
+private val RowGap = 6.dp
+private val IconGap = 10.dp
 
 sealed class FolderFilter {
     data object All : FolderFilter()
@@ -77,13 +82,17 @@ sealed class FolderFilter {
 @Composable
 fun FolderDrawerContent(
     folders: List<FolderEntity>,
-    notes: List<NoteWithLines>,
+    noteCount: Int,
+    counts: NoteCounts,
     activeFilter: FolderFilter,
     onSelectFilter: (FolderFilter) -> Unit,
-    onCreateFolder: (name: String, parentId: Long?) -> Unit,
-    onRenameFolder: (folderId: Long, newName: String) -> Unit,
+    trashCount: Int,
+    onCreateFolder: (name: String, parentId: Long?, onFailed: () -> Unit, onSaved: () -> Unit) -> Unit,
+    onRenameFolder: (folderId: Long, newName: String, onFailed: () -> Unit, onSaved: () -> Unit) -> Unit,
+    onArrangeFolders: (folderIds: List<Long>) -> Unit,
     onDeleteFolder: (folderId: Long, notesGo: NotesGo) -> Unit,
     onOpenReminders: () -> Unit,
+    onOpenTrash: () -> Unit,
     onImportTextOrMarkdown: () -> Unit,
     onExportMarkdownZip: () -> Unit,
     modifier: Modifier = Modifier
@@ -93,7 +102,6 @@ fun FolderDrawerContent(
     var renameTarget by remember { mutableStateOf<FolderEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<FolderEntity?>(null) }
     var menuFor by remember { mutableStateOf<Long?>(null) }
-    var folderNameInput by remember { mutableStateOf("") }
 
     val rootFolders = remember(folders) { folders.filter { it.parentId == null } }
     val childrenByParent = remember(folders) {
@@ -102,12 +110,6 @@ fun FolderDrawerContent(
                 folder.parentId?.let { pid -> getOrPut(pid) { mutableListOf() }.add(folder) }
             }
         }
-    }
-    val reminderCount = remember(notes) {
-        notes.count { it.note.reminderAt != null || it.note.destructAt != null }
-    }
-    val unfiledCount = remember(notes) {
-        notes.count { it.note.folderId == null }
     }
 
     Column(
@@ -118,7 +120,7 @@ fun FolderDrawerContent(
             .verticalScroll(rememberScrollState())
             .windowInsetsPadding(screenInsets().only(WindowInsetsSides.Bottom))
             .padding(horizontal = 14.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(RowGap)
     ) {
         Row(
             modifier = Modifier
@@ -128,19 +130,15 @@ fun FolderDrawerContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Folders",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PaperPalette.PrimaryInk
-                )
+                text = stringResource(R.string.folders),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() }
             )
             Box(
                 modifier = Modifier
                     .size(44.dp)
                     .paperPress(pressScale = 0.88f) {
                         createParentId = null
-                        folderNameInput = ""
                         showCreateDialog = true
                     }
                     .clip(CircleShape)
@@ -150,7 +148,7 @@ fun FolderDrawerContent(
             ) {
                 MorphIcon(
                     icon = PaperIcons.MorphPlus,
-                    contentDescription = "New Folder",
+                    contentDescription = stringResource(R.string.new_folder),
                     tint = PaperPalette.PrimaryInk,
                     modifier = Modifier.size(16.dp)
                 )
@@ -158,22 +156,33 @@ fun FolderDrawerContent(
         }
 
         DrawerNavItem(
-            label = "All Notes",
-            count = notes.size,
+            label = stringResource(R.string.all_notes),
+            icon = PaperIcons.MorphGrid,
+            count = noteCount,
             selected = activeFilter is FolderFilter.All,
             onClick = { onSelectFilter(FolderFilter.All) }
         )
         DrawerNavItem(
-            label = "Unfiled",
-            count = unfiledCount,
+            label = stringResource(R.string.unfiled),
+            icon = PaperIcons.MorphPage,
+            count = counts.unfiled,
             selected = activeFilter is FolderFilter.Unfiled,
             onClick = { onSelectFilter(FolderFilter.Unfiled) }
         )
         DrawerNavItem(
             label = stringResource(R.string.reminders_and_timers),
-            count = reminderCount,
+            icon = PaperIcons.MorphBell,
+            count = counts.withTime,
             selected = false,
             onClick = onOpenReminders
+        )
+        DrawerNavItem(
+            label = stringResource(R.string.trash),
+            icon = PaperIcons.MorphTrashIdle,
+            count = trashCount,
+            selected = false,
+            onClick = onOpenTrash,
+            modifier = Modifier.sharedSource("trash")
         )
 
         if (rootFolders.isNotEmpty()) {
@@ -183,56 +192,37 @@ fun FolderDrawerContent(
             )
         }
 
-        rootFolders.forEach { folder ->
-            val children = childrenByParent[folder.id].orEmpty()
-            val folderNoteCount = notes.count { note ->
-                note.note.folderId == folder.id || children.any { it.id == note.note.folderId }
-            }
+        val treeRow: @Composable (FolderEntity, RowMoves) -> Unit = { folder, moves ->
             FolderTreeRow(
                 folder = folder,
-                noteCount = folderNoteCount,
-                isChild = false,
+                noteCount = counts.byFolder[folder.id] ?: 0,
+                isChild = folder.parentId != null,
                 selected = (activeFilter as? FolderFilter.Folder)?.folderId == folder.id,
                 showsMenu = menuFor == folder.id,
+                moves = moves,
                 onMenu = { menuFor = folder.id.takeIf { menuFor != folder.id } },
                 onSelect = { onSelectFilter(FolderFilter.Folder(folder.id)) },
                 onAddSubfolder = {
                     menuFor = null
                     createParentId = folder.id
-                    folderNameInput = ""
                     showCreateDialog = true
-                },
+                }.takeIf { folder.parentId == null },
                 onRename = {
                     menuFor = null
                     renameTarget = folder
-                    folderNameInput = folder.name
                 },
                 onDelete = {
                     menuFor = null
                     deleteTarget = folder
                 }
             )
-            children.forEach { child ->
-                val childCount = notes.count { it.note.folderId == child.id }
-                FolderTreeRow(
-                    folder = child,
-                    noteCount = childCount,
-                    isChild = true,
-                    selected = (activeFilter as? FolderFilter.Folder)?.folderId == child.id,
-                    showsMenu = menuFor == child.id,
-                    onMenu = { menuFor = child.id.takeIf { menuFor != child.id } },
-                    onSelect = { onSelectFilter(FolderFilter.Folder(child.id)) },
-                    onAddSubfolder = null,
-                    onRename = {
-                        menuFor = null
-                        renameTarget = child
-                        folderNameInput = child.name
-                    },
-                    onDelete = {
-                        menuFor = null
-                        deleteTarget = child
-                    }
-                )
+        }
+        val openMenu: (Long) -> Unit = { menuFor = it.takeIf { menuFor != it } }
+        FolderRows(rootFolders, RowGap, onArrangeFolders, openMenu) { folder, moves ->
+            val children = childrenByParent[folder.id].orEmpty()
+            Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+                treeRow(folder, moves)
+                FolderRows(children, RowGap, onArrangeFolders, openMenu, treeRow)
             }
         }
 
@@ -242,12 +232,8 @@ fun FolderDrawerContent(
         )
 
         Text(
-            text = "Import & Export",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = PaperPalette.MutedOliveTaupe
-            ),
+            text = stringResource(R.string.import_and_export),
+            style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe),
             modifier = Modifier.padding(horizontal = 6.dp)
         )
 
@@ -259,17 +245,17 @@ fun FolderDrawerContent(
                 .background(PaperPalette.CanvasWell)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(IconGap)
         ) {
             MorphIcon(
                 icon = PaperIcons.MorphImport,
                 contentDescription = null,
                 tint = PaperPalette.PrimaryInk,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(PaperTokens.IconMedium)
             )
             Text(
-                text = "Import .txt / .md",
-                fontSize = 13.sp,
+                text = stringResource(R.string.import_text_files),
+                style = MaterialTheme.typography.bodyMedium,
                 color = PaperPalette.PrimaryInk
             )
         }
@@ -282,117 +268,54 @@ fun FolderDrawerContent(
                 .background(PaperPalette.CanvasWell)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(IconGap)
         ) {
             MorphIcon(
                 icon = PaperIcons.MorphExportFile,
                 contentDescription = null,
                 tint = PaperPalette.PrimaryInk,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(PaperTokens.IconMedium)
             )
             Text(
-                text = "Export all as .md zip",
-                fontSize = 13.sp,
+                text = stringResource(R.string.export_all),
+                style = MaterialTheme.typography.bodyMedium,
                 color = PaperPalette.PrimaryInk
             )
         }
     }
 
     if (showCreateDialog) {
-        PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
-            titleContentColor = PaperPalette.PrimaryInk,
-            textContentColor = PaperPalette.PrimaryInk,
-            onDismissRequest = { showCreateDialog = false },
-            containerColor = PaperPalette.BoardCanvas,
-            title = {
-                Text(
-                    text = if (createParentId == null) "New Folder" else "New Subfolder",
-                    color = PaperPalette.PrimaryInk
-                )
-            },
-            text = {
-                PaperKeyboard {
-                    OutlinedTextField(
-                        value = folderNameInput,
-                        onValueChange = { folderNameInput = cleanLine(it, TextLimits.FOLDER) },
-                        label = { Text("Folder name") },
-                        singleLine = true,
-                        shape = PaperFieldShape,
-                        colors = paperTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                PaperButton(primary = true,
-                    onClick = {
-                        if (folderNameInput.isNotBlank()) {
-                            onCreateFolder(folderNameInput.trim(), createParentId)
-                        }
-                        showCreateDialog = false
-                    }
-                ) {
-                    Text("Create", color = PaperPalette.PrimaryInk, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                PaperButton(onClick = { showCreateDialog = false }) {
-                    Text("Cancel", color = PaperPalette.MutedOliveTaupe)
-                }
-            }
+        val parentId = createParentId
+        FolderNameDialog(
+            title = stringResource(if (parentId == null) R.string.new_folder else R.string.new_subfolder),
+            confirm = stringResource(R.string.create),
+            start = "",
+            takenBy = { folderCalled(it, parentId, folders) },
+            onSave = { name, onFailed -> onCreateFolder(name, parentId, onFailed) { showCreateDialog = false } },
+            onDismiss = { showCreateDialog = false }
         )
     }
 
     renameTarget?.let { target ->
-        PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
-            titleContentColor = PaperPalette.PrimaryInk,
-            textContentColor = PaperPalette.PrimaryInk,
-            onDismissRequest = { renameTarget = null },
-            containerColor = PaperPalette.BoardCanvas,
-            title = { Text("Rename Folder", color = PaperPalette.PrimaryInk) },
-            text = {
-                PaperKeyboard {
-                    OutlinedTextField(
-                        value = folderNameInput,
-                        onValueChange = { folderNameInput = cleanLine(it, TextLimits.FOLDER) },
-                        label = { Text("Folder name") },
-                        singleLine = true,
-                        shape = PaperFieldShape,
-                        colors = paperTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                PaperButton(primary = true,
-                    onClick = {
-                        if (folderNameInput.isNotBlank()) {
-                            onRenameFolder(target.id, folderNameInput.trim())
-                        }
-                        renameTarget = null
-                    }
-                ) {
-                    Text("Save", color = PaperPalette.PrimaryInk, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                PaperButton(onClick = { renameTarget = null }) {
-                    Text("Cancel", color = PaperPalette.MutedOliveTaupe)
-                }
-            }
+        FolderNameDialog(
+            title = stringResource(R.string.rename_folder),
+            confirm = stringResource(R.string.save),
+            start = target.name,
+            takenBy = { folderCalled(it, target.parentId, folders, except = target.id) },
+            onSave = { name, onFailed -> onRenameFolder(target.id, name, onFailed) { renameTarget = null } },
+            onDismiss = { renameTarget = null }
         )
     }
 
     deleteTarget?.let { target ->
+        val subfolders = childrenByParent[target.id].orEmpty()
+        val isEmpty = target.id !in counts.byFolder
         PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = { deleteTarget = null },
             containerColor = PaperPalette.BoardCanvas,
-            title = { Text("Delete \"${target.name}\"?", color = PaperPalette.PrimaryInk) },
+            title = { Text(stringResource(R.string.delete_folder_question, target.name), color = PaperPalette.PrimaryInk) },
             text = {
                 Column(
                 modifier = Modifier.animateContentSize(
@@ -401,15 +324,18 @@ fun FolderDrawerContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                     Text(
-                        text = when (val subfolders = childrenByParent[target.id].orEmpty().size) {
-                            0 -> stringResource(R.string.folder_delete_where)
-                            else -> pluralStringResource(R.plurals.folder_delete_with_subfolders, subfolders, subfolders)
+                        text = when {
+                            isEmpty && subfolders.isEmpty() -> stringResource(R.string.folder_is_empty)
+                            isEmpty -> pluralStringResource(R.plurals.folder_and_subfolders_empty, subfolders.size, subfolders.size)
+                            subfolders.isEmpty() -> stringResource(R.string.folder_delete_where)
+                            else -> pluralStringResource(R.plurals.folder_delete_with_subfolders, subfolders.size, subfolders.size)
                         },
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = PaperPalette.MutedOliveTaupe
                     )
+                    if (isEmpty) return@Column
                     DeleteFolderOptionButton(
-                        text = "Move notes to Unfiled",
+                        text = stringResource(R.string.notes_to_unfiled),
                         color = PaperPalette.PrimaryInk,
                         onClick = {
                             deleteTarget = null
@@ -418,7 +344,7 @@ fun FolderDrawerContent(
                     )
                     if (target.parentId != null) {
                         DeleteFolderOptionButton(
-                            text = "Move notes to parent folder",
+                            text = stringResource(R.string.notes_to_parent),
                             color = PaperPalette.PrimaryInk,
                             onClick = {
                                 deleteTarget = null
@@ -427,7 +353,7 @@ fun FolderDrawerContent(
                         )
                     }
                     DeleteFolderOptionButton(
-                        text = "Move notes to Trash",
+                        text = stringResource(R.string.notes_to_trash),
                         color = PaperPalette.DeleteIconTint,
                         onClick = {
                             deleteTarget = null
@@ -436,10 +362,20 @@ fun FolderDrawerContent(
                     )
                 }
             },
-            confirmButton = {},
+            confirmButton = {
+                if (isEmpty) {
+                    PaperButton(
+                        destructive = true,
+                        onClick = {
+                            deleteTarget = null
+                            onDeleteFolder(target.id, NotesGo.ToUnfiled)
+                        }
+                    ) { Text(stringResource(R.string.delete)) }
+                }
+            },
             dismissButton = {
-                PaperButton(primary = true, onClick = { deleteTarget = null }) {
-                    Text("Cancel", color = PaperPalette.MutedOliveTaupe)
+                PaperButton(onClick = { deleteTarget = null }) {
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )
@@ -449,30 +385,41 @@ fun FolderDrawerContent(
 @Composable
 private fun DrawerNavItem(
     label: String,
+    icon: MorphIconData,
     count: Int,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val spokenCount = pluralStringResource(R.plurals.notes_count, count, count)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .paperSelected(selected)
             .paperPress(pressScale = 0.97f, onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerSmall))
             .background(if (selected) PaperPalette.AccentBg else Color.Transparent)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(IconGap)
     ) {
+        MorphIcon(
+            icon = icon,
+            contentDescription = null,
+            tint = if (selected) PaperPalette.AccentTint else PaperPalette.MutedOliveTaupe,
+            modifier = Modifier.size(PaperTokens.IconMedium)
+        )
         Text(
             text = label,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) PaperPalette.AccentTint else PaperPalette.PrimaryInk
+            style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            color = if (selected) PaperPalette.AccentTint else PaperPalette.PrimaryInk,
+            modifier = Modifier.weight(1f)
         )
         Text(
             text = count.toString(),
-            fontSize = 12.sp,
-            color = PaperPalette.MutedOliveTaupe
+            style = MaterialTheme.typography.bodySmall,
+            color = PaperPalette.MutedOliveTaupe,
+            modifier = Modifier.semantics { contentDescription = spokenCount }
         )
     }
 }
@@ -484,6 +431,7 @@ private fun FolderTreeRow(
     isChild: Boolean,
     selected: Boolean,
     showsMenu: Boolean,
+    moves: RowMoves,
     onMenu: () -> Unit,
     onSelect: () -> Unit,
     onAddSubfolder: (() -> Unit)?,
@@ -492,6 +440,9 @@ private fun FolderTreeRow(
 ) {
     val shape = RoundedCornerShape(PaperTokens.CornerSmall)
     val more = stringResource(R.string.folder_options, folder.name)
+    val spokenCount = pluralStringResource(R.plurals.notes_count, noteCount, noteCount)
+    val moveUp = stringResource(R.string.move_up)
+    val moveDown = stringResource(R.string.move_down)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -508,21 +459,31 @@ private fun FolderTreeRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .paperPress(pressScale = 0.97f, onLongClickLabel = more, onLongClick = onMenu, onClick = onSelect)
-                .padding(start = 10.dp),
+                .paperSelected(selected)
+                .semantics {
+                    onLongClick(more) { onMenu(); true }
+                    customActions = listOfNotNull(
+                        moves.up?.let { CustomAccessibilityAction(moveUp) { it(); true } },
+                        moves.down?.let { CustomAccessibilityAction(moveDown) { it(); true } }
+                    )
+                }
+                .paperPress(pressScale = 0.97f, onClick = onSelect),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Row(
+                modifier = Modifier.weight(1f).then(moves.hold).heightIn(min = PaperTokens.Touch).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             MorphIcon(
                 icon = PaperIcons.MorphFolder,
                 contentDescription = null,
                 tint = if (selected) PaperPalette.AccentTint else PaperPalette.MutedOliveTaupe,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(PaperTokens.IconMedium)
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(IconGap))
             Text(
                 text = folder.name,
-                fontSize = 14.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                style = (if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium).written(),
                 color = if (selected) PaperPalette.AccentTint else PaperPalette.PrimaryInk,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -530,10 +491,11 @@ private fun FolderTreeRow(
             )
             Text(
                 text = noteCount.toString(),
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = PaperPalette.MutedOliveTaupe,
-                modifier = Modifier.padding(start = 6.dp)
+                modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = spokenCount }
             )
+            }
             PaperTapSurface(onClick = onMenu, pressScale = 0.85f) {
                 MorphIcon(
                     icon = if (showsMenu) PaperIcons.MorphCloseX else PaperIcons.MorphMore,
@@ -552,8 +514,10 @@ private fun FolderTreeRow(
                 if (onAddSubfolder != null) {
                     PaperMenuRow(stringResource(R.string.add_subfolder), PaperIcons.MorphPlus, onAddSubfolder)
                 }
-                PaperMenuRow(stringResource(R.string.rename), PaperIcons.MorphEdit, onRename)
-                PaperMenuRow(stringResource(R.string.delete), PaperIcons.MorphTrashIdle, onDelete, tint = PaperPalette.DeleteIconTint)
+                moves.up?.let { PaperMenuRow(moveUp, PaperIcons.MorphArrowUp, it) }
+                moves.down?.let { PaperMenuRow(moveDown, PaperIcons.MorphArrowDown, it) }
+                PaperMenuRow(stringResource(R.string.rename), PaperIcons.MorphEdit, onRename, spoken = stringResource(R.string.rename_named, folder.name))
+                PaperMenuRow(stringResource(R.string.delete), PaperIcons.MorphTrashIdle, onDelete, spoken = stringResource(R.string.delete_named, folder.name), tint = PaperPalette.DeleteIconTint)
             }
         }
     }
@@ -576,8 +540,7 @@ private fun DeleteFolderOptionButton(
     ) {
         Text(
             text = text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium,
             color = color
         )
     }

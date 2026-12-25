@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.PlainProblem
 import xyz.liecosys.papertabs.data.cleanText
 import android.content.ContentResolver
 import android.content.Context
@@ -16,7 +17,7 @@ private const val MAX_FILE_BYTES = 512 * 1024
 internal data class TextFile(val name: String, val text: String)
 
 internal fun readTextFile(context: Context, uri: Uri): Result<TextFile> {
-    fun fail(message: Int) = Result.failure<TextFile>(IllegalArgumentException(context.getString(message)))
+    fun fail(message: Int) = Result.failure<TextFile>(PlainProblem(context.getString(message)))
     if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.orEmpty().startsWith(context.packageName)) {
         return fail(R.string.file_unreadable)
     }
@@ -30,7 +31,7 @@ internal fun readTextFile(context: Context, uri: Uri): Result<TextFile> {
             ?: return fail(R.string.file_unreadable)
         if (bytes.size > MAX_FILE_BYTES) return fail(R.string.file_too_large)
         TextFile(name, decodeSafePlainText(bytes) ?: return fail(R.string.file_not_text))
-    }.recoverCatching { throw IllegalStateException(context.getString(R.string.file_unreadable), it) }
+    }.recoverCatching { throw PlainProblem(context.getString(R.string.file_unreadable), it) }
 }
 
 internal fun resolveBoardImportName(context: Context, uri: Uri): String {

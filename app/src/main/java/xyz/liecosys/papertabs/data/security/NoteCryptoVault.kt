@@ -3,6 +3,7 @@ package xyz.liecosys.papertabs.data.security
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -19,6 +20,7 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
@@ -39,6 +41,8 @@ class VaultException(message: String, cause: Throwable? = null) : IllegalStateEx
 class VaultMismatchException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 class VaultCanaryException(message: String) : IllegalStateException(message)
+
+enum class KeyProtection { StrongBox, Hardware, Software }
 
 internal fun vaultStateFor(error: Throwable): VaultInitState {
     val message = error.message ?: error.javaClass.simpleName
@@ -316,6 +320,18 @@ class NoteCryptoVault private constructor(appContext: Context) {
                 }
             }
         }
+
+        fun keyProtection(): KeyProtection? = runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val key = keyStore.getKey(HW_KEY_ALIAS, null) as SecretKey
+            val info = SecretKeyFactory.getInstance(key.algorithm, ANDROID_KEYSTORE).getKeySpec(key, KeyInfo::class.java) as KeyInfo
+            when (info.securityLevel) {
+                KeyProperties.SECURITY_LEVEL_STRONGBOX -> KeyProtection.StrongBox
+                KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT, KeyProperties.SECURITY_LEVEL_UNKNOWN_SECURE -> KeyProtection.Hardware
+                KeyProperties.SECURITY_LEVEL_SOFTWARE -> KeyProtection.Software
+                else -> null
+            }
+        }.getOrNull()
 
         fun checkVaultState(context: Context): VaultInitState {
             if (INSTANCE != null) return VaultInitState.Ready

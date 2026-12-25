@@ -45,7 +45,7 @@ internal suspend fun writeMarkdownZip(
                 unreadable++
                 return@forEachIndexed
             }
-            val base = pathOf(item.note.folderId) + safeFileName(item.note.title, "PaperTab_${index + 1}")
+            val base = pathOf(item.note.folderId) + safeFileName(item.note.title, "Note_${index + 1}")
             val name = generateSequence(1) { it + 1 }
                 .map { if (it == 1) "$base.md" else "${base}_$it.md" }
                 .first { used.add(it.lowercase()) }

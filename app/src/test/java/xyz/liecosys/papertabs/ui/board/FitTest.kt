@@ -7,7 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -59,7 +59,7 @@ class FitTest {
     fun aLongNoteStillShowsEveryBadge() {
         card(NoteEntity(id = 1, title = "Long", colorHex = "#CBE1F5", reminderAt = now + 200_000_000, destructAt = now + 300_000_000), lines = 30)
         val width = rule.onRoot().getBoundsInRoot().right
-        listOf(rule.onNodeWithContentDescription("Self-destruct timer"), rule.onNodeWithContentDescription("Reminder"), rule.onNodeWithText("0/30 done"))
+        listOf(rule.onNodeWithContentDescription("Self-destruct timer", useUnmergedTree = true), rule.onNodeWithContentDescription("Reminder", useUnmergedTree = true), rule.onNodeWithText("0/30 done", useUnmergedTree = true))
             .forEach {
                 it.assertIsDisplayed()
                 assertTrue(it.getBoundsInRoot().right <= width)

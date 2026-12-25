@@ -3,20 +3,31 @@
 
 package xyz.liecosys.papertabs
 
-import android.Manifest
+import xyz.liecosys.papertabs.ui.start.splashThemeOf
+import xyz.liecosys.papertabs.ui.start.foldSplash
+import xyz.liecosys.papertabs.ui.start.SplashGoes
+import android.annotation.SuppressLint
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.graphics.TransformOrigin
+import xyz.liecosys.papertabs.ui.start.FirstStart
+import xyz.liecosys.papertabs.ui.start.Intro
+import xyz.liecosys.papertabs.ui.start.IntroPages
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import android.content.ContentResolver
-import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.MotionEvent
+import xyz.liecosys.papertabs.ui.components.KeyShortcuts
 import android.view.View
 import android.view.WindowManager
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
@@ -25,8 +36,7 @@ import androidx.compose.animation.veilOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +57,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,7 +76,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.repository.NoteRepository
 import xyz.liecosys.papertabs.data.security.VaultInitState
 import xyz.liecosys.papertabs.reminder.ReminderNotices
@@ -111,6 +119,8 @@ import xyz.liecosys.papertabs.widget.WidgetPreviews
 
 private val BehindPage = Color.Black.copy(alpha = 0.2f)
 
+private val IntoAddButton = TransformOrigin(0.9f, 0.95f)
+
 class MainActivity : FragmentActivity() {
 
     companion object {
@@ -140,6 +150,16 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         OverlayGuard.hideOverlays(window)
         FontStyleStore.init(this)
+        window.setBackgroundDrawableResource(
+            if (PaperPalette.isDarkThemeActive(this)) R.color.paper_canvas_dark else R.color.paper_canvas_light
+        )
+        foldSplash {
+            when {
+                FontStyleStore.appLockEnabled.value && !AppLockSession.isUnlocked.value -> SplashGoes.ToPadlock
+                FirstStart.intro.value != Intro.Hidden -> SplashGoes.Nowhere
+                else -> SplashGoes.ToName
+            }
+        }
         if (FontStyleStore.flagSecureEnabled.value) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
@@ -170,6 +190,9 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(appLockEnabled, isLockedNoteOpen) {
                 setRecentsScreenshotEnabled(!AppLockSession.hidesFromRecents)
             }
+
+            val iconColor by FontStyleStore.iconColor.collectAsStateWithLifecycle()
+            LaunchedEffect(iconColor, themeMode) { splashScreen.setSplashScreenTheme(splashThemeOf(iconColor, themeMode)) }
 
             LaunchedEffect(flagSecureEnabled) {
                 if (flagSecureEnabled) {
@@ -227,6 +250,7 @@ PaperSheetProvider(pill = true) {
                     navController.popBackStack(ROUTE_BOARD, inclusive = false)
                 }
                 LaunchedEffect(boardViewModel) {
+                    FirstStart.decide(applicationContext, repository)
                     boardViewModel.uiState.first { it.isLoaded }
                     repeat(2) { withFrameNanos { } }
                     firstFrame.release()
@@ -248,29 +272,6 @@ PaperSheetProvider(pill = true) {
                         onOpenFolder = openFolder,
                         startWith = restoreFrom
                     )
-                }
-
-                val firstBootPermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission()
-                ) {
-                    AppLockSession.endBriefExit()
-                }
-
-                LaunchedEffect(locked) {
-                    if (locked) return@LaunchedEffect
-                    val prefs = getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
-                    val alreadyAsked = prefs.getBoolean("asked_notification_permission_on_boot", false)
-                    val granted = ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (!alreadyAsked && !granted) {
-                        prefs.edit()
-                            .putBoolean("asked_notification_permission_on_boot", true)
-                            .apply()
-                        AppLockSession.beginBriefExit()
-                        firstBootPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
                 }
 
                 val keepScope = rememberCoroutineScope()
@@ -353,32 +354,17 @@ PaperSheetProvider(pill = true) {
                     pendingWidgetNoteId = null
                     if (targetNoteId > 0L) {
                         if (isLocked) {
-                            if (BiometricHelper.canAuthenticate(this@MainActivity)) {
-                                BiometricHelper.authenticate(
-                                    activity = this@MainActivity,
-                                    title = "Locked Note",
-                                    subtitle = "Verify your identity to open this note",
-                                    requireLockedKey = true,
-                                    onSuccess = {
-                                        navController.navigate("editor/$targetNoteId") {
-                                            launchSingleTop = true
-                                        }
-                                    },
-                                    onError = { msg ->
-                                        PaperSonarController.show(
-                                            message = msg,
-                                            tone = SonarTone.WARNING,
-                                            morphIcon = PaperIcons.MorphLockClosed
-                                        )
+                            BiometricHelper.authenticate(
+                                activity = this@MainActivity,
+                                title = getString(R.string.locked_note),
+                                subtitle = getString(R.string.verify_open_note),
+                                requireLockedKey = true,
+                                onSuccess = {
+                                    navController.navigate("editor/$targetNoteId") {
+                                        launchSingleTop = true
                                     }
-                                )
-                            } else {
-                                PaperSonarController.show(
-                                    message = "Set a device screen lock to open locked notes",
-                                    tone = SonarTone.WARNING,
-                                    morphIcon = PaperIcons.MorphLockClosed
-                                )
-                            }
+                                }
+                            )
                         } else {
                             navController.navigate("editor/$targetNoteId") {
                                 launchSingleTop = true
@@ -391,11 +377,10 @@ PaperSheetProvider(pill = true) {
                     PaperAlertDialog(
                         onDismissRequest = { pendingImport = null },
                         containerColor = PaperPalette.SurfaceCard,
-                        shape = RoundedCornerShape(PaperTokens.CornerLarge),
-                        title = { Text("Import this file?", color = PaperPalette.PrimaryInk) },
+                        title = { Text(stringResource(R.string.import_question), color = PaperPalette.PrimaryInk) },
                         text = {
                             Text(
-                                "\"$importName\" will be added as a new note.",
+                                stringResource(R.string.import_question_about, importName),
                                 color = PaperPalette.MutedOliveTaupe
                             )
                         },
@@ -426,10 +411,10 @@ PaperSheetProvider(pill = true) {
                                         }
                                     }
                                 }
-                            ) { Text("Import") }
+                            ) { Text(getString(R.string.import_file)) }
                         },
                         dismissButton = {
-                            PaperButton(onClick = { pendingImport = null }) { Text("Cancel") }
+                            PaperButton(onClick = { pendingImport = null }) { Text(getString(R.string.cancel)) }
                         }
                     )
                 }
@@ -455,7 +440,8 @@ PaperSheetProvider(pill = true) {
                             }
                         }
                 ) {
-                    SharedTransitionLayout {
+                    val intro by FirstStart.intro.collectAsStateWithLifecycle()
+                    SharedTransitionLayout(if (intro == Intro.Hidden) Modifier else Modifier.clearAndSetSemantics { }) {
                         CompositionLocalProvider(LocalSharedTransitionScope provides this) {
     NavHost(
                             navController = navController,
@@ -475,7 +461,8 @@ PaperSheetProvider(pill = true) {
                                     onOpenSettings = {
                                         go(boardEntry, ROUTE_SETTINGS)
                                     },
-                                    onBackUp = { showBackup = true }
+                                    onBackUp = { showBackup = true },
+                                    onOpenTrash = { go(boardEntry, ROUTE_TRASH) }
                                 )
     }
                             }
@@ -496,10 +483,11 @@ PaperSheetProvider(pill = true) {
 
                             composable(ROUTE_TRASH) { trashEntry ->
                                 CompositionLocalProvider(LocalNavVisibilityScope provides this) {
-                                    SharedPage("trash", PaperPalette.BoardCanvas, PageSource(PaperPalette.PastelPeach, PaperTokens.CornerMedium)) {
+                                    SharedPage("trash", PaperPalette.BoardCanvas, PageSource(PaperPalette.CanvasWell, PaperTokens.CornerSmall)) {
                                         TrashScreen(
                                             viewModel = boardViewModel,
-                                            onNavigateBack = { leave(trashEntry) }
+                                            onNavigateBack = { leave(trashEntry) },
+                                            onOpenNote = openNote
                                         )
                                     }
                                 }
@@ -526,7 +514,10 @@ PaperSheetProvider(pill = true) {
     SharedPage(sharedKey, PaperPalette.colorFromHex(pageColor), if (sharedKey == "fab") addButtonSource() else cardSource(noteId, pageColor)) {
     NoteEditorScreen(
                                     viewModel = editorViewModel,
-                                    onNavigateBack = { leave(backStackEntry) },
+                                    onNavigateBack = {
+                                        editorViewModel.lastEdit()?.let { boardViewModel.noteWasEdited(noteId, it) }
+                                        leave(backStackEntry)
+                                    },
                                     onBackUp = { showBackup = true },
                                     onDuplicated = { copy ->
                                         val copyId = copy.noteId
@@ -548,13 +539,7 @@ PaperSheetProvider(pill = true) {
                                         }
                                     },
                                     onDeleted = { left ->
-                                        PaperSonarController.show(
-                                            message = getString(R.string.moved_to_trash),
-                                            tone = SonarTone.DESTRUCTIVE,
-                                            morphIcon = PaperIcons.MorphTrashOpen,
-                                            actionLabel = getString(R.string.undo),
-                                            onAction = boardViewModel.trashFromEditor(left.noteId, left.written)
-                                        )
+                                        boardViewModel.trashFromEditor(left)
                                         leave(backStackEntry)
                                     },
                                     onClosed = { reason ->
@@ -581,6 +566,14 @@ PaperSheetProvider(pill = true) {
                         }
                         }
                     }
+                    AnimatedVisibility(
+                        visible = intro != Intro.Hidden,
+                        enter = scaleIn(PaperMotion.open(), 0.1f, IntoAddButton) + fadeIn(PaperMotion.fade()),
+                        exit = scaleOut(PaperMotion.back(), 0.1f, IntoAddButton) + fadeOut(PaperMotion.back())
+                    ) {
+                        val isFirst = remember { FirstStart.intro.value != Intro.Again }
+                        IntroPages(isFirst, onRestore = { showBackup = true })
+                    }
 
                 }
             }
@@ -604,6 +597,16 @@ if (locked) {
             actionLabel = getString(R.string.turn_on),
             onAction = { openNotificationSettings(this, ReminderNotices.REMINDERS) }
         )
+    }
+
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val isOpen = !FontStyleStore.appLockEnabled.value || AppLockSession.isUnlocked.value
+        if (isOpen && KeyShortcuts.press(event)) return true
+        if (super.dispatchKeyEvent(event)) return true
+        if (event.keyCode != KeyEvent.KEYCODE_ESCAPE || event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
+        onBackPressedDispatcher.onBackPressed()
+        return true
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -705,7 +708,6 @@ if (locked) {
 private fun ZoneQuestion(onAnswer: (Boolean) -> Unit) {
     PaperAlertDialog(
         onDismissRequest = { onAnswer(true) },
-        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         title = { Text(stringResource(R.string.zone_title)) },

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.reminder.NOTICE_BLUE
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -27,6 +28,7 @@ class BackupService : Service() {
         )
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_note)
+            .setColor(NOTICE_BLUE)
             .setContentTitle(getString(R.string.backup_running))
             .setProgress(0, 0, true)
             .setOngoing(true)

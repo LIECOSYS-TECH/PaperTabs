@@ -7,6 +7,7 @@ import xyz.liecosys.papertabs.data.TextLimits
 import xyz.liecosys.papertabs.data.cleanText
 import xyz.liecosys.papertabs.data.cutTo
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.numberLines
 
 internal enum class NoteText { Markdown, Plain, Message }
 
@@ -27,16 +28,17 @@ private val BOX_NEEDS_SLASH = Regex("""^(\\*\[[ xX]] )""")
 private val BOX_HAS_SLASH = Regex("""^\\(\\*\[[ xX]] )""")
 
 internal fun parseMarkedRows(rows: List<String>): List<MarkedLine?> {
-    var previous = 0
+    var count = 0
     return rows.map { raw ->
+        if (raw.isBlank()) return@map null
         val mark = parseMarkedLine(raw)
         if (mark?.lineType != NoteLineEntity.TYPE_NUMBER) {
-            previous = 0
+            count = 0
             return@map mark
         }
         val number = raw.trimStart().substringBefore('.').toInt()
-        val continues = number == 1 || (previous > 0 && number == previous + 1)
-        previous = if (continues) number else 0
+        val continues = number == 1 || (count > 0 && number == count + 1)
+        count = if (!continues) 0 else if (mark.text.isBlank()) number - 1 else number
         mark.takeIf { continues }
     }
 }
@@ -60,14 +62,14 @@ internal fun writeNote(title: String, lines: List<MarkedLine>, style: NoteText):
         if (style == NoteText.Markdown) out.append("# ")
         out.append(name).append("\n\n")
     }
-    var number = 0
-    lines.forEach { line ->
-        if (isMessage && line.text.isBlank()) return@forEach
-        number = if (line.lineType == NoteLineEntity.TYPE_NUMBER) number + 1 else 0
+    val numbers = numberLines(lines, { it.lineType }, { it.text })
+    val (ticked, open) = if (style == NoteText.Markdown) "- [x] " to "- [ ] " else "\u2611 " to "\u2610 "
+    lines.forEachIndexed { at, line ->
+        if (isMessage && line.text.isBlank()) return@forEachIndexed
         val mark = when (line.lineType) {
-            NoteLineEntity.TYPE_CHECKBOX -> if (line.isChecked) "- [x] " else "- [ ] "
+            NoteLineEntity.TYPE_CHECKBOX -> if (line.isChecked) ticked else open
             NoteLineEntity.TYPE_BULLET -> bullet
-            NoteLineEntity.TYPE_NUMBER -> "$number. "
+            NoteLineEntity.TYPE_NUMBER -> "${numbers[at]}. "
             else -> ""
         }
         val rows = line.text.split('\n')

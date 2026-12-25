@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
 import android.content.Context
 import android.text.format.DateUtils
 import java.time.LocalDateTime
@@ -12,7 +16,23 @@ import xyz.liecosys.papertabs.reminder.RepeatUnit
 import xyz.liecosys.papertabs.reminder.localTime
 import xyz.liecosys.papertabs.reminder.toMillis
 
-fun timeText(context: Context, at: Long): String = DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME)
+private const val MINUTE_MS = 60_000L
+
+@Composable
+fun rememberNow(): Long {
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(MINUTE_MS - System.currentTimeMillis() % MINUTE_MS)
+            value = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+fun dateText(context: Context, at: Long, flags: Int): String =
+    DateUtils.formatDateTime(context, at, flags).replace('\u202F', '\u00A0')
+
+fun timeText(context: Context, at: Long): String = dateText(context, at, DateUtils.FORMAT_SHOW_TIME)
 
 fun daysUntil(at: Long, nowMs: Long = System.currentTimeMillis()): Long {
     val zone = ZoneId.systemDefault()
@@ -22,7 +42,7 @@ fun daysUntil(at: Long, nowMs: Long = System.currentTimeMillis()): Long {
 fun momentText(context: Context, at: Long, nowMs: Long = System.currentTimeMillis()): String = when (daysUntil(at, nowMs)) {
     0L -> context.getString(R.string.moment_today, timeText(context, at))
     1L -> context.getString(R.string.moment_tomorrow, timeText(context, at))
-    else -> DateUtils.formatDateTime(
+    else -> dateText(
         context,
         at,
         DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL
@@ -35,7 +55,7 @@ fun untilText(context: Context, at: Long): String =
 fun repeatText(context: Context, repeat: String?, first: LocalDateTime): String? {
     val at = first.toMillis(ZoneId.systemDefault())
     val every = RepeatRule.every(repeat)
-    fun date(flags: Int) = DateUtils.formatDateTime(context, at, flags)
+    fun date(flags: Int) = dateText(context, at, flags)
     return when {
         every != null -> {
             val plural = when (every.unit) {

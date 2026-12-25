@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.reminder
 
+import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.brandColored
+import xyz.liecosys.papertabs.ui.components.isNight
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
@@ -54,6 +58,7 @@ object ReminderAlert {
             isAppLocked -> context.getString(R.string.reminder_notice_open)
             else -> preview(item).ifEmpty { context.getString(R.string.reminder_notice_open) }
         }
+        val isOpen = OpenNote.isOnScreen(note.id)
         val open = PendingIntent.getActivity(
             context,
             0,
@@ -69,22 +74,25 @@ object ReminderAlert {
             .setContentText(context.getString(R.string.reminder_notice_public))
             .build()
         val notification = builder(context)
-            .setContentTitle(title)
-            .setContentText(body.lineSequence().first())
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentTitle(brandColored(title, isNight(context)))
+            .setContentText(brandColored(body.lineSequence().first(), isNight(context)))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(brandColored(body, isNight(context))))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setAutoCancel(true)
+            .setSilent(isOpen)
             .setContentIntent(open)
             .addAction(0, context.getString(R.string.snooze_15m), button(context, note.id, ReminderActionReceiver.ACTION_SNOOZE_15M, dueAt))
             .addAction(0, context.getString(R.string.snooze_1h), button(context, note.id, ReminderActionReceiver.ACTION_SNOOZE_1H, dueAt))
             .addAction(0, context.getString(R.string.done), button(context, note.id, ReminderActionReceiver.ACTION_MARK_DONE, dueAt))
             .build()
         ReminderNotices.showReminder(context, note.id, notification)
+        if (isOpen) OpenNote.say(context.getString(R.string.reminder_here), PaperIcons.MorphBellActive, SonarTone.NEUTRAL)
     }
 
     private fun builder(context: Context) = NotificationCompat.Builder(context, ReminderNotices.REMINDERS)
         .setSmallIcon(R.drawable.ic_notification_note)
+        .setColor(NOTICE_BLUE)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(Notification.CATEGORY_REMINDER)
         .setLocalOnly(true)

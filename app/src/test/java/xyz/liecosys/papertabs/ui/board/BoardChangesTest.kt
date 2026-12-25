@@ -27,6 +27,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
@@ -66,7 +67,7 @@ class BoardChangesTest {
     }
 
     private fun open(count: Int, dao: NoteDao = app.database.noteDao()) {
-        board = MainBoardViewModel(NoteRepository(app.database, dao, app))
+        board = stopAtEnd(MainBoardViewModel(NoteRepository(app.database, dao, app)))
         screen.launch { board.uiState.collect {} }
         waitUntil("board") { board.uiState.value.notes.size == count }
     }
@@ -80,9 +81,9 @@ class BoardChangesTest {
         val gate = CompletableDeferred<Unit>()
         val dao = app.database.noteDao()
         open(1, object : NoteDao by dao {
-            override suspend fun bulkUpdateColor(noteIds: List<Long>, colorHex: String, updatedAt: Long) {
+            override suspend fun bulkUpdateColor(noteIds: List<Long>, colorHex: String) {
                 gate.await()
-                dao.bulkUpdateColor(noteIds, colorHex, updatedAt)
+                dao.bulkUpdateColor(noteIds, colorHex)
             }
         })
         val seen = mutableListOf<Pair<Boolean, String>>()

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
@@ -17,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
@@ -57,7 +59,9 @@ class QuickCaptureActivity : FragmentActivity() {
                         isVaultReady = { app.awaitVault() == VaultInitState.Ready },
                         isAppLocked = { FontStyleStore.appLockEnabled.value && !AppLockSession.isUnlocked.value },
                         readFile = { readTextFile(app, it) },
-                        onSaveFailed = { UnsavedNoteNotice.show(app) }
+                        onSaveFailed = { UnsavedNoteNotice.show(app) },
+                        onSaved = { Toast.makeText(app, R.string.saved_to_app, Toast.LENGTH_SHORT).show() },
+                        rememberFolder = { FontStyleStore.setQuickFolder(app, it) }
                     )
                 }
             }
@@ -66,6 +70,7 @@ class QuickCaptureActivity : FragmentActivity() {
         UnsavedNoteNotice.clear(this)
         lifecycleScope.launch {
             viewModel.state.first { it.isClosed }
+            delay(SLIDE_OUT_MS)
             finishAndRemoveTask()
         }
 
@@ -84,30 +89,41 @@ class QuickCaptureActivity : FragmentActivity() {
 
             PaperTabsTheme(fontStyle = fontStyle, themeMode = themeMode) {
                 PaperSheetProvider {
-                    QuickCaptureScreen(viewModel, onOpenOtherDraft = ::openOtherDraft)
+                    QuickCaptureScreen(
+                        viewModel,
+                        onOpenOtherDraft = ::openOtherDraft,
+                        onShowFolders = ::showFolders,
+                        onGone = ::finishAndRemoveTask
+                    )
                 }
             }
         }
     }
 
-    private fun openOtherDraft() {
+    private fun openOtherDraft() =
+        whenVerified(R.string.draft_unlock_title, R.string.draft_unlock_reason, viewModel::openOtherDraft)
+
+    private fun showFolders(onAllowed: () -> Unit) =
+        whenVerified(R.string.folders_unlock_title, R.string.folders_unlock_reason, onAllowed)
+
+    private fun whenVerified(title: Int, reason: Int, onAllowed: () -> Unit) {
         if (!isAppLocked) {
-            viewModel.openOtherDraft()
+            onAllowed()
             return
         }
         isVerifying = true
         BiometricHelper.authenticate(
             activity = this,
-            title = getString(R.string.draft_unlock_title),
-            subtitle = getString(R.string.draft_unlock_reason),
+            title = getString(title),
+            subtitle = getString(reason),
             unlockNotes = false,
             onSuccess = {
                 isVerifying = false
-                viewModel.openOtherDraft()
+                onAllowed()
             },
             onError = { message ->
                 isVerifying = false
-                viewModel.showError(message)
+                message?.let(viewModel::showError)
             }
         )
     }
@@ -132,5 +148,9 @@ class QuickCaptureActivity : FragmentActivity() {
             text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
             file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         )
+    }
+
+    private companion object {
+        const val SLIDE_OUT_MS = 900L
     }
 }

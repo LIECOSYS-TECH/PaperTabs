@@ -1,11 +1,12 @@
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.support.waitFor
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -90,8 +91,8 @@ class EraseTest {
     fun manageSpaceStaysShutUntilTheScreenLockIsPassed() {
         phoneHasScreenLock(true)
         ActivityScenario.launch<ManageSpaceActivity>(Intent(app, ManageSpaceActivity::class.java)).use {
-            rule.waitUntil(10_000) { rule.onAllNodesWithText("Unlock").fetchSemanticsNodes().isNotEmpty() }
-            rule.onAllNodesWithText("Erase All Notes & Vault Data").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+            rule.waitFor(10_000) { rule.onAllNodesWithText("Unlock").fetchSemanticsNodes().isNotEmpty() }
+            rule.onAllNodesWithText("Erase everything").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         }
     }
 
@@ -100,10 +101,10 @@ class EraseTest {
         phoneHasScreenLock(false)
         offMain { app.repository.createNewNote() }
         ActivityScenario.launch<ManageSpaceActivity>(Intent(app, ManageSpaceActivity::class.java)).use {
-            rule.waitUntil(10_000) {
-                rule.onAllNodesWithText("Erase All Notes & Vault Data").fetchSemanticsNodes().isNotEmpty()
+            rule.waitFor(10_000) {
+                rule.onAllNodesWithText("Erase everything").fetchSemanticsNodes().isNotEmpty()
             }
-            rule.onNodeWithText("Erase All Notes & Vault Data").performClick()
+            rule.onNodeWithText("Erase everything").performClick()
             rule.onNodeWithText("Erase everything?").assertIsDisplayed()
             rule.onNodeWithText("Back up first").assertIsDisplayed()
         }

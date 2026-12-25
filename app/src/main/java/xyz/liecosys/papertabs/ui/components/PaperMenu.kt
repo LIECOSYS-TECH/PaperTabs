@@ -1,14 +1,22 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.contentDescription
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,7 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -52,7 +60,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -70,6 +77,7 @@ fun BoxScope.PaperMenu(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    hasPages: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     BackHandler(enabled = isOpen, onBack = onBack ?: onClose)
@@ -110,8 +118,7 @@ fun BoxScope.PaperMenu(
         Column(
             modifier = Modifier
                 .padding(PaperTokens.Space2)
-                .widthIn(min = 200.dp, max = 280.dp)
-                .width(IntrinsicSize.Max)
+                .then(if (hasPages) Modifier.width(280.dp) else Modifier.widthIn(min = 200.dp, max = 280.dp).width(IntrinsicSize.Max))
                 .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.75f).dp)
                 .onPlaced { panel.place = it }
                 .growing(growth, PaperPalette.SurfaceCard, PaperPalette.CardBorder, PaperTokens.CornerMedium, elevation = 8.dp)
@@ -137,8 +144,11 @@ fun PaperMenuRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    tint: Color = PaperPalette.PrimaryInk
+    tint: Color = PaperPalette.PrimaryInk,
+    spoken: String? = null,
+    clickLabel: String? = null
 ) {
+    val turn = LocalPageTurn.current?.takeIf { it.title == text }
     val interactions = remember { MutableInteractionSource() }
     val isPressed by interactions.collectIsPressedAsState()
     PaperTapSurface(
@@ -147,6 +157,12 @@ fun PaperMenuRow(
         pressScale = 0.98f,
         color = if (isPressed) PaperPalette.PrimaryInk.copy(alpha = 0.06f) else Color.Transparent,
         interactionSource = interactions,
+        onClickLabel = clickLabel,
+        outer = when {
+            turn == null -> Modifier
+            turn.isTurned -> Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { }
+            else -> Modifier.onPlaced { turn.top = it.positionInParent().y }
+        },
         modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else PALE),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -156,7 +172,12 @@ fun PaperMenuRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) MorphIcon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PaperTokens.IconMedium))
-            Text(text, fontSize = PaperTokens.TextList, color = tint)
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = tint,
+                modifier = if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken }
+            )
         }
     }
 }
@@ -172,36 +193,52 @@ fun PaperMenuLine() {
     )
 }
 
-@Composable
-fun PaperMenuTitle(text: String, onBack: () -> Unit) {
-    val label = stringResource(R.string.back)
-    PaperTapSurface(
-        onClick = onBack,
-        pressScale = 0.98f,
-        onClickLabel = label,
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Row(
-            modifier = Modifier.heightIn(min = PaperTokens.Touch).padding(horizontal = PaperTokens.Space4),
-            horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space3),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MorphIcon(PaperIcons.MorphBackArrow, contentDescription = null, tint = PaperPalette.PrimaryInk, modifier = Modifier.size(PaperTokens.IconMedium))
-            Text(text, fontSize = PaperTokens.TextList, fontWeight = FontWeight.SemiBold, color = PaperPalette.PrimaryInk)
-        }
-    }
-    PaperMenuLine()
+private class PageTurn(val title: String) {
+    var top by mutableFloatStateOf(0f)
+    var isTurned by mutableStateOf(false)
 }
 
+private val LocalPageTurn = staticCompositionLocalOf<PageTurn?> { null }
+
 @Composable
-fun PaperMenuPages(isInside: Boolean, content: @Composable ColumnScope.(Boolean) -> Unit) = AnimatedContent(
-    targetState = isInside,
-    transitionSpec = {
-        val way = if (targetState) 1 else -1
-        (fadeIn(PaperMotion.move()) + slideInHorizontally(PaperMotion.move()) { way * it / 5 }) togetherWith
-            (fadeOut(PaperMotion.fade()) + slideOutHorizontally(PaperMotion.move()) { -way * it / 5 }) using
-            SizeTransform(clip = false) { _, _ -> PaperMotion.move() }
-    },
-    label = "menuPages"
-) { inside -> Column { content(inside) } }
+fun PaperMenuPages(
+    isInside: Boolean,
+    title: String,
+    icon: MorphIconData,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.(Boolean) -> Unit
+) {
+    val turn = remember(title) { PageTurn(title) }
+    val way by animateFloatAsState(if (isInside) 1f else 0f, PaperMotion.move(), label = "menuTurn")
+    val showsTitle by remember { derivedStateOf { way > 0.001f } }
+    turn.isTurned = isInside || showsTitle
+    Box {
+        CompositionLocalProvider(LocalPageTurn provides turn) {
+            AnimatedContent(
+                targetState = isInside,
+                transitionSpec = {
+                    fadeIn(tween(160, delayMillis = 70)) togetherWith fadeOut(tween(70)) using
+                        SizeTransform(clip = false) { _, _ -> PaperMotion.move() }
+                },
+                label = "menuPages"
+            ) { inside ->
+                Column {
+                    if (inside) {
+                        Spacer(Modifier.height(PaperTokens.Touch))
+                        PaperMenuLine()
+                    }
+                    content(inside)
+                }
+            }
+        }
+        if (turn.isTurned) {
+            PaperMenuRow(
+                text = title,
+                icon = if (isInside) PaperIcons.MorphBackArrow else icon,
+                onClick = { if (isInside) onBack() },
+                modifier = Modifier.graphicsLayer { translationY = turn.top * (1f - way) },
+                clickLabel = stringResource(R.string.back)
+            )
+        }
+    }
+}

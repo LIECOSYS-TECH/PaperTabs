@@ -6,14 +6,13 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
@@ -40,8 +39,8 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperDatePickerDialog
+import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 internal fun startingMoment(current: Long?, now: Long, zone: ZoneId): LocalDateTime =
     if (current != null && current > now) {
@@ -94,7 +93,6 @@ internal fun MomentPicker(
 
     if (!pickingTime) {
         PaperDatePickerDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             onDismissRequest = onDismiss,
             confirmButton = {
                 PaperButton(
@@ -114,7 +112,6 @@ internal fun MomentPicker(
 
     val date = dateState.selectedDateMillis ?: return
     PaperAlertDialog(
-        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = onDismiss,
@@ -127,7 +124,7 @@ internal fun MomentPicker(
             ) {
                 PaperButton(onClick = { pickingTime = false }) {
                     Text(
-                        DateUtils.formatDateTime(
+                        dateText(
                             context,
                             pickedMoment(date, 12, 0, zone),
                             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL

@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.ui.components.PaperButton
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import xyz.liecosys.papertabs.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,10 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,22 +34,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSheetRegistry
 import xyz.liecosys.papertabs.ui.components.paperBorder
-import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 @Composable
 fun AppLockScreen(activity: FragmentActivity) {
     var lockError by remember { mutableStateOf<String?>(null) }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val hasScreenLock = remember(lifecycleState) { BiometricHelper.canAuthenticate(activity) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -54,8 +57,8 @@ fun AppLockScreen(activity: FragmentActivity) {
             AppLockSession.beginBriefExit(AppLockSession.VERIFY_MS)
             BiometricHelper.authenticate(
                 activity = activity,
-                title = "Unlock PaperTabs",
-                subtitle = "Verify your identity to open your notes",
+                title = activity.getString(R.string.unlock_papertabs),
+                subtitle = activity.getString(R.string.use_screen_lock),
                 unlockNotes = false,
                 onSuccess = {
                     AppLockSession.endBriefExit()
@@ -64,11 +67,11 @@ fun AppLockScreen(activity: FragmentActivity) {
                 },
                 onError = { msg ->
                     AppLockSession.endBriefExit()
-                    lockError = msg
+                    lockError = msg ?: activity.getString(R.string.tap_unlock_again)
                 }
             )
         } else {
-            lockError = "Device screen lock was removed. Set a PIN, pattern, or biometric lock in device Settings to unlock PaperTabs."
+            lockError = activity.getString(R.string.screen_lock_removed)
         }
     }
 
@@ -107,47 +110,27 @@ fun AppLockScreen(activity: FragmentActivity) {
             ) {
                 MorphIcon(
                     icon = PaperIcons.MorphLockClosed,
-                    contentDescription = "Locked",
+                    contentDescription = null,
                     tint = PaperPalette.PrimaryInk,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(PaperTokens.IconLarge)
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "PaperTabs is Locked",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PaperPalette.PrimaryInk
-                )
+                text = stringResource(R.string.papertabs_locked),
+                style = MaterialTheme.typography.titleLarge.copy(color = PaperPalette.PrimaryInk)
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = lockError ?: "Authenticate with biometrics or device PIN",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    color = PaperPalette.MutedOliveTaupe
-                ),
+                text = lockError ?: stringResource(R.string.use_screen_lock),
+                style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe),
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(20.dp))
-            Box(
-                modifier = Modifier
-                    .paperPress(pressScale = 0.94f, onClick = ::promptUnlock)
-                    .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                    .background(PaperPalette.FabBackground)
-                    .paperBorder(1.dp, PaperPalette.FabBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                    .padding(horizontal = 24.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = "Unlock",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PaperPalette.PrimaryInk
-                    )
-                )
-            }
+            PaperButton(
+                primary = true,
+                onClick = { if (hasScreenLock) promptUnlock() else BiometricHelper.openScreenLockSettings(activity) }
+            ) { Text(stringResource(if (hasScreenLock) R.string.unlock else R.string.open_settings)) }
         }
     }
 }

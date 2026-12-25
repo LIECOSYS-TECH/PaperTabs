@@ -133,6 +133,42 @@ object PaperIcons {
         )
     }
 
+    val MorphArrowUp: MorphIconData by lazy {
+        MorphIconData(
+            name = "ArrowUp",
+            strokes = listOf(
+            MorphStroke(
+                listOf(
+                    Offset(5f, 12f), Offset(12f, 5f), Offset(19f, 12f)
+                )
+            ),
+            MorphStroke(
+                listOf(
+                    Offset(12f, 19f), Offset(12f, 5f)
+                )
+            )
+            )
+        )
+    }
+
+    val MorphArrowDown: MorphIconData by lazy {
+        MorphIconData(
+            name = "ArrowDown",
+            strokes = listOf(
+            MorphStroke(
+                listOf(
+                    Offset(5f, 12f), Offset(12f, 19f), Offset(19f, 12f)
+                )
+            ),
+            MorphStroke(
+                listOf(
+                    Offset(12f, 5f), Offset(12f, 19f)
+                )
+            )
+            )
+        )
+    }
+
     val MorphChecklistOff: MorphIconData by lazy {
         MorphIconData(
             name = "ChecklistOff",
@@ -1290,6 +1326,10 @@ object PaperIcons {
 
     val MorphGrid: MorphIconData by lazy {
         strokes("Grid", box(3f, 3f, 10f, 10f), box(14f, 3f, 21f, 10f), box(14f, 14f, 21f, 21f), box(3f, 14f, 10f, 21f))
+    }
+
+    val MorphDrag: MorphIconData by lazy {
+        strokes("Drag", listOf(5f to 9f, 19f to 9f), listOf(5f to 15f, 19f to 15f))
     }
 
     val MorphFuse: MorphIconData by lazy {

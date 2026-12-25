@@ -2,7 +2,7 @@
 package xyz.liecosys.papertabs.ui.security
 
 import android.content.Context
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource

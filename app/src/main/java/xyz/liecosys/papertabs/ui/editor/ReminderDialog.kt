@@ -14,7 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,11 +29,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -96,19 +94,18 @@ internal fun ReminderDialog(
     val every = count.toIntOrNull()?.takeIf { it in 1..RepeatRule.MAX_COUNT }?.let { RepeatEvery(it, unit) }
     val canSet = choice != CUSTOM || every != null
     val repeat = if (choice == CUSTOM) every?.key else choice
-    val small = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp)
+    val small = MaterialTheme.typography.labelSmall
 
     fun planFor(at: Long) = ReminderPlan.of(at, repeat, zone)
 
     PaperAlertDialog(
-        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = onDismiss,
         title = {
             Text(
                 text = stringResource(R.string.reminder_title),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                style = MaterialTheme.typography.titleLarge
             )
         },
         text = {
@@ -206,7 +203,7 @@ internal fun NoticeBlockedWarning(block: NoticeBlock, message: Int, channel: Str
     val context = LocalContext.current
     Text(
         text = stringResource(message),
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, color = PaperPalette.DeleteIconTint)
+        style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.DeleteIconTint)
     )
     PaperButton(onClick = { openNotificationSettings(context, channel) }) {
         Text(stringResource(R.string.notification_settings))
@@ -274,20 +271,17 @@ private fun PresetRow(label: String, about: String? = null, isActive: Boolean = 
             .fillMaxWidth()
             .paperPress(pressScale = 0.97f, onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerSmall))
-            .background(if (isActive) PaperPalette.ChecklistActiveBg else PaperPalette.CanvasWell)
+            .background(if (isActive) PaperPalette.ChosenFill else PaperPalette.CanvasWell)
             .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = if (isActive) PaperPalette.ChecklistActiveTint else PaperPalette.PrimaryInk,
-                fontWeight = FontWeight.Medium
-            )
+            style = MaterialTheme.typography.titleSmall.copy(color = if (isActive) PaperPalette.AccentTint else PaperPalette.PrimaryInk)
         )
         if (about != null) {
             Text(
                 text = about,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, color = PaperPalette.MutedOliveTaupe)
+                style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe)
             )
         }
     }

@@ -38,7 +38,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.setForkEvery(1L)
-            it.maxParallelForks = 2
+            it.maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         }
     }
 

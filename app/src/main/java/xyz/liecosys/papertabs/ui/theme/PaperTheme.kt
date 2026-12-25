@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.theme
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.annotation.StringRes
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -18,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,15 +28,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.ui.security.LockAgain
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.security.BackupSettingsDto
 import xyz.liecosys.papertabs.quickcapture.QuickCaptureActivity
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 
-enum class ThemeMode(val key: String, val label: String) {
-    SYSTEM("system", "System"),
-    LIGHT("light", "Light"),
-    DARK("dark", "Dark");
+enum class ThemeMode(val key: String, @param:StringRes val label: Int) {
+    SYSTEM("system", R.string.theme_system),
+    LIGHT("light", R.string.theme_light),
+    DARK("dark", R.string.theme_dark);
 
     companion object {
         fun fromKey(key: String?): ThemeMode =
@@ -46,14 +49,15 @@ enum class AppIconColor(
     val key: String,
     val aliasClass: String,
     val hex: String,
-    val mipmapRes: Int
+    val mipmapRes: Int,
+    @param:StringRes val label: Int
 ) {
-    BLUE("blue", "xyz.liecosys.papertabs.LauncherBlue", "#CBE1F5", R.mipmap.ic_launcher_blue),
-    YELLOW("yellow", "xyz.liecosys.papertabs.LauncherYellow", "#F6F2B8", R.mipmap.ic_launcher),
-    PINK("pink", "xyz.liecosys.papertabs.LauncherPink", "#F5C6D6", R.mipmap.ic_launcher_pink),
-    MINT("mint", "xyz.liecosys.papertabs.LauncherMint", "#C8E6CE", R.mipmap.ic_launcher_mint),
-    PEACH("peach", "xyz.liecosys.papertabs.LauncherPeach", "#F8DEC0", R.mipmap.ic_launcher_peach),
-    LAVENDER("lavender", "xyz.liecosys.papertabs.LauncherLavender", "#DFC2E6", R.mipmap.ic_launcher_lavender);
+    BLUE("blue", "xyz.liecosys.papertabs.LauncherBlue", "#CBE1F5", R.mipmap.ic_launcher_blue, R.string.color_sky_blue),
+    YELLOW("yellow", "xyz.liecosys.papertabs.LauncherYellow", "#F6F2B8", R.mipmap.ic_launcher, R.string.color_yellow),
+    PINK("pink", "xyz.liecosys.papertabs.LauncherPink", "#F5C6D6", R.mipmap.ic_launcher_pink, R.string.color_pink),
+    MINT("mint", "xyz.liecosys.papertabs.LauncherMint", "#C8E6CE", R.mipmap.ic_launcher_mint, R.string.color_mint),
+    PEACH("peach", "xyz.liecosys.papertabs.LauncherPeach", "#F8DEC0", R.mipmap.ic_launcher_peach, R.string.color_peach),
+    LAVENDER("lavender", "xyz.liecosys.papertabs.LauncherLavender", "#DFC2E6", R.mipmap.ic_launcher_lavender, R.string.color_lavender);
 
     companion object {
         fun fromKey(key: String?): AppIconColor =
@@ -77,7 +81,12 @@ object FontStyleStore {
     private const val KEY_TRASH_RETENTION_DAYS = "trash_retention_days"
     private const val KEY_BOARD_LIST_VIEW = "board_list_view"
     private const val KEY_BOARD_SORT = "board_sort"
+    private const val KEY_BOARD_ORDER = "board_order"
+    const val SORT_MANUAL = "MANUAL"
+    private val BOARD_SORTS = setOf("NEWEST", "CREATED", "OLDEST", SORT_MANUAL, "TITLE_AZ", "COLOR")
     private const val KEY_TELLS_AFTER_DESTRUCT = "tells_after_destruct"
+    private const val KEY_LOCK_AGAIN = "lock_again"
+    private const val KEY_QUICK_FOLDER = "quick_capture_folder"
     val TRASH_RETENTION_CHOICES = listOf(7, 14, 30, 60, 90)
 
     private val _currentStyle = MutableStateFlow(PaperFontStyle.COMIC_NEUE)
@@ -122,6 +131,12 @@ object FontStyleStore {
     private val _tellsAfterDestruct = MutableStateFlow(false)
     val tellsAfterDestruct: StateFlow<Boolean> = _tellsAfterDestruct.asStateFlow()
 
+    private val _lockAgain = MutableStateFlow(LockAgain.NOW)
+    val lockAgain: StateFlow<LockAgain> = _lockAgain.asStateFlow()
+
+    private val _quickFolder = MutableStateFlow<Long?>(null)
+    val quickFolder: StateFlow<Long?> = _quickFolder.asStateFlow()
+
     @Volatile
     private var isLoaded = false
 
@@ -145,8 +160,11 @@ object FontStyleStore {
             ?: PaperPalette.DefaultColorHex
         _trashRetentionDays.value = prefs.getInt(KEY_TRASH_RETENTION_DAYS, 30).coerceIn(1, 365)
         _isListView.value = prefs.getBoolean(KEY_BOARD_LIST_VIEW, false)
-        _boardSort.value = prefs.getString(KEY_BOARD_SORT, "").orEmpty()
+        _boardSort.value = prefs.getString(KEY_BOARD_ORDER, null)
+            ?: prefs.getString(KEY_BOARD_SORT, "").orEmpty().takeUnless { it == SORT_MANUAL }.orEmpty()
         _tellsAfterDestruct.value = prefs.getBoolean(KEY_TELLS_AFTER_DESTRUCT, false)
+        _lockAgain.value = LockAgain.fromKey(prefs.getString(KEY_LOCK_AGAIN, null))
+        _quickFolder.value = prefs.getLong(KEY_QUICK_FOLDER, 0L).takeIf { it > 0L }
         isLoaded = true
     }
 
@@ -186,6 +204,18 @@ object FontStyleStore {
             .edit().putBoolean(KEY_APP_LOCK, enabled).commit()
         if (enabled) xyz.liecosys.papertabs.widget.WidgetTextRenderer.forget()
         (context.applicationContext as? xyz.liecosys.papertabs.PaperTabsApp)?.refreshWidgets()
+    }
+
+    fun setLockAgain(context: Context, choice: LockAgain) {
+        _lockAgain.value = choice
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_LOCK_AGAIN, choice.key).apply()
+    }
+
+    fun setQuickFolder(context: Context, folderId: Long?) {
+        _quickFolder.value = folderId
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_QUICK_FOLDER, folderId ?: 0L).apply()
     }
 
     fun setAutoSortChecked(context: Context, enabled: Boolean) {
@@ -233,7 +263,8 @@ object FontStyleStore {
     fun setBoardSort(context: Context, sort: String) {
         _boardSort.value = sort
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_BOARD_SORT, sort).apply()
+            .edit().putString(KEY_BOARD_ORDER, sort).apply()
+        PaperNoteWidgetUpdater.request(context)
     }
 
     fun setTellsAfterDestruct(context: Context, enabled: Boolean) {
@@ -282,6 +313,7 @@ object FontStyleStore {
         defaultNoteColor = _defaultNoteColor.value,
         trashRetentionDays = _trashRetentionDays.value,
         isListView = _isListView.value,
+        boardSort = _boardSort.value.ifEmpty { null },
         hapticsEnabled = _hapticsEnabled.value,
         tellsAfterDestruct = _tellsAfterDestruct.value
     )
@@ -297,14 +329,15 @@ object FontStyleStore {
             !_defaultNoteColor.value.equals(PaperPalette.DefaultColorHex, ignoreCase = true) ||
             _trashRetentionDays.value != 30 ||
             _isListView.value ||
+            _boardSort.value.isNotEmpty() ||
             !_hapticsEnabled.value ||
-            _tellsAfterDestruct.value
+            _tellsAfterDestruct.value ||
+            _lockAgain.value != LockAgain.NOW
 
     fun applyBackupSettings(context: Context, settings: BackupSettingsDto) {
         settings.fontStyle?.let { setStyle(context, PaperFontStyle.fromKey(it)) }
         settings.themeMode?.let { setThemeMode(context, ThemeMode.fromKey(it)) }
         settings.autoSortChecked?.let { setAutoSortChecked(context, it) }
-        settings.appIconColor?.let { setAppIconColor(context, AppIconColor.fromKey(it)) }
         if (settings.hideLockedTitles == true) setHideLockedTitles(context, true)
         settings.defaultNoteColor?.let { hex ->
             if (PaperPalette.PastelSwatches.any { it.storedKey.equals(hex, ignoreCase = true) }) {
@@ -313,6 +346,7 @@ object FontStyleStore {
         }
         settings.trashRetentionDays?.takeIf { it in TRASH_RETENTION_CHOICES }?.let { setTrashRetentionDays(context, it) }
         settings.isListView?.let { setListView(context, it) }
+        settings.boardSort?.takeIf { it in BOARD_SORTS }?.let { setBoardSort(context, it) }
         settings.hapticsEnabled?.let { setHapticsEnabled(context, it) }
         settings.tellsAfterDestruct?.let { setTellsAfterDestruct(context, it) }
     }
@@ -447,12 +481,14 @@ internal val DarkPaperColorScheme = darkColorScheme(
 )
 
 private val PaperShapes = Shapes(
-    extraSmall = RoundedCornerShape(18.dp),
-    small = RoundedCornerShape(22.dp),
-    medium = RoundedCornerShape(26.dp),
-    large = RoundedCornerShape(30.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    extraSmall = RoundedCornerShape(PaperTokens.CornerSmall),
+    small = RoundedCornerShape(PaperTokens.CornerMedium),
+    medium = RoundedCornerShape(PaperTokens.CornerMedium),
+    large = RoundedCornerShape(PaperTokens.CornerLarge),
+    extraLarge = RoundedCornerShape(PaperTokens.CornerLarge)
 )
+
+internal val LocalWritingScale = staticCompositionLocalOf { 1f }
 
 @Composable
 fun PaperTabsTheme(
@@ -473,10 +509,12 @@ fun PaperTabsTheme(
 
     val colorScheme = if (useDark) DarkPaperColorScheme else LightPaperColorScheme
     val typography = remember(fontStyle, useDark) { paperTypographyFor(fontStyle) }
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography,
-        shapes = PaperShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalWritingScale provides PaperTypefaces.scaleOf(fontStyle)) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = PaperShapes,
+            content = content
+        )
+    }
 }

@@ -1,13 +1,16 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
@@ -50,8 +53,8 @@ internal fun PassphraseField(
             trailingIcon = {
                 PaperIconButton(
                     onClick = { onShownChange(!isShown) },
-                    contentDescription = if (isShown) "Hide passphrase" else "Show passphrase",
-                    stateDescription = if (isShown) "Passphrase visible" else "Passphrase hidden",
+                    contentDescription = if (isShown) stringResource(R.string.hide_passphrase) else stringResource(R.string.show_passphrase),
+                    stateDescription = if (isShown) stringResource(R.string.passphrase_visible) else stringResource(R.string.passphrase_hidden),
                     selected = isShown,
                     size = 36.dp,
                     modifier = Modifier.padding(end = 8.dp)
@@ -60,7 +63,7 @@ internal fun PassphraseField(
                         icon = if (isShown) PaperIcons.MorphEyeOpen else PaperIcons.MorphEyeClosed,
                         contentDescription = null,
                         tint = if (isShown) PaperPalette.AccentTint else PaperPalette.MutedOliveTaupe,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(PaperTokens.IconMedium)
                     )
                 }
             },

@@ -4,18 +4,11 @@ package xyz.liecosys.papertabs.ui.theme
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 object PaperTokens {
     val CornerSmall = 14.dp
     val CornerMedium = 22.dp
     val CornerLarge = 30.dp
-
-    val TextTitle = 26.sp
-    val TextHeading = 20.sp
-    val TextBody = 17.sp
-    val TextList = 15.sp
-    val TextSmall = 12.5.sp
 
     val IconSmall = 16.dp
     val IconMedium = 20.dp

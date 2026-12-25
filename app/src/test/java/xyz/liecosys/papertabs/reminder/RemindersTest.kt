@@ -27,6 +27,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.OwnIntents
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
@@ -118,6 +121,34 @@ class RemindersTest {
         }
         assertEquals(made.size, made.toSet().size)
         assertEquals(ids.size, ids.map(ReminderNotices::idFor).toSet().size)
+    }
+
+    @Test
+    fun aReminderForTheOpenNoteIsSaidInsideTheApp() {
+        val open = note()
+        val other = note()
+        AppLockSession.unlock()
+        OpenNote.shown(open)
+        try {
+            makeDue(open)
+            makeDue(other)
+            check()
+            assertEquals(2, manager.activeNotifications.size)
+            val silent = manager.activeNotifications.filter { it.notification.group == "silent" }.map { it.id }
+            assertEquals(listOf(ReminderNotices.idFor(open)), silent)
+            assertTrue(PaperSonarController.toasts.value.any { it.message == "Reminder for this note" })
+        } finally {
+            OpenNote.gone(open)
+        }
+    }
+
+    @Test
+    fun aReminderHasTheNoteIconInBlue() {
+        makeDue(note())
+        check()
+        val shown = manager.activeNotifications.single().notification
+        assertEquals(R.drawable.ic_notification_note, shown.smallIcon.resId)
+        assertEquals(NOTICE_BLUE, shown.color)
     }
 
     @Test

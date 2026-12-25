@@ -1,11 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.settings
 
+import xyz.liecosys.papertabs.ui.components.ColorDot
+import xyz.liecosys.papertabs.ui.components.paperSelected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import android.text.format.DateUtils
 import android.widget.Toast
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,14 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -56,7 +58,6 @@ import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.repository.ReminderCheck
 import xyz.liecosys.papertabs.ui.board.BackupRestoreDialog
 import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
-import xyz.liecosys.papertabs.ui.components.BrandText
 import xyz.liecosys.papertabs.ui.components.ColorDots
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
@@ -69,7 +70,6 @@ import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.PaperTapSurface
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.paperBorder
-import xyz.liecosys.papertabs.ui.components.paperButtonSurface
 import xyz.liecosys.papertabs.ui.components.paperPageWidth
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.sharedSource
@@ -83,8 +83,31 @@ import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.data.security.KeyProtection
+import xyz.liecosys.papertabs.data.security.NoteCryptoVault
+import xyz.liecosys.papertabs.reminder.NoteReminderScheduler
+import xyz.liecosys.papertabs.reminder.NoticeBlock
+import xyz.liecosys.papertabs.reminder.ReminderNotices
+import xyz.liecosys.papertabs.ui.components.MorphIconData
+import xyz.liecosys.papertabs.ui.components.openAppSettings
+import xyz.liecosys.papertabs.ui.components.openNotificationSettings
+import xyz.liecosys.papertabs.ui.components.rememberNoticeBlock
+import xyz.liecosys.papertabs.ui.security.LockAgain
+import xyz.liecosys.papertabs.ui.security.switchAppLock
+import xyz.liecosys.papertabs.ui.start.BackupReminderChips
+import xyz.liecosys.papertabs.ui.start.FirstStart
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
-import xyz.liecosys.papertabs.ui.theme.fontFamilyFor
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 
 @Composable
@@ -107,6 +130,7 @@ fun SettingsScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     val flagSecureEnabled by FontStyleStore.flagSecureEnabled.collectAsStateWithLifecycle()
     val hapticsEnabled by FontStyleStore.hapticsEnabled.collectAsStateWithLifecycle()
+    val backupReminder by FirstStart.backupReminder.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val settingsScope = rememberCoroutineScope()
     var showBackupDialog by rememberSaveable { mutableStateOf(false) }
@@ -143,7 +167,7 @@ fun SettingsScreen(
                 },
                 onError = { msg ->
                     AppLockSession.endBriefExit()
-                    PaperSonarController.show(message = msg, tone = SonarTone.WARNING)
+                    if (msg != null) PaperSonarController.show(message = msg, tone = SonarTone.WARNING)
                 }
             )
         }
@@ -175,7 +199,6 @@ fun SettingsScreen(
             setTrashDays(days)
         }
         PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = { shorterTrash = null },
@@ -183,13 +206,14 @@ fun SettingsScreen(
             text = { Text(pluralStringResource(R.plurals.trash_shorter_about, doomed.size, doomed.size, days)) },
             confirmButton = {
                 PaperButton(
+                    destructive = true,
                     onClick = {
                         if (doomed.any { it.note.isLocked }) BiometricHelper.lowerProtection(activity) { apply() } else apply()
                     }
-                ) { Text(stringResource(R.string.delete), color = PaperPalette.DeleteIconTint) }
+                ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                PaperButton(primary = true, onClick = { shorterTrash = null }) { Text(stringResource(R.string.cancel)) }
+                PaperButton(onClick = { shorterTrash = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -214,25 +238,22 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .paperPress(pressScale = 0.94f, onClick = onNavigateBack)
-                        .clip(CircleShape)
-                    .paperButtonSurface()
+                    .clip(CircleShape)
+                    .background(PaperPalette.CanvasWell)
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     MorphIcon(
                         icon = PaperIcons.MorphBackArrow,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.back),
                         tint = PaperPalette.PrimaryInk,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.PrimaryInk
-                        )
+                        text = stringResource(R.string.settings),
+                        style = MaterialTheme.typography.titleMedium.copy(color = PaperPalette.PrimaryInk),
+                        modifier = Modifier.semantics { heading() }
                     )
                 }
             }
@@ -246,259 +267,133 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.PastelSkyBlue)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MorphIcon(
-                            icon = when (currentThemeMode) {
-                                ThemeMode.LIGHT -> PaperIcons.MorphSun
-                                ThemeMode.DARK -> PaperIcons.MorphMoon
-                                ThemeMode.SYSTEM -> PaperIcons.MorphMonitor
-                            },
-                            contentDescription = null,
-                            tint = PaperPalette.PrimaryInk,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Appearance",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperPalette.PrimaryInk
-                            )
-                        )
-                    }
+                SettingsSection(stringResource(R.string.settings_look)) {
+                    SettingLabel(stringResource(R.string.theme))
                     PaperChips {
                         ThemeMode.entries.forEach { mode ->
-                            PaperChip(mode.label, mode == currentThemeMode, {
+                            PaperChip(stringResource(mode.label), mode == currentThemeMode, {
                                 FontStyleStore.setThemeMode(context, mode)
                                 settingsScope.launch { PaperNoteWidgetUpdater.updateAll(context) }
-                                PaperSonarController.show(
-                                    message = "Theme: ${mode.label}",
-                                    tone = SonarTone.NEUTRAL,
-                                    key = "setting-theme"
-                                )
                             })
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "App Icon Color",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.PrimaryInk
-                        )
-                    )
-                    Text(
-                        text = "Changes the launcher icon only",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            color = PaperPalette.MutedOliveTaupe
-                        )
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppIconColor.entries.forEach { iconColor ->
-                            val selected = iconColor == currentIconColor
-                            val swatchScale by animateFloatAsState(
-                                targetValue = if (selected) 1.14f else 1.0f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                label = "iconSwatchScale"
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .graphicsLayer {
-                                        scaleX = swatchScale
-                                        scaleY = swatchScale
-                                    }
-                                    .paperPress(pressScale = 0.85f) {
-                                        FontStyleStore.setAppIconColor(context, iconColor)
-                                        PaperSonarController.show(
-                                            message = "Launcher icon updated",
-                                            tone = SonarTone.SUCCESS,
-                                            morphIcon = PaperIcons.MorphCheck
-                                        )
-                                    }
-                                    .clip(CircleShape)
-                                    .background(PaperPalette.lightColorFromHex(iconColor.hex))
-                                    .paperBorder(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) PaperPalette.PrimaryInk else PaperPalette.SwatchBorder,
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (selected) {
-                                    MorphIcon(
-                                        icon = PaperIcons.MorphCheck,
-                                        contentDescription = "Selected",
-                                        tint = Color(0xFF1E1D1A),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.PastelSkyBlue)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "App Font",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.PrimaryInk
-                        )
-                    )
+                    Hairline()
+                    SettingLabel(stringResource(R.string.app_font))
                     PaperChips {
                         PaperFontStyle.entries.forEach { style ->
                             PaperChip(
-                                label = style.label,
+                                label = stringResource(style.label),
                                 isSelected = style == currentFontStyle,
-                                fontFamily = fontFamilyFor(style),
+                                font = style,
                                 onClick = {
                                     FontStyleStore.setStyle(context, style)
-                                    PaperSonarController.show(
-                                        message = "Font: ${style.label}",
-                                        tone = SonarTone.NEUTRAL,
-                                        key = "setting-font"
-                                    )
                                 }
                             )
                         }
                     }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.PastelLavender)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    PaperSwitchRow(
-                        title = "App Lock (Biometric / PIN)",
-                        about = "Require fingerprint, face, or device PIN on launch",
-                        checked = appLockEnabled
-                    ) { wantEnable ->
-                        val activity = context as? FragmentActivity
-                        if (wantEnable) {
-                            if (activity != null && BiometricHelper.canAuthenticate(context)) {
-                                BiometricHelper.authenticate(
-                                    activity = activity,
-                                    title = "Enable App Lock",
-                                    subtitle = "Confirm biometrics or device PIN",
-                                    onSuccess = {
-                                        FontStyleStore.setAppLockEnabled(context, true)
-                                        PaperSonarController.show(
-                                            message = "App lock enabled",
-                                            tone = SonarTone.SUCCESS,
-                                            icon = PaperIcons.LockClosed
-                                        )
-                                    },
-                                    onError = { msg ->
-                                        PaperSonarController.show(
-                                            message = msg,
-                                            tone = SonarTone.WARNING
-                                        )
-                                    }
-                                )
-                            } else {
-                                PaperSonarController.show(
-                                    message = "Set a device PIN or biometric lock first",
-                                    tone = SonarTone.WARNING
-                                )
-                            }
-                        } else {
-                            if (activity != null && BiometricHelper.canAuthenticate(context)) {
-                                BiometricHelper.authenticate(
-                                    activity = activity,
-                                    title = "Disable App Lock",
-                                    subtitle = "Verify your identity to turn off App Lock",
-                                    onSuccess = {
-                                        FontStyleStore.setAppLockEnabled(context, false)
-                                        PaperSonarController.show(
-                                            message = "App lock disabled",
-                                            tone = SonarTone.NEUTRAL,
-                                            morphIcon = PaperIcons.MorphLockOpen
-                                        )
-                                    },
-                                    onError = { msg ->
-                                        PaperSonarController.show(
-                                            message = msg,
-                                            tone = SonarTone.WARNING
-                                        )
-                                    }
-                                )
-                            } else {
-                                PaperSonarController.show(
-                                    message = BiometricHelper.unavailableReason(
-                                        BiometricHelper.getAuthStatus(context)
-                                    ),
-                                    tone = SonarTone.WARNING
-                                )
-                            }
+                    Hairline()
+                    SettingLabel(stringResource(R.string.app_icon_color), stringResource(R.string.app_icon_color_about))
+                    Row(modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth()) {
+                        AppIconColor.entries.forEach { iconColor ->
+                            val isChosen = iconColor == currentIconColor
+                            ColorDot(
+                                color = PaperPalette.lightColorFromHex(iconColor.hex),
+                                isChosen = isChosen,
+                                modifier = Modifier.paperSelected(isChosen, stringResource(R.string.icon_named, stringResource(iconColor.label))),
+                                tick = PaperPalette.SearchHighlightInk
+                            ) { FontStyleStore.setAppIconColor(context, iconColor) }
                         }
                     }
-
+                    Hairline()
                     PaperSwitchRow(
-                        title = "Auto-Sort Checked Items",
-                        about = "Move completed checklist items to the bottom",
+                        title = stringResource(R.string.vibration),
+                        about = stringResource(R.string.vibration_about),
+                        checked = hapticsEnabled
+                    ) { enabled ->
+                        FontStyleStore.setHapticsEnabled(context, enabled)
+                        PaperSonarController.show(
+                            message = if (enabled) resources.getString(R.string.vibration_on) else resources.getString(R.string.vibration_off),
+                            key = "toggle-haptics",
+                            tone = SonarTone.NEUTRAL
+                        )
+                    }
+                }
+
+                SettingsSection(stringResource(R.string.settings_notes)) {
+                    SettingLabel(stringResource(R.string.new_note_color))
+                    ColorDots(
+                        modifier = Modifier.widthIn(max = 320.dp),
+                        isChosen = { it.storedKey.equals(defaultNoteColor, ignoreCase = true) },
+                        onChoose = { swatch ->
+                            FontStyleStore.setDefaultNoteColor(context, swatch.storedKey)
+                            PaperSonarController.show(
+                                message = resources.getString(R.string.new_note_color_set, resources.getString(swatch.label)),
+                                tone = SonarTone.NEUTRAL,
+                                key = "setting-default-color"
+                            )
+                        }
+                    )
+                    Hairline()
+                    PaperSwitchRow(
+                        title = stringResource(R.string.sort_checked),
+                        about = stringResource(R.string.sort_checked_about),
                         checked = autoSortChecked
                     ) { enabled ->
                         FontStyleStore.setAutoSortChecked(context, enabled)
                         PaperSonarController.show(
-                            message = if (enabled) "Checked items move to the bottom" else "Checked items stay in place",
+                            message = if (enabled) resources.getString(R.string.sort_checked_on) else resources.getString(R.string.sort_checked_off),
                             key = "toggle-auto-sort",
                             tone = SonarTone.NEUTRAL
                         )
                     }
+                }
 
+                SettingsSection(stringResource(R.string.reminders_and_timers)) { ReminderRows(viewModel.lastReminderCheck()) }
+
+                SettingsSection(stringResource(R.string.settings_privacy)) {
                     PaperSwitchRow(
-                        title = "Hide Locked Note Titles",
-                        about = "Show \"Private Note\" in notifications & Trash",
+                        title = stringResource(R.string.app_lock),
+                        about = stringResource(R.string.app_lock_about),
+                        checked = appLockEnabled
+                    ) { switchAppLock(activity, it) }
+                    AnimatedVisibility(
+                        visible = appLockEnabled,
+                        enter = expandVertically(PaperMotion.move()) + fadeIn(PaperMotion.fade()),
+                        exit = shrinkVertically(PaperMotion.move()) + fadeOut(PaperMotion.fade())
+                    ) { LockAgainChoice(activity) }
+                    Hairline()
+                    PaperSwitchRow(
+                        title = stringResource(R.string.hide_titles),
+                        about = stringResource(R.string.hide_titles_about),
                         checked = hideLockedTitles
                     ) { enabled ->
                         val apply = {
                             FontStyleStore.setHideLockedTitles(context, enabled)
                             PaperSonarController.show(
-                                message = if (enabled) "Locked titles hidden in alerts & Trash" else "Locked titles visible",
+                                message = if (enabled) resources.getString(R.string.titles_hidden) else resources.getString(R.string.titles_shown),
                                 key = "toggle-hide-titles",
                                 tone = SonarTone.NEUTRAL
                             )
                         }
                         if (enabled) apply() else BiometricHelper.lowerProtection(activity) { apply() }
                     }
-
+                    Hairline()
+                    PaperSwitchRow(
+                        title = stringResource(R.string.block_screenshots),
+                        about = stringResource(R.string.block_screenshots_about),
+                        checked = flagSecureEnabled
+                    ) { enabled ->
+                        val apply = {
+                            FontStyleStore.setFlagSecureEnabled(context, enabled)
+                            PaperSonarController.show(
+                                message = if (enabled) resources.getString(R.string.screenshots_blocked) else resources.getString(R.string.screenshots_allowed),
+                                key = "toggle-screenshots",
+                                tone = SonarTone.NEUTRAL
+                            )
+                        }
+                        if (enabled) apply() else BiometricHelper.lowerProtection(activity) { apply() }
+                    }
+                    Hairline()
                     val privateKeyboard by FontStyleStore.privateKeyboard.collectAsStateWithLifecycle()
                     PaperSwitchRow(
                         title = stringResource(R.string.private_keyboard),
@@ -510,222 +405,33 @@ fun SettingsScreen(
                         }
                         if (enabled) apply() else BiometricHelper.lowerProtection(activity) { apply() }
                     }
-
-                    PaperSwitchRow(
-                        title = "Hide Content in Recents",
-                        about = "Block screenshots and hide preview in app switcher",
-                        checked = flagSecureEnabled
-                    ) { enabled ->
-                        val apply = {
-                            FontStyleStore.setFlagSecureEnabled(context, enabled)
-                            PaperSonarController.show(
-                                message = if (enabled) "Screenshots & recents preview blocked" else "Screenshots allowed",
-                                key = "toggle-screenshots",
-                                tone = SonarTone.NEUTRAL
-                            )
-                        }
-                        if (enabled) apply() else BiometricHelper.lowerProtection(activity) { apply() }
-                    }
-
-                    PaperSwitchRow(
-                        title = "Haptic Feedback",
-                        about = "Vibrate lightly when you tap buttons",
-                        checked = hapticsEnabled
-                    ) { enabled ->
-                        FontStyleStore.setHapticsEnabled(context, enabled)
-                        PaperSonarController.show(
-                            message = if (enabled) "Haptic feedback on" else "Haptic feedback off",
-                            key = "toggle-haptics",
-                            tone = SonarTone.NEUTRAL
-                        )
-                    }
+                    Hairline()
+                    KeptOnThisPhone()
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .sharedSource("trash")
-                        .paperPress(pressScale = 0.97f, onClick = onOpenTrash)
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.PastelPeach)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(PaperPalette.DeleteIconBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        MorphIcon(
-                            icon = PaperIcons.MorphTrashIdle,
-                            contentDescription = null,
-                            tint = PaperPalette.DeleteIconTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Recently Deleted",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperPalette.PrimaryInk
-                            )
-                        )
-                        Text(
-                            text = if (uiState.trashedNotes.isEmpty()) {
-                                "Trash is empty · $trashRetentionDays-day retention"
-                            } else {
-                                "${uiState.trashedNotes.size} deleted note${if (uiState.trashedNotes.size == 1) "" else "s"} · tap to restore"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 12.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paperPress(pressScale = 0.97f) { showBackupDialog = true }
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.PastelMintGreen)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(PaperPalette.ChecklistActiveBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        MorphIcon(
-                            icon = PaperIcons.MorphBackup,
-                            contentDescription = null,
-                            tint = PaperPalette.ChecklistActiveTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Encrypted Local Backup",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperPalette.PrimaryInk
-                            )
-                        )
-                        Text(
-                            text = "Export or restore a passphrase-locked .ptabs backup",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 12.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paperPress(pressScale = 0.97f, onClick = askToErase)
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.CanvasWell)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(PaperPalette.DeleteIconBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        MorphIcon(
-                            icon = PaperIcons.MorphCircleX,
-                            contentDescription = null,
-                            tint = PaperPalette.DeleteIconTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.clear_all_data),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperPalette.DeleteIconTint
-                            )
-                        )
-                        Text(
-                            text = stringResource(R.string.clear_all_data_about),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 12.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.CanvasWell)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Notes & Trash",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.PrimaryInk
-                        )
+                SettingsSection(stringResource(R.string.settings_keep)) {
+                    SettingsRow(
+                        title = stringResource(R.string.backup_and_restore),
+                        about = stringResource(R.string.backup_row_about),
+                        icon = PaperIcons.MorphBackup,
+                        onClick = { showBackupDialog = true }
                     )
-                    Text(
-                        text = "Default New Note Color",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.PrimaryInk
-                        )
+                    SettingLabel(stringResource(R.string.backup_reminder), stringResource(R.string.backup_reminder_about))
+                    BackupReminderChips(backupReminder) { FirstStart.setBackupReminder(context, it) }
+                    Hairline()
+                    SettingsRow(
+                        title = stringResource(R.string.trash),
+                        about = if (uiState.trashedNotes.isEmpty()) {
+                            stringResource(R.string.trash_is_empty)
+                        } else {
+                            pluralStringResource(R.plurals.notes_count, uiState.trashedNotes.size, uiState.trashedNotes.size)
+                        },
+                        icon = PaperIcons.MorphTrashIdle,
+                        tint = PaperPalette.DeleteIconTint,
+                        modifier = Modifier.sharedSource("trash"),
+                        onClick = onOpenTrash
                     )
-                    ColorDots(
-                        modifier = Modifier.widthIn(max = 320.dp),
-                        isChosen = { it.storedKey.equals(defaultNoteColor, ignoreCase = true) },
-                        onChoose = { swatch ->
-                            FontStyleStore.setDefaultNoteColor(context, swatch.storedKey)
-                            PaperSonarController.show(
-                                message = "Default color: ${swatch.name}",
-                                tone = SonarTone.NEUTRAL,
-                                key = "setting-default-color"
-                            )
-                        }
-                    )
-
-                    Text(
-                        text = "Auto-Purge Trash After",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.PrimaryInk
-                        )
-                    )
+                    SettingLabel(stringResource(R.string.trash_after))
                     PaperChips {
                         FontStyleStore.TRASH_RETENTION_CHOICES.forEach { days ->
                             PaperChip(pluralStringResource(R.plurals.days, days, days), trashRetentionDays == days, {
@@ -734,130 +440,44 @@ fun SettingsScreen(
                             })
                         }
                     }
+                    Hairline()
+                    SettingsRow(
+                        title = stringResource(R.string.clear_all_data),
+                        about = stringResource(R.string.clear_all_data_about),
+                        icon = PaperIcons.MorphCircleX,
+                        tint = PaperPalette.DeleteIconTint,
+                        ink = PaperPalette.DeleteIconTint,
+                        onClick = askToErase
+                    )
                 }
 
-                RemindersCard(viewModel.lastReminderCheck())
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.CanvasWell)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "On-Device Security",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = PaperPalette.PrimaryInk
-                        )
-                    )
-                    Text(
-                        text = "• Works fully offline, with no internet permission and no cloud sync\n" +
-                            "• Your notes are encrypted on this phone with a key that only Android's secure key storage can unlock\n" +
-                            "• Backups are locked with a passphrase you choose",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            color = PaperPalette.MutedOliveTaupe
-                        )
-                    )
-                    var showTechDetails by rememberSaveable { mutableStateOf(false) }
-                    PaperButton(onClick = { showTechDetails = !showTechDetails }) {
-                        Text(if (showTechDetails) "Hide technical details" else "Technical details")
-                    }
-                    if (showTechDetails) {
-                        Text(
-                            text = "• Android Keystore (StrongBox when available) wraps the vault key\n" +
-                                "• Each note: XChaCha20-Poly1305, Serpent-256-GCM and AES-256-GCM\n" +
-                                "• .ptabs backups: Argon2id, then XChaCha20-Poly1305 and AES-256-GCM\n" +
-                                "• Manage Space wipe protection",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paperPress(pressScale = 0.98f) { showAboutDialog = true }
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.CanvasWell)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "About PaperTabs & Licenses",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperPalette.PrimaryInk
-                            )
-                        )
-                        Text(
-                            text = "Version info, offline privacy pledge & font/library licenses",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
-                        )
-                    }
-                    MorphIcon(
+                SettingsSection(stringResource(R.string.about)) {
+                    SettingsRow(
+                        title = stringResource(R.string.about_row),
+                        about = stringResource(R.string.about_row_about),
                         icon = PaperIcons.MorphInfoCircle,
-                        contentDescription = "About",
-                        tint = PaperPalette.MutedOliveTaupe,
-                        modifier = Modifier.padding(start = 12.dp).size(20.dp)
+                        onClick = { showAboutDialog = true }
                     )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paperPress(pressScale = 0.98f) {
-                            ExternalLinks.open(context, ExternalLinks.releasesUrl(context))
-                        }
-                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                        .background(PaperPalette.CanvasWell)
-                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Check for updates",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperPalette.PrimaryInk
-                            )
-                        )
-                        Text(
-                            text = "Opens papertabs.liecosys.xyz in your browser. PaperTabs has no internet access, so your browser makes the connection. The link includes your version number so the site can tell you if an update is out. The site doesn't keep it.",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
-                        )
-                    }
-                    MorphIcon(
+                    Hairline()
+                    SettingsRow(
+                        title = stringResource(R.string.show_intro),
+                        about = stringResource(R.string.show_intro_about),
+                        icon = PaperIcons.MorphPage,
+                        onClick = FirstStart::showAgain
+                    )
+                    Hairline()
+                    SettingsRow(
+                        title = stringResource(R.string.check_updates),
+                        about = stringResource(R.string.check_updates_about),
                         icon = PaperIcons.MorphExternalLink,
-                        contentDescription = "Check for updates",
-                        tint = PaperPalette.MutedOliveTaupe,
-                        modifier = Modifier
-                            .padding(start = 12.dp)
-                            .size(20.dp)
+                        onClick = { ExternalLinks.open(context, ExternalLinks.releasesUrl(context)) }
+                    )
+                    Hairline()
+                    SettingsRow(
+                        title = stringResource(R.string.report_problem),
+                        about = stringResource(R.string.report_problem_about),
+                        icon = PaperIcons.MorphExternalLink,
+                        onClick = { ExternalLinks.open(context, ExternalLinks.PROBLEM_URL) }
                     )
                 }
 
@@ -868,15 +488,19 @@ fun SettingsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    BrandText(
+                    Text(
                         text = "PaperTabs by LIECOSYS",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = stringResource(R.string.version_label, remember { ExternalLinks.versionName(context) }),
+                        style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe)
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
-                        FooterLink("Website", ExternalLinks.SITE_URL)
+                        FooterLink(stringResource(R.string.website), ExternalLinks.SITE_URL)
                         FooterLink("liecosys.xyz", ExternalLinks.LIECOSYS_URL)
                         FooterLink("GitHub", ExternalLinks.GITHUB_URL)
-                        FooterLink("Source code", ExternalLinks.REPO_URL)
+                        FooterLink(stringResource(R.string.source_code), ExternalLinks.REPO_URL)
                     }
                 }
             }
@@ -884,25 +508,19 @@ fun SettingsScreen(
     }
 
     if (showAboutDialog) {
-        val pkgInfo = remember {
-            runCatching {
-                context.packageManager.getPackageInfo(context.packageName, 0)
-            }.getOrNull()
-        }
-        val versionLabel = pkgInfo?.versionName ?: "0.1.0"
+        val versionLabel = remember { ExternalLinks.versionName(context) }
         val signingCert = remember { ExternalLinks.signingCertSha256(context) }
         PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = { showAboutDialog = false },
             containerColor = PaperPalette.BoardCanvas,
             title = {
                 Column {
-                    BrandText(text = "PaperTabs by LIECOSYS", style = MaterialTheme.typography.titleLarge)
+                    Text(text = "PaperTabs by LIECOSYS", style = MaterialTheme.typography.titleLarge)
                     Text(
                         text = stringResource(R.string.version_label, versionLabel),
-                        fontSize = PaperTokens.TextSmall,
+                        style = MaterialTheme.typography.bodySmall,
                         color = PaperPalette.MutedOliveTaupe
                     )
                 }
@@ -910,8 +528,8 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "PaperTabs works fully offline. It has no internet permission and never sends notes, telemetry, or analytics off your device.",
-                        fontSize = 13.sp,
+                        text = stringResource(R.string.about_offline),
+                        style = MaterialTheme.typography.bodySmall,
                         color = PaperPalette.PrimaryInk
                     )
                     signingCert?.let { cert ->
@@ -920,22 +538,18 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .paperPress(pressScale = 0.98f) {
                                     ExternalLinks.copy(context, "PaperTabs signing key", cert)
-                                    Toast.makeText(context, "Fingerprint copied", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, resources.getString(R.string.signing_key_copied), Toast.LENGTH_SHORT).show()
                                 }
                                 .clip(RoundedCornerShape(PaperTokens.CornerSmall))
                                 .padding(vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
+                            Text(stringResource(R.string.signing_key), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Signing key SHA-256: ${cert.take(16)}…",
-                                fontSize = 12.sp,
-                                color = PaperPalette.PrimaryInk
+                                text = remember(cert) { inFours(cert) },
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                             )
-                            Text(
-                                text = "Tap to copy. It should match the fingerprint in the README on GitHub.",
-                                fontSize = 12.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
+                            Text(stringResource(R.string.signing_key_about), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     FlowRow(
@@ -943,16 +557,16 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         PaperButton(onClick = { ExternalLinks.open(context, ExternalLinks.SITE_URL) }) {
-                            Text("Website")
+                            Text(stringResource(R.string.website))
                         }
                         PaperButton(onClick = { ExternalLinks.open(context, ExternalLinks.LIECOSYS_URL) }) {
-                            BrandText("LIECOSYS")
+                            Text("LIECOSYS")
                         }
                         PaperButton(onClick = { ExternalLinks.open(context, ExternalLinks.GITHUB_URL) }) {
                             Text("GitHub")
                         }
                         PaperButton(onClick = { ExternalLinks.open(context, ExternalLinks.REPO_URL) }) {
-                            Text("Source code")
+                            Text(stringResource(R.string.source_code))
                         }
                     }
                     FlowRow(
@@ -960,29 +574,28 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         PaperButton(onClick = { ExternalLinks.open(context, ExternalLinks.TERMS_URL) }) {
-                            Text("Terms")
+                            Text(stringResource(R.string.terms))
                         }
                         PaperButton(onClick = { ExternalLinks.open(context, ExternalLinks.PRIVACY_URL) }) {
-                            Text("Privacy")
+                            Text(stringResource(R.string.privacy))
                         }
                         PaperButton(onClick = { ExternalLinks.open(context, ExternalLinks.AUP_URL) }) {
-                            Text("Acceptable use")
+                            Text(stringResource(R.string.acceptable_use))
                         }
                     }
                     Text(
-                        text = "Source-Available License (LICENSE.md) · Third-Party Open-Source & Font Licenses:\n" +
-                            "• AndroidX, Room, Glance & Jetpack Compose (Apache License 2.0)\n" +
-                            "• Bouncy Castle Crypto APIs (Bouncy Castle License, MIT-style)\n" +
-                            "• Lucide icon shapes (ISC License)\n" +
-                            "• Plus Jakarta Sans, Caveat & Comic Neue (SIL Open Font License 1.1)",
-                        fontSize = 12.sp,
-                        color = PaperPalette.MutedOliveTaupe
+                        text = stringResource(R.string.licenses_heading),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        text = stringResource(R.string.licenses_list),
+                        style = MaterialTheme.typography.labelSmall.copy(textIndent = BulletIndent)
                     )
                 }
             },
             confirmButton = {
                 PaperButton(primary = true, onClick = { showAboutDialog = false }) {
-                    Text("Close", color = PaperPalette.PrimaryInk)
+                    Text(stringResource(R.string.close))
                 }
             }
         )
@@ -993,47 +606,160 @@ private fun NoteWithLines.isOlderThan(days: Int): Boolean =
     (note.deletedAt ?: return false) < System.currentTimeMillis() - days * DateUtils.DAY_IN_MILLIS
 
 @Composable
-private fun RemindersCard(lastCheck: ReminderCheck?) {
-    val context = LocalContext.current
-    val tellsAfterDestruct by FontStyleStore.tellsAfterDestruct.collectAsStateWithLifecycle()
-    val small = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, color = PaperPalette.MutedOliveTaupe)
-    Column(
-        modifier = Modifier
+private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(PaperTokens.CornerMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(color = PaperPalette.PrimaryInk),
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() }
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(PaperPalette.CanvasWell)
+                .paperBorder(1.dp, PaperPalette.CardBorder, shape)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(PaperPalette.CardBorder))
+
+@Composable
+private fun SettingLabel(title: String, about: String? = null) {
+    Column {
+        Text(title, style = MaterialTheme.typography.titleSmall.copy(color = PaperPalette.PrimaryInk))
+        if (about != null) Text(about, style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe))
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    title: String,
+    about: String,
+    icon: MorphIconData,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = PaperPalette.MutedOliveTaupe,
+    ink: Color = PaperPalette.PrimaryInk
+) {
+    Row(
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-            .background(PaperPalette.CanvasWell)
-            .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .paperPress(pressScale = 0.98f, onClick = onClick)
+            .heightIn(min = PaperTokens.Touch),
+        horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space3),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
-            Text(
-                text = stringResource(R.string.reminders_and_timers),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = PaperPalette.PrimaryInk
-                )
-            )
-            if (lastCheck != null) {
-                Text(
-                    text = stringResource(
-                        if (lastCheck.worked) R.string.reminders_checked else R.string.reminders_check_failed,
-                        untilText(context, lastCheck.at)
-                    ),
-                    style = if (lastCheck.worked) small else small.copy(color = PaperPalette.DeleteIconTint)
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(color = ink))
+            Text(about, style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe))
         }
-        PaperSwitchRow(
-            title = stringResource(R.string.tell_after_destruct),
-            about = stringResource(R.string.tell_after_destruct_about),
-            checked = tellsAfterDestruct
-        ) { enabled ->
-            FontStyleStore.setTellsAfterDestruct(context, enabled)
+        MorphIcon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PaperTokens.IconMedium))
+    }
+}
+
+@Composable
+private fun LockAgainChoice(activity: FragmentActivity?) {
+    val context = LocalContext.current
+    val chosen by FontStyleStore.lockAgain.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingLabel(stringResource(R.string.lock_again), stringResource(R.string.lock_again_about))
+        PaperChips {
+            LockAgain.entries.forEach { choice ->
+                PaperChip(stringResource(choice.label), choice == chosen, {
+                    val apply = { FontStyleStore.setLockAgain(context, choice) }
+                    if (choice.graceMs <= chosen.graceMs) apply() else BiometricHelper.lowerProtection(activity) { apply() }
+                })
+            }
         }
     }
 }
+
+@Composable
+private fun KeptOnThisPhone() {
+    val small = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe)
+    var showTechDetails by rememberSaveable { mutableStateOf(false) }
+    val isOpen = stringResource(if (showTechDetails) R.string.expanded else R.string.collapsed)
+    Text(text = stringResource(R.string.security_points), style = small.copy(textIndent = BulletIndent))
+    PaperButton(onClick = { showTechDetails = !showTechDetails }, modifier = Modifier.semantics { stateDescription = isOpen }) {
+        Text(if (showTechDetails) stringResource(R.string.hide_details) else stringResource(R.string.technical_details))
+    }
+    AnimatedVisibility(
+        visible = showTechDetails,
+        enter = expandVertically(PaperMotion.move()) + fadeIn(PaperMotion.fade()),
+        exit = shrinkVertically(PaperMotion.move()) + fadeOut(PaperMotion.fade())
+    ) {
+        val protection by produceState<KeyProtection?>(null) { value = withContext(Dispatchers.IO) { NoteCryptoVault.keyProtection() } }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            protection?.let { level ->
+                val name = when (level) {
+                    KeyProtection.StrongBox -> R.string.key_strongbox
+                    KeyProtection.Hardware -> R.string.key_hardware
+                    KeyProtection.Software -> R.string.key_software
+                }
+                Text(stringResource(R.string.key_protection, stringResource(name)), style = small.copy(color = PaperPalette.PrimaryInk))
+                if (level == KeyProtection.Software) {
+                    Text(stringResource(R.string.key_software_warning), style = small.copy(color = PaperPalette.DeleteIconTint))
+                }
+            }
+            Text(text = stringResource(R.string.security_details), style = small.copy(textIndent = BulletIndent))
+        }
+    }
+}
+
+@Composable
+private fun ReminderRows(lastCheck: ReminderCheck?) {
+    val context = LocalContext.current
+    val tellsAfterDestruct by FontStyleStore.tellsAfterDestruct.collectAsStateWithLifecycle()
+    val block by rememberNoticeBlock(ReminderNotices.REMINDERS)
+    val isBlocked = block != NoticeBlock.None
+    SettingsRow(
+        title = stringResource(R.string.notifications),
+        about = stringResource(if (isBlocked) R.string.notifications_off else R.string.state_on),
+        icon = if (isBlocked) PaperIcons.MorphBell else PaperIcons.MorphBellActive,
+        tint = if (isBlocked) PaperPalette.DeleteIconTint else PaperPalette.MutedOliveTaupe,
+        onClick = { openNotificationSettings(context, ReminderNotices.REMINDERS) }
+    )
+    if (!remember(block) { NoteReminderScheduler.isExact(context) }) {
+        Hairline()
+        SettingsRow(
+            title = stringResource(R.string.exact_reminders),
+            about = stringResource(R.string.exact_reminders_about),
+            icon = PaperIcons.MorphBell,
+            tint = PaperPalette.DeleteIconTint,
+            onClick = { openAppSettings(context) }
+        )
+    }
+    if (lastCheck != null) {
+        Text(
+            text = stringResource(
+                if (lastCheck.worked) R.string.reminders_checked else R.string.reminders_check_failed,
+                untilText(context, lastCheck.at)
+            ),
+            style = MaterialTheme.typography.bodySmall.copy(
+                color = if (lastCheck.worked) PaperPalette.MutedOliveTaupe else PaperPalette.DeleteIconTint
+            )
+        )
+    }
+    Hairline()
+    PaperSwitchRow(
+        title = stringResource(R.string.tell_after_destruct),
+        about = stringResource(R.string.tell_after_destruct_about),
+        checked = tellsAfterDestruct
+    ) { enabled ->
+        FontStyleStore.setTellsAfterDestruct(context, enabled)
+    }
+}
+
+private val BulletIndent = TextIndent(restLine = 0.75.em)
+
+internal fun inFours(key: String): String = key.chunked(4).joinToString(" ")
 
 @Composable
 private fun FooterLink(text: String, url: String) {

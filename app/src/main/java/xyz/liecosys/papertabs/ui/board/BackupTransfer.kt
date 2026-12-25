@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.PlainProblem
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -82,7 +83,7 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
     } catch (e: CancellationException) {
         throw e
     } catch (_: OutOfMemoryError) {
-        IllegalStateException(repository.text(R.string.backup_too_big))
+        PlainProblem(repository.text(R.string.backup_too_big))
     } catch (e: Exception) {
         e
     }
@@ -97,8 +98,8 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
 
     private suspend fun encrypted(passphrase: String): ByteArray {
         val notes = repository.getAllNotesOnce()
-        check(notes.none { it.hasDecryptError }) {
-            repository.text(if (notes.any { it.isSealed }) R.string.backup_locked_closed else R.string.backup_unreadable)
+        if (notes.any { it.hasDecryptError }) {
+            throw PlainProblem(repository.text(if (notes.any { it.isSealed }) R.string.backup_locked_closed else R.string.backup_unreadable))
         }
         val folders = repository.getAllFoldersOnce()
         val settings = FontStyleStore.exportSettingsDto()
@@ -112,7 +113,7 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         ready = null
         if (bytes == null) {
             scope.launch(Dispatchers.IO) { deleteDocumentIfEmpty(context, uri) }
-            _stage.value = BackupStage.Failed(IllegalStateException(repository.text(R.string.backup_not_saved)))
+            _stage.value = BackupStage.Failed(PlainProblem(repository.text(R.string.backup_not_saved)))
             tell(R.string.backup_not_saved, SonarTone.WARNING)
             return
         }
@@ -127,7 +128,7 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
                 withContext(Dispatchers.IO) {
                     runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                 }
-                _stage.value = BackupStage.Failed(IllegalStateException(repository.text(R.string.backup_not_saved), problem))
+                _stage.value = BackupStage.Failed(PlainProblem(repository.text(R.string.backup_not_saved), problem))
                 tell(R.string.backup_not_saved, SonarTone.WARNING)
             }
         }

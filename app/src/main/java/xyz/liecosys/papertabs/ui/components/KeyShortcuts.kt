@@ -1,0 +1,37 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.components
+
+import android.view.KeyEvent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+
+internal object KeyShortcuts {
+    private class Board(val newNote: () -> Unit, val search: () -> Unit)
+
+    private var board: Board? = null
+
+    fun press(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 || !event.hasModifiers(KeyEvent.META_CTRL_ON)) return false
+        if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) return PaperSheetRegistry.pressMain()
+        val shown = board?.takeUnless { PaperSheetRegistry.hasOpenSheet() } ?: return false
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_N -> shown.newNote()
+            KeyEvent.KEYCODE_F -> shown.search()
+            else -> return false
+        }
+        return true
+    }
+
+    @Composable
+    fun ForBoard(onNewNote: () -> Unit, onSearch: () -> Unit) {
+        val newNote by rememberUpdatedState(onNewNote)
+        val search by rememberUpdatedState(onSearch)
+        DisposableEffect(Unit) {
+            val mine = Board({ newNote() }, { search() })
+            board = mine
+            onDispose { if (board === mine) board = null }
+        }
+    }
+}

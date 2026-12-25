@@ -204,7 +204,7 @@ private fun boardPictures(context: Context, row: BoardRow, ink: WidgetInk, width
                 )
             )
             title.isEmpty() -> WidgetTextRenderer.draw(
-                context, context.getString(R.string.empty_note), TextLook(12f, ink.quiet, textWidth, isItalic = true)
+                context, context.getString(R.string.empty_note), TextLook(12f, ink.quiet, textWidth)
             )
             else -> null
         },

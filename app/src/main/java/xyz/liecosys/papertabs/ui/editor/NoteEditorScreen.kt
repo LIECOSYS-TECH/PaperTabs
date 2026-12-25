@@ -1,6 +1,14 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.components.brandTyping
+import xyz.liecosys.papertabs.ui.components.daysUntil
+import xyz.liecosys.papertabs.ui.components.rememberNow
+import xyz.liecosys.papertabs.ui.components.dateText
+import xyz.liecosys.papertabs.ui.components.timeText
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentDescription
+import xyz.liecosys.papertabs.ui.components.SpokenField
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
@@ -11,6 +19,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import xyz.liecosys.papertabs.ui.components.LineDirection
+import xyz.liecosys.papertabs.ui.components.MorphIconData
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -45,9 +61,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -65,7 +80,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,23 +93,28 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import android.content.ClipData
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import xyz.liecosys.papertabs.reminder.OpenNote
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.nio.charset.StandardCharsets
-import java.text.SimpleDateFormat
 import java.time.ZoneId
-import java.util.Date
-import java.util.Locale
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
@@ -105,6 +124,7 @@ import xyz.liecosys.papertabs.reminder.ReminderPlan
 import xyz.liecosys.papertabs.reminder.localTime
 import xyz.liecosys.papertabs.ui.board.CurrentFolder
 import xyz.liecosys.papertabs.ui.board.MoveToFolderSheet
+import xyz.liecosys.papertabs.ui.board.movedMessage
 import xyz.liecosys.papertabs.ui.board.NotePngShareHelper
 import xyz.liecosys.papertabs.ui.components.CopiedTextCleaner
 import xyz.liecosys.papertabs.ui.components.KeepCursorUnderSheets
@@ -118,7 +138,6 @@ import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.PaperMenu
 import xyz.liecosys.papertabs.ui.components.PaperMenuPages
 import xyz.liecosys.papertabs.ui.components.PaperMenuSheet
-import xyz.liecosys.papertabs.ui.components.PaperMenuTitle
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
 import xyz.liecosys.papertabs.ui.components.SonarTone
@@ -136,6 +155,7 @@ import xyz.liecosys.papertabs.ui.security.FirstLockWarning
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.written
 
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -196,12 +216,11 @@ fun NoteEditorScreen(
         AppLockSession.whenUnlocked { showReminderDialog = true }
     }
 
+    val warningPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun canNotify() = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
     val openReminderPicker = {
-        if (ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (!canNotify()) {
             AppLockSession.beginBriefExit()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -209,17 +228,18 @@ fun NoteEditorScreen(
         }
     }
 
+    val resources = LocalResources.current
     val writeExport: (android.net.Uri, String, () -> String) -> Unit = { uri, doneMessage, format ->
         AppLockSession.whenUnlocked {
             viewModel.whenReadable { readable ->
                 val saved = readable && runCatching {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         out.write(format().toByteArray(StandardCharsets.UTF_8))
-                    } ?: error("Unable to open destination file.")
+                    } ?: error("no stream")
                 }.isSuccess
                 if (!saved) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                 PaperSonarController.show(
-                    message = if (saved) doneMessage else "Failed to export file",
+                    message = if (saved) doneMessage else resources.getString(R.string.export_failed),
                     tone = if (saved) SonarTone.SUCCESS else SonarTone.DESTRUCTIVE,
                     icon = PaperIcons.ExportFile
                 )
@@ -230,13 +250,13 @@ fun NoteEditorScreen(
     val exportMarkdownLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri ->
-        if (uri != null) writeExport(uri, "Exported Markdown (.md)") { viewModel.written(NoteText.Markdown) }
+        if (uri != null) writeExport(uri, resources.getString(R.string.saved_markdown)) { viewModel.written(NoteText.Markdown) }
     }
 
     val exportTextLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
-        if (uri != null) writeExport(uri, "Exported Plain Text (.txt)") { viewModel.written(NoteText.Plain) }
+        if (uri != null) writeExport(uri, resources.getString(R.string.saved_plain)) { viewModel.written(NoteText.Plain) }
     }
 
     val guardLockedExport: (() -> Unit) -> Unit = guard@{ action ->
@@ -249,10 +269,17 @@ fun NoteEditorScreen(
         }
     }
 
+    LifecycleResumeEffect(uiState.noteId) {
+        val shownId = uiState.noteId
+        OpenNote.shown(shownId)
+        onPauseOrDispose { OpenNote.gone(shownId) }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) viewModel.closeIfExpired()
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                viewModel.sortTicked()
                 viewModel.flushSave()
             }
             if (event == Lifecycle.Event.ON_PAUSE && linesController.isTyping) linesController.keep()
@@ -263,7 +290,6 @@ fun NoteEditorScreen(
         }
     }
 
-    val resources = LocalResources.current
     val didNotWork: (Int) -> Unit = { message ->
         PaperSonarController.show(resources.getString(message), tone = SonarTone.DESTRUCTIVE)
     }
@@ -272,14 +298,14 @@ fun NoteEditorScreen(
         (context as? FragmentActivity)?.let { activity ->
             BiometricHelper.authenticate(
                 activity = activity,
-                title = "Lock Note",
-                subtitle = "Verify biometrics or device PIN to lock this note",
+                title = resources.getString(R.string.lock_note),
+                subtitle = resources.getString(R.string.verify_lock_note),
                 requireLockedKey = true,
                 onSuccess = {
                     viewModel.setLocked(true) { worked ->
                         if (worked) {
                             PaperSonarController.show(
-                                message = "Note locked",
+                                message = resources.getString(R.string.note_locked),
                                 tone = SonarTone.SUCCESS,
                                 morphIcon = PaperIcons.MorphLockClosed
                             )
@@ -330,8 +356,8 @@ fun NoteEditorScreen(
         (context as? FragmentActivity)?.let { activity ->
             BiometricHelper.authenticate(
                 activity = activity,
-                title = "Unlock Note",
-                subtitle = "Verify your identity to open this note",
+                title = resources.getString(R.string.unlock_note),
+                subtitle = resources.getString(R.string.verify_open_note),
                 requireLockedKey = true,
                 onSuccess = action
             )
@@ -345,42 +371,30 @@ fun NoteEditorScreen(
     val toggleLock: () -> Unit = {
         val activity = context as? FragmentActivity
         if (uiState.isLocked) {
-            if (activity != null && BiometricHelper.canAuthenticate(context)) {
-                BiometricHelper.authenticate(
-                    activity = activity,
-                    title = "Unlock Note",
-                    subtitle = "Verify biometrics or device PIN to remove lock",
-                    requireLockedKey = true,
-                    onSuccess = {
-                        viewModel.setLocked(false) { worked ->
-                            if (worked) {
-                                PaperSonarController.show(
-                                    message = "Note unlocked",
-                                    tone = SonarTone.NEUTRAL,
-                                    morphIcon = PaperIcons.MorphLockOpen
-                                )
-                            } else {
-                                didNotWork(R.string.unlock_failed)
-                            }
+            BiometricHelper.authenticate(
+                activity = activity,
+                title = resources.getString(R.string.unlock_note),
+                subtitle = resources.getString(R.string.verify_unlock_note),
+                requireLockedKey = true,
+                onSuccess = {
+                    viewModel.setLocked(false) { worked ->
+                        if (worked) {
+                            PaperSonarController.show(
+                                message = resources.getString(R.string.note_unlocked),
+                                tone = SonarTone.NEUTRAL,
+                                morphIcon = PaperIcons.MorphLockOpen
+                            )
+                        } else {
+                            didNotWork(R.string.unlock_failed)
                         }
                     }
-                )
-            } else {
-                PaperSonarController.show(
-                    message = "Set a device PIN or biometric lock to unlock this note",
-                    tone = SonarTone.WARNING,
-                    morphIcon = PaperIcons.MorphLockClosed
-                )
-            }
+                }
+            )
         } else {
-            if (activity != null && BiometricHelper.canAuthenticate(context)) {
+            if (BiometricHelper.canAuthenticate(context)) {
                 if (FirstLockWarning.isNeeded(context)) showLockWarning = true else lockNote()
             } else {
-                PaperSonarController.show(
-                    message = "Set a device PIN or biometric lock in Android Settings first",
-                    tone = SonarTone.WARNING,
-                    morphIcon = PaperIcons.MorphLockClosed
-                )
+                BiometricHelper.sayUnavailable(context)
             }
         }
     }
@@ -388,7 +402,7 @@ fun NoteEditorScreen(
         viewModel.togglePin { worked, nowPinned ->
             if (worked) {
                 PaperSonarController.show(
-                    message = if (nowPinned) "Note pinned" else "Note unpinned",
+                    message = if (nowPinned) resources.getString(R.string.note_pinned) else resources.getString(R.string.note_unpinned),
                     tone = if (nowPinned) SonarTone.SUCCESS else SonarTone.NEUTRAL,
                     morphIcon = if (nowPinned) PaperIcons.MorphPinOn else PaperIcons.MorphPinOff
                 )
@@ -419,9 +433,50 @@ fun NoteEditorScreen(
     var showsColors by rememberSaveable { mutableStateOf(false) }
     var showsSharing by remember { mutableStateOf(false) }
     var showMoveSheet by remember { mutableStateOf(false) }
+    val folders by viewModel.folders.collectAsStateWithLifecycle(emptyList())
+    val hasText by remember(fullState) {
+        derivedStateOf { fullState.value.let { note -> note.title.isNotBlank() || note.lines.any { it.text.isNotBlank() } } }
+    }
+    var toolbarHeight by remember { mutableStateOf(0.dp) }
+    val clipboard = LocalClipboard.current
+    val noteClipboard = remember(clipboard, uiState.isLocked) {
+        if (uiState.isLocked) {
+            SensitiveClipboard(clipboard, context.getSystemService(ClipboardManager::class.java)) {
+                CopiedTextCleaner.schedule(context.applicationContext)
+            }
+        } else {
+            clipboard
+        }
+    }
+    val scope = rememberCoroutineScope()
     val saveError = uiState.saveError
     val isLow = with(density) { windowSize.height.toDp() } < LOW_WINDOW && ime.getBottom(density) > 0
     DisposableEffect(Unit) { onDispose { PaperSonarController.rest(viewModel) } }
+
+    val topRow: @Composable () -> Unit = {
+        EditorTopRow(
+            onBack = {
+                leaveKeyboard()
+                handleBack()
+            },
+            onMore = if (!canUse) null else {
+                {
+                    showsSharing = false
+                    showMoreMenu = true
+                }
+            }
+        ) {
+            val today = daysUntil(rememberNow(), 0L)
+            when {
+                !canUse -> Unit
+                uiState.saveNeedsUnlock -> SaveWarning(stringResource(R.string.not_saved_yet), stringResource(R.string.unlock_to_save)) { unlockThen { viewModel.unlockAndSave() } }
+                saveError != null -> SaveWarning(saveError, stringResource(R.string.retry), onAction = { viewModel.flushSave() })
+                uiState.updatedAt > 0L -> EditedLabel(
+                    remember(uiState.updatedAt, today) { formatEditedTime(context, uiState.updatedAt) }
+                ) { showInfoDialog = true }
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(backgroundColor)) {
     Column(
@@ -430,29 +485,7 @@ fun NoteEditorScreen(
             .windowInsetsPadding(screenInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .paperPageWidth()
     ) {
-        AnimatedVisibility(!isLow || uiState.saveNeedsUnlock || saveError != null) {
-            EditorTopRow(
-                onBack = {
-                    leaveKeyboard()
-                    handleBack()
-                },
-                onMore = if (!canUse) null else {
-                    {
-                        showsSharing = false
-                        showMoreMenu = true
-                    }
-                }
-            ) {
-                when {
-                    !canUse -> Unit
-                    uiState.saveNeedsUnlock -> SaveWarning(stringResource(R.string.not_saved_yet)) { unlockThen { viewModel.unlockAndSave() } }
-                    saveError != null -> SaveWarning(stringResource(R.string.save_failed, saveError), onUnlock = null)
-                    uiState.updatedAt > 0L -> EditedLabel(
-                        remember(uiState.updatedAt) { formatEditedTime(context, uiState.updatedAt) }
-                    ) { showInfoDialog = true }
-                }
-            }
-        }
+        AnimatedVisibility(!isLow) { topRow() }
 
         Column(modifier = Modifier.weight(1f)) {
         if (uiState.requiresUnlock) {
@@ -471,38 +504,31 @@ fun NoteEditorScreen(
                     icon = if (uiState.notFoundError) PaperIcons.MorphPage else PaperIcons.MorphLockClosed,
                     contentDescription = null,
                     tint = PaperPalette.DeleteIconTint,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(PaperTokens.IconLarge)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = if (uiState.notFoundError) "This note no longer exists" else "Could not decrypt this note",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PaperPalette.PrimaryInk
-                    )
+                    text = if (uiState.notFoundError) stringResource(R.string.note_gone) else stringResource(R.string.widget_note_unreadable),
+                    style = MaterialTheme.typography.titleMedium.copy(color = PaperPalette.PrimaryInk)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = if (uiState.notFoundError) {
-                        "It may have been deleted or self-destructed."
+                        stringResource(R.string.note_gone_about)
                     } else {
-                        "Editing is disabled so the encrypted data is not overwritten."
+                        stringResource(R.string.note_unreadable_about)
                     },
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 14.sp,
-                        color = PaperPalette.MutedOliveTaupe
-                    )
+                    style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe)
                 )
                 if (uiState.decryptionError) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PaperButton(
-                            well = PaperPalette.NoteWell,
+                            destructive = true,
                             onClick = {
                                 finish(viewModel.deleteNote())
                             }
-                        ) { Text(stringResource(R.string.delete_note), color = PaperPalette.DeleteIconTint) }
+                        ) { Text(stringResource(R.string.delete_note)) }
                         PaperButton(
                             primary = true,
                             onClick = {
@@ -517,16 +543,6 @@ fun NoteEditorScreen(
                 }
             }
         } else {
-        val clipboard = LocalClipboard.current
-        val noteClipboard = remember(clipboard, uiState.isLocked) {
-            if (uiState.isLocked) {
-                SensitiveClipboard(clipboard, context.getSystemService(ClipboardManager::class.java)) {
-                    CopiedTextCleaner.schedule(context.applicationContext)
-                }
-            } else {
-                clipboard
-            }
-        }
         CompositionLocalProvider(
             LocalClipboard provides noteClipboard,
             LocalAlwaysPrivateKeyboard provides uiState.isLocked
@@ -536,28 +552,33 @@ fun NoteEditorScreen(
             controller = linesController,
             header = {
                 val title by remember(fullState) { derivedStateOf { fullState.value.title } }
+                val titleLabel = stringResource(R.string.title)
+                val field = linesController.title
+                remember(field, title) { title.also(field::follow) }
+                val shown = field.value
+                SideEffect { field.onDrawn(shown, title) }
+                DisposableEffect(field) { onDispose { field.follow("") } }
                 Column {
                     Spacer(modifier = Modifier.height(6.dp))
 
+                    LineDirection(title) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp)
+                            .padding(start = TextEdge, end = PageMargin)
                     ) {
                         if (title.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.title_placeholder),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 22.sp,
-                                    color = PaperPalette.TitlePlaceholderInk
-                                )
+                                style = MaterialTheme.typography.titleLarge.copy(color = PaperPalette.TitlePlaceholderInk).written()
                             )
                         }
                         PaperKeyboard {
                             BasicTextField(
-                                value = title,
-                                onValueChange = { viewModel.updateTitle(it) },
-                                singleLine = true,
+                                value = shown,
+                                visualTransformation = brandTyping(),
+                                onValueChange = linesController::typeTitle,
+                                onTextLayout = { field.layout = it },
                                 keyboardOptions = KeyboardOptions(
                                     capitalization = KeyboardCapitalization.Sentences,
                                     imeAction = ImeAction.Next
@@ -565,29 +586,33 @@ fun NoteEditorScreen(
                                 keyboardActions = KeyboardActions(
                                     onNext = { viewModel.focusFirstLine() }
                                 ),
-                                textStyle = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 22.sp,
-                                    color = PaperPalette.PrimaryInk
-                                ),
+                                textStyle = MaterialTheme.typography.titleLarge.written(),
                                 cursorBrush = SolidColor(PaperPalette.PrimaryInk),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .focusRequester(linesController.titleFocus)
+                                    .focusRequester(field.focus)
                                     .onFocusChanged { linesController.isTitleFocused = it.isFocused }
+                                    .onPreviewKeyEvent(linesController::onTitleKey),
+                                decorationBox = { SpokenField(titleLabel, it) }
                             )
                         }
                     }
+                    }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    if (uiState.isLoaded || uiState.folderId != null) {
+                        FolderChip(Modifier.padding(start = TextEdge, end = PageMargin), folders.firstOrNull { it.id == uiState.folderId }?.name) { showMoveSheet = true }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
             },
             footer = {
-                Column {
+                Column(Modifier.padding(start = TextEdge, end = PageMargin)) {
                     Spacer(modifier = Modifier.height(2.dp))
 
                     val hasCheckedItems by remember(fullState) {
                         derivedStateOf { fullState.value.lines.any { it.isChecklist && it.isChecked } }
                     }
+                    val addLine = stringResource(R.string.add_line)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -595,12 +620,9 @@ fun NoteEditorScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.add_line),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperPalette.MutedOliveTaupe
-                            ),
+                            style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe),
                             modifier = Modifier
+                                .semantics { contentDescription = addLine }
                                 .paperPress(pressScale = 0.93f) { viewModel.appendLineAtEnd() }
                                 .clip(CircleShape)
                                 .paperButtonSurface(well = PaperPalette.NoteWell)
@@ -610,11 +632,7 @@ fun NoteEditorScreen(
                         if (hasCheckedItems) {
                             Text(
                                 text = stringResource(R.string.done_items),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = PaperPalette.MutedOliveTaupe
-                                ),
+                                style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe),
                                 modifier = Modifier
                                     .paperPress(pressScale = 0.93f) { showDoneItems = true }
                                     .clip(CircleShape)
@@ -624,77 +642,36 @@ fun NoteEditorScreen(
                         }
                     }
 
-                    val reminderAt = uiState.reminderAt
-                    if (reminderAt != null) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                    PageNotice(uiState.reminderAt) { reminderAt ->
                         val now = System.currentTimeMillis()
                         val snoozeUntil = uiState.snoozeUntil?.takeIf { it > now }
                         val isOverdue = snoozeUntil == null && reminderAt <= now
-                        val reminderLabel = if (snoozeUntil != null) {
-                            stringResource(R.string.snoozed_until, untilText(context, snoozeUntil))
-                        } else {
-                            listOfNotNull(
-                                stringResource(
-                                    if (isOverdue) R.string.reminder_since else R.string.reminder_at,
-                                    momentText(context, reminderAt)
-                                ),
-                                repeatText(context, uiState.reminderRepeat, uiState.reminderFirst ?: localTime(reminderAt, ZoneId.systemDefault()))
-                            ).joinToString(" · ")
-                        }
-                        val reminderInk = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.ChecklistActiveTint
-                        Row(
-                            modifier = Modifier
-                                .paperPress(pressScale = 0.95f) { openReminderPicker() }
-                                .clip(RoundedCornerShape(PaperTokens.CornerSmall))
-                                .background(if (isOverdue) PaperPalette.DeleteIconBg else PaperPalette.ChecklistActiveBg)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = PaperIcons.Bell,
-                                contentDescription = null,
-                                tint = reminderInk,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = reminderLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = reminderInk
-                                )
-                            )
-                        }
+                        NoticeRow(
+                            icon = PaperIcons.MorphBell,
+                            text = if (snoozeUntil != null) {
+                                stringResource(R.string.snoozed_until, untilText(context, snoozeUntil))
+                            } else {
+                                listOfNotNull(
+                                    stringResource(
+                                        if (isOverdue) R.string.reminder_since else R.string.reminder_at,
+                                        momentText(context, reminderAt)
+                                    ),
+                                    repeatText(context, uiState.reminderRepeat, uiState.reminderFirst ?: localTime(reminderAt, ZoneId.systemDefault()))
+                                ).joinToString(" · ")
+                            },
+                            ink = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.PrimaryInk,
+                            fill = if (isOverdue) PaperPalette.DeleteIconBg else PaperPalette.NoteWell,
+                            onClick = { openReminderPicker() }
+                        )
                     }
-
-                    val destructAt = uiState.destructAt
-                    if (destructAt != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .paperPress(pressScale = 0.95f) { showDestructDialog = true }
-                                .clip(RoundedCornerShape(PaperTokens.CornerSmall))
-                                .background(PaperPalette.DeleteIconBg)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MorphIcon(
-                                icon = PaperIcons.MorphFuse,
-                                contentDescription = null,
-                                tint = PaperPalette.DeleteIconTint,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.self_destructs, momentText(context, destructAt)),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = PaperPalette.DeleteIconTint
-                                )
-                            )
-                        }
+                    PageNotice(uiState.destructAt) { destructAt ->
+                        NoticeRow(
+                            icon = PaperIcons.MorphFuse,
+                            text = stringResource(R.string.self_destructs, momentText(context, destructAt)),
+                            ink = PaperPalette.DeleteIconTint,
+                            fill = PaperPalette.DeleteIconBg,
+                            onClick = { showDestructDialog = true }
+                        )
                     }
                 }
             }
@@ -715,16 +692,50 @@ fun NoteEditorScreen(
                 actions = ToolbarActions(
                     undo = linesController::undo,
                     redo = linesController::redo,
-                    changeLineType = linesController::cycleFocusedType,
+                    changeLineType = linesController::openMenuForCursor,
                     showColors = { showsColors = !showsColors },
                     chooseColor = viewModel::selectColor,
                     openReminder = openReminderPicker,
                     togglePin = togglePin,
                     toggleLock = toggleLock
                 ),
-                onHeight = { PaperSonarController.liftAbove(it + 8.dp, viewModel) }
+                onHeight = {
+                    toolbarHeight = it
+                    PaperSonarController.liftAbove(it + 8.dp, viewModel)
+                }
             )
         }
+    }
+    AnimatedVisibility(
+        visible = isLow && (uiState.saveNeedsUnlock || saveError != null),
+        enter = expandVertically(PaperMotion.move()) + fadeIn(PaperMotion.fade()),
+        exit = shrinkVertically(PaperMotion.move()) + fadeOut(PaperMotion.fade()),
+        modifier = Modifier.windowInsetsPadding(screenInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).paperPageWidth()
+    ) {
+        Box(Modifier.background(backgroundColor)) { topRow() }
+    }
+    val menuType by remember(fullState) {
+        derivedStateOf { fullState.value.lines.firstOrNull { it.clientKey == linesController.menuKey }?.lineType }
+    }
+    PaperMenu(
+        isOpen = menuType != null && canUse,
+        title = stringResource(R.string.line_type),
+        onClose = { linesController.menuKey = null },
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .windowInsetsPadding(screenInsets().union(WindowInsets.ime))
+            .padding(bottom = toolbarHeight)
+    ) {
+        val withLine: ((Long) -> Unit) -> Unit = { action ->
+            val key = linesController.menuKey
+            linesController.menuKey = null
+            if (key != null) action(key)
+        }
+        LineMenuRows(
+            lineType = menuType,
+            onType = { type -> withLine { linesController.changeType(it, type) } },
+            onDelete = { withLine(linesController::delete) }
+        )
     }
     PaperMenu(
         isOpen = showMoreMenu && canUse,
@@ -734,7 +745,8 @@ fun NoteEditorScreen(
             .align(Alignment.TopEnd)
             .windowInsetsPadding(screenInsets().union(WindowInsets.ime))
             .padding(top = 48.dp),
-        onBack = { showsSharing = false }.takeIf { showsSharing }
+        onBack = { showsSharing = false }.takeIf { showsSharing },
+        hasPages = true
     ) {
         val choose: (() -> Unit) -> () -> Unit = { action ->
             {
@@ -742,9 +754,8 @@ fun NoteEditorScreen(
                 action()
             }
         }
-        PaperMenuPages(showsSharing) { isSharing ->
+        PaperMenuPages(showsSharing, stringResource(R.string.share_or_export), PaperIcons.MorphShare, { showsSharing = false }) { isSharing ->
             if (isSharing) {
-                PaperMenuTitle(stringResource(R.string.share_or_export)) { showsSharing = false }
                 ShareMenuRows(
                     onText = choose {
                         guardLockedExport {
@@ -753,6 +764,12 @@ fun NoteEditorScreen(
                                 runCatching { NotePngShareHelper.shareText(context, text, viewModel.suggestedExportBaseName()) }
                                     .onFailure { didNotWork(R.string.share_failed) }
                             }
+                        }
+                    },
+                    onCopy = choose {
+                        guardLockedExport {
+                            val text = viewModel.written(NoteText.Message)
+                            scope.launch { noteClipboard.setClipEntry(ClipEntry(ClipData.newPlainText(resources.getString(R.string.app_name), text))) }
                         }
                     },
                     onPicture = choose {
@@ -777,7 +794,10 @@ fun NoteEditorScreen(
                                     )
                                 }
                             )
-                            NotePngShareHelper.shareNoteAsPng(context, snapshot)
+                            scope.launch {
+                                runCatching { NotePngShareHelper.shareNoteAsPng(context, snapshot) }
+                                    .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
+                            }
                         }
                     },
                     onMarkdown = choose {
@@ -797,6 +817,7 @@ fun NoteEditorScreen(
                 EditorMenuRows(
                     state = uiState,
                     showsLock = !hasLockInToolbar,
+                    hasText = hasText,
                     actions = EditorMenuActions(
                         toggleLock = choose(toggleLock),
                         move = choose { showMoveSheet = true },
@@ -817,12 +838,11 @@ fun NoteEditorScreen(
     }
 
     if (showMoveSheet) {
-        val folders by viewModel.folders.collectAsStateWithLifecycle(emptyList())
         val before = uiState.folderId
-        val say: (Boolean, String) -> Unit = { worked, name ->
+        val say: (Boolean, String) -> Unit = { worked, message ->
             if (worked) {
                 PaperSonarController.show(
-                    message = resources.getQuantityString(R.plurals.moved_notes, 1, 1, name),
+                    message = message,
                     morphIcon = PaperIcons.MorphFolder,
                     actionLabel = resources.getString(R.string.undo),
                     onAction = { viewModel.moveToFolder(before) }
@@ -836,11 +856,11 @@ fun NoteEditorScreen(
             current = CurrentFolder(before),
             onMove = { folderId, name ->
                 showMoveSheet = false
-                if (folderId != before) viewModel.moveToFolder(folderId) { say(it, name) }
+                if (folderId != before) viewModel.moveToFolder(folderId) { say(it, movedMessage(resources, 1, folderId, name)) }
             },
             onMoveToNew = { name ->
                 showMoveSheet = false
-                viewModel.moveToNewFolder(name) { say(it, name) }
+                viewModel.moveToNewFolder(name) { say(it, resources.getQuantityString(R.plurals.moved_notes, 1, 1, name)) }
             },
             onDismiss = { showMoveSheet = false }
         )
@@ -848,7 +868,6 @@ fun NoteEditorScreen(
 
     if (showDiscardDialog) {
         PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = { showDiscardDialog = false },
@@ -856,12 +875,13 @@ fun NoteEditorScreen(
             text = { Text(stringResource(R.string.discard_body)) },
             dismissButton = {
                 PaperButton(
+                    destructive = true,
                     onClick = {
                         showDiscardDialog = false
                         viewModel.discardEdits()
                         onNavigateBack()
                     }
-                ) { Text(stringResource(R.string.discard), color = PaperPalette.DeleteIconTint) }
+                ) { Text(stringResource(R.string.discard)) }
             },
             confirmButton = {
                 PaperButton(
@@ -891,7 +911,6 @@ fun NoteEditorScreen(
 
     if (showLockedExportWarning) {
         PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = {
@@ -900,16 +919,13 @@ fun NoteEditorScreen(
             },
             title = {
                 Text(
-                    text = "Export Locked Note?",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = PaperPalette.PrimaryInk
-                    )
+                    text = stringResource(R.string.export_locked_question),
+                    style = MaterialTheme.typography.titleLarge
                 )
             },
             text = {
                 Text(
-                    text = "This note is locked inside PaperTabs. Exporting or sharing it creates an unencrypted plain-text copy outside the app.",
+                    text = stringResource(R.string.export_locked_about),
                     style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.PrimaryInk)
                 )
             },
@@ -922,7 +938,7 @@ fun NoteEditorScreen(
                         action?.invoke()
                     }
                 ) {
-                    Text("Export Anyway", color = PaperPalette.DeleteIconTint)
+                    Text(stringResource(R.string.export_anyway))
                 }
             },
             dismissButton = {
@@ -931,7 +947,7 @@ fun NoteEditorScreen(
                         pendingExportAction = null
                     }
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )
@@ -979,6 +995,10 @@ fun NoteEditorScreen(
                 val warningBefore = uiState.destructNotifyMinutes
                 viewModel.setDestruct(destructAtMs, notifyMins) { worked ->
                     if (worked) {
+                        if (notifyMins != null && !canNotify()) {
+                            AppLockSession.beginBriefExit()
+                            warningPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                         PaperSonarController.show(
                             message = resources.getString(R.string.destruct_set, formatShortMoment(context, destructAtMs)),
                             tone = SonarTone.WARNING,
@@ -1000,7 +1020,7 @@ fun NoteEditorScreen(
                 viewModel.setDestruct(null, null) { worked ->
                     if (worked) {
                         PaperSonarController.show(
-                            message = "Self-destruct disabled",
+                            message = resources.getString(R.string.timer_off),
                             tone = SonarTone.NEUTRAL,
                             morphIcon = PaperIcons.MorphFuse
                         )
@@ -1015,19 +1035,74 @@ fun NoteEditorScreen(
 
     if (showInfoDialog) {
         val wordCount = remember(fullState.value.title, fullState.value.lines) {
-            countWords(fullState.value.title, fullState.value.lines)
+            NoteCount.words(fullState.value.title, fullState.value.lines.map { it.text })
         }
         val charCount = remember(fullState.value.title, fullState.value.lines) {
-            countCharacters(fullState.value.title, fullState.value.lines)
+            NoteCount.characters(fullState.value.title, fullState.value.lines.map { it.text })
         }
         NoteInfoDialog(
             createdAt = uiState.createdAt,
             updatedAt = uiState.updatedAt,
+            folder = folders.firstOrNull { it.id == uiState.folderId }?.name,
             wordCount = wordCount,
             charCount = charCount,
             reminderAt = uiState.reminderAt,
             destructAt = uiState.destructAt,
             onDismiss = { showInfoDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun PageNotice(moment: Long?, content: @Composable (Long) -> Unit) {
+    var last by remember { mutableStateOf(moment) }
+    SideEffect { if (moment != null) last = moment }
+    AnimatedVisibility(
+        visible = moment != null,
+        enter = expandVertically(PaperMotion.move()) + fadeIn(PaperMotion.fade()),
+        exit = shrinkVertically(PaperMotion.move()) + fadeOut(PaperMotion.fade())
+    ) {
+        Box(Modifier.padding(top = 10.dp)) { (moment ?: last)?.let { content(it) } }
+    }
+}
+
+@Composable
+private fun NoticeRow(icon: MorphIconData, text: String, ink: Color, fill: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .paperPress(pressScale = 0.95f, onClick = onClick)
+            .clip(RoundedCornerShape(PaperTokens.CornerSmall))
+            .background(fill)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        MorphIcon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(PaperTokens.IconSmall))
+        Text(text = text, style = MaterialTheme.typography.bodySmall.copy(color = ink))
+    }
+}
+
+@Composable
+internal fun FolderChip(modifier: Modifier, name: String?, onClick: () -> Unit) {
+    val spoken = stringResource(R.string.folder_of_note, name ?: stringResource(R.string.unfiled))
+    Row(
+        modifier = modifier
+            .padding(top = 8.dp)
+            .semantics { contentDescription = spoken }
+            .paperPress(pressScale = 0.95f, onClickLabel = stringResource(R.string.move_to_folder), onClick = onClick)
+            .clip(CircleShape)
+            .paperButtonSurface(well = PaperPalette.NoteWell)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        MorphIcon(PaperIcons.MorphFolder, contentDescription = null, tint = PaperPalette.MutedOliveTaupe, modifier = Modifier.size(PaperTokens.IconSmall))
+        Text(
+            text = name ?: stringResource(R.string.unfiled),
+            style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clearAndSetSemantics {}
         )
     }
 }
@@ -1050,31 +1125,26 @@ private fun LockedNotePanel(onUnlock: () -> Unit) {
                 icon = PaperIcons.MorphLockClosed,
                 contentDescription = null,
                 tint = PaperPalette.PrimaryInk,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(PaperTokens.IconLarge)
             )
             Text(
                 text = stringResource(R.string.note_is_locked),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PaperPalette.PrimaryInk
-                )
+                style = MaterialTheme.typography.titleMedium.copy(color = PaperPalette.PrimaryInk)
             )
             PaperButton(onClick = onUnlock, well = PaperPalette.NoteWell) { Text(stringResource(R.string.tap_to_unlock)) }
         }
     }
 }
 
-private fun formatEditedTime(context: android.content.Context, timestampMs: Long): String {
-    val is24 = android.text.format.DateFormat.is24HourFormat(context)
-    val timeFmt = SimpleDateFormat(if (is24) "HH:mm" else "h:mm a", Locale.getDefault())
-    val dateFmt = SimpleDateFormat(if (is24) "MMM d, HH:mm" else "MMM d, h:mm a", Locale.getDefault())
-    return if (DateUtils.isToday(timestampMs)) {
-        "Edited Today, ${timeFmt.format(Date(timestampMs))}"
+private fun formatEditedTime(context: android.content.Context, at: Long): String =
+    if (DateUtils.isToday(at)) {
+        context.getString(R.string.edited_today, timeText(context, at))
     } else {
-        "Edited ${dateFmt.format(Date(timestampMs))}"
+        context.getString(R.string.edited_on, fullMoment(context, at))
     }
-}
+
+private fun fullMoment(context: android.content.Context, at: Long): String =
+    dateText(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL)
 
 private fun sayReminderSet(context: android.content.Context, plan: ReminderPlan) {
     val isBlocked = !ReminderNotices.canShow(context, ReminderNotices.REMINDERS)
@@ -1095,6 +1165,7 @@ private fun sayReminderSet(context: android.content.Context, plan: ReminderPlan)
 private fun NoteInfoDialog(
     createdAt: Long,
     updatedAt: Long,
+    folder: String?,
     wordCount: Int,
     charCount: Int,
     reminderAt: Long?,
@@ -1103,17 +1174,13 @@ private fun NoteInfoDialog(
 ) {
     val context = LocalContext.current
     PaperAlertDialog(
-        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Note info",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = PaperPalette.PrimaryInk
-                )
+                text = stringResource(R.string.note_info),
+                style = MaterialTheme.typography.titleLarge
             )
         },
         text = {
@@ -1124,28 +1191,29 @@ private fun NoteInfoDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 NoteInfoRow(
-                    label = "Created",
-                    value = if (createdAt > 0L) formatFullDateTime(context, createdAt) else "Just now"
+                    label = stringResource(R.string.created),
+                    value = if (createdAt > 0L) fullMoment(context, createdAt) else stringResource(R.string.unknown_time)
                 )
                 NoteInfoRow(
-                    label = "Last edited",
-                    value = if (updatedAt > 0L) formatFullDateTime(context, updatedAt) else "Just now"
+                    label = stringResource(R.string.last_edited),
+                    value = if (updatedAt > 0L) fullMoment(context, updatedAt) else stringResource(R.string.unknown_time)
                 )
-                NoteInfoRow(label = "Words", value = wordCount.toString())
-                NoteInfoRow(label = "Characters", value = charCount.toString())
+                NoteInfoRow(label = stringResource(R.string.folder), value = folder ?: stringResource(R.string.unfiled))
+                NoteInfoRow(label = stringResource(R.string.words), value = wordCount.toString())
+                NoteInfoRow(label = stringResource(R.string.characters), value = charCount.toString())
                 NoteInfoRow(
-                    label = "Reminder",
-                    value = if (reminderAt != null) formatFullDateTime(context, reminderAt) else "None"
+                    label = stringResource(R.string.reminder),
+                    value = if (reminderAt != null) fullMoment(context, reminderAt) else stringResource(R.string.none)
                 )
                 NoteInfoRow(
-                    label = "Self-destruct",
-                    value = if (destructAt != null) formatFullDateTime(context, destructAt) else "Off"
+                    label = stringResource(R.string.self_destruct),
+                    value = if (destructAt != null) fullMoment(context, destructAt) else stringResource(R.string.off)
                 )
             }
         },
         confirmButton = {
             PaperButton(primary = true, onClick = onDismiss) {
-                Text("Close")
+                Text(stringResource(R.string.close))
             }
         }
     )
@@ -1164,39 +1232,11 @@ private fun NoteInfoRow(label: String, value: String) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = PaperPalette.PrimaryInk,
-                fontWeight = FontWeight.Medium
-            ),
+            style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )
     }
-}
-
-private fun countWords(title: String, lines: List<EditableLine>): Int {
-    val wordRegex = Regex("\\S+")
-    var total = wordRegex.findAll(title).count()
-    for (line in lines) {
-        if (line.text.isNotBlank()) {
-            total += wordRegex.findAll(line.text).count()
-        }
-    }
-    return total
-}
-
-private fun countCharacters(title: String, lines: List<EditableLine>): Int {
-    var total = title.length
-    for (line in lines) {
-        total += line.text.length
-    }
-    return total
-}
-
-private fun formatFullDateTime(context: android.content.Context, timestampMs: Long): String {
-    val is24 = android.text.format.DateFormat.is24HourFormat(context)
-    val fmt = SimpleDateFormat(if (is24) "MMM d, yyyy · HH:mm" else "MMM d, yyyy · h:mm a", Locale.getDefault())
-    return fmt.format(Date(timestampMs))
 }
 
 @Composable
@@ -1210,6 +1250,6 @@ private fun DoneItemsRow(label: String, color: Color, onClick: () -> Unit) {
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, color = color))
+        Text(text = label, style = MaterialTheme.typography.bodyLarge.copy(color = color))
     }
 }

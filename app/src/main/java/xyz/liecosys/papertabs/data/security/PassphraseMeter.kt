@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.security
 
+import androidx.annotation.StringRes
+import xyz.liecosys.papertabs.R
 import android.content.Context
 import java.security.SecureRandom
 import kotlin.math.abs
@@ -14,8 +16,8 @@ enum class PassphraseTier { EMPTY, WEAK, FAIR, GOOD, STRONG }
 data class PassphraseStrength(
     val tier: PassphraseTier,
     val score: Float,
-    val label: String,
-    val warning: String?
+    @param:StringRes val label: Int?,
+    @param:StringRes val warning: Int?
 )
 
 class PassphraseMeter(common: List<String>, private val words: List<String>) {
@@ -30,16 +32,16 @@ class PassphraseMeter(common: List<String>, private val words: List<String>) {
 
     fun measure(passphrase: String): PassphraseStrength {
         val text = BackupCryptoManager.normalizePassphrase(passphrase)
-        if (text.isEmpty()) return PassphraseStrength(PassphraseTier.EMPTY, 0f, "", null)
+        if (text.isEmpty()) return PassphraseStrength(PassphraseTier.EMPTY, 0f, null, null)
         if (text.length < BackupCryptoManager.MIN_PASSPHRASE_LENGTH) {
-            return PassphraseStrength(PassphraseTier.WEAK, 0.12f, "Too short", HINT)
+            return PassphraseStrength(PassphraseTier.WEAK, 0.12f, R.string.passphrase_short, HINT)
         }
         val effort = effortBits(text)
         return when {
-            effort < 40 -> PassphraseStrength(PassphraseTier.WEAK, 0.28f, "Weak", TOO_EASY)
-            effort < 52 -> PassphraseStrength(PassphraseTier.FAIR, 0.55f, "Fair", HINT)
-            effort < 64 -> PassphraseStrength(PassphraseTier.GOOD, 0.78f, "Good", null)
-            else -> PassphraseStrength(PassphraseTier.STRONG, 1f, "Strong", null)
+            effort < 40 -> PassphraseStrength(PassphraseTier.WEAK, 0.28f, R.string.passphrase_is_weak, TOO_EASY)
+            effort < 52 -> PassphraseStrength(PassphraseTier.FAIR, 0.55f, R.string.passphrase_fair, HINT)
+            effort < 64 -> PassphraseStrength(PassphraseTier.GOOD, 0.78f, R.string.passphrase_good, null)
+            else -> PassphraseStrength(PassphraseTier.STRONG, 1f, R.string.passphrase_strong, null)
         }
     }
 
@@ -129,8 +131,8 @@ class PassphraseMeter(common: List<String>, private val words: List<String>) {
     }
 
     companion object {
-        const val HINT = "Use at least 12 characters. Four or more random words is easier to remember."
-        private const val TOO_EASY = "Too easy to guess. Four or more random words is easier to remember."
+        @StringRes val HINT = R.string.passphrase_hint
+        @StringRes private val TOO_EASY = R.string.passphrase_too_easy
         private const val SUGGESTED_WORDS = 6
         private const val MAX_MEASURED = 100
         private const val MAX_WORD = 24

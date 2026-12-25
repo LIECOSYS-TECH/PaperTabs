@@ -95,6 +95,13 @@ internal fun splitListLine(
     )
 }
 
+internal fun placeForNewLine(lines: List<EditableLine>, sortsTicked: Boolean): Int {
+    if (!sortsTicked || lines.lastOrNull()?.isChecklist != true) return lines.size
+    val from = lines.indexOfLast { !it.isChecklist } + 1
+    val lastOpen = (from..lines.lastIndex).lastOrNull { !lines[it].isChecked } ?: return from
+    return lastOpen + 1
+}
+
 internal fun backspaceAtStart(lines: List<EditableLine>, key: Long): JoinResult? {
     val index = lines.indexOfFirst { it.clientKey == key }
     if (index == -1) return null

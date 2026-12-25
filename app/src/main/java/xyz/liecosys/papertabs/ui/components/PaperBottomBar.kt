@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,7 +96,7 @@ fun RowScope.PaperBarAction(
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
         ) {
             MorphIcon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PaperTokens.IconMedium))
-            Text(text, fontSize = PaperTokens.TextSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -121,8 +121,7 @@ fun PaperRoundButton(
         outer = outer,
         modifier = modifier.size(40.dp).alpha(if (enabled) 1f else PALE),
         shape = RoundedCornerShape(50),
-        color = well,
-        borderColor = PaperPalette.CardBorder
+        color = well
     ) {
         MorphIcon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(PaperTokens.IconMedium))
         if (hasDot) {

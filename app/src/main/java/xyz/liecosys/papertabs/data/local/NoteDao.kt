@@ -13,6 +13,12 @@ import java.util.UUID
 
 data class BoxCount(val noteId: Long, val total: Int, val ticked: Int)
 
+data class NoteTitle(val id: Long, val title: String)
+
+data class NotePlace(val id: Long, val sortOrder: Int)
+
+data class EditPlace(val id: Long, val place: Long)
+
 @Dao
 interface NoteDao {
 
@@ -24,8 +30,8 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
     suspend fun getAllNotesWithLinesOnce(nowMs: Long = System.currentTimeMillis()): List<NoteWithLines>
 
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC LIMIT :limit")
-    suspend fun getFirstOpenNotes(limit: Int, nowMs: Long = System.currentTimeMillis()): List<NoteEntity>
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY isPinned DESC, CASE WHEN :byEdit AND isPinned = 0 THEN 0 ELSE sortOrder END ASC, CASE WHEN :byEdit THEN COALESCE(placedAt, updatedAt) ELSE updatedAt END DESC LIMIT :limit")
+    suspend fun getFirstOpenNotes(limit: Int, byEdit: Boolean, nowMs: Long = System.currentTimeMillis()): List<NoteEntity>
 
     @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs)")
     suspend fun countOpenNotes(nowMs: Long = System.currentTimeMillis()): Int
@@ -142,7 +148,7 @@ interface NoteDao {
         }
     }
 
-    @Query("UPDATE notes SET title = :title, colorHex = :colorHex, updatedAt = :updatedAt WHERE id = :noteId AND deletedAt IS NULL")
+    @Query("UPDATE notes SET title = :title, colorHex = :colorHex, placedAt = CASE WHEN updatedAt = :updatedAt THEN placedAt END, updatedAt = :updatedAt WHERE id = :noteId AND deletedAt IS NULL")
     suspend fun updateNoteContent(noteId: Long, title: String, colorHex: String, updatedAt: Long): Int
 
     @Query("DELETE FROM note_lines WHERE id IN (:lineIds)")
@@ -189,8 +195,8 @@ interface NoteDao {
     @Query("UPDATE notes SET isPinned = :isPinned WHERE id IN (:noteIds)")
     suspend fun bulkSetPinned(noteIds: List<Long>, isPinned: Boolean)
 
-    @Query("UPDATE notes SET colorHex = :colorHex, updatedAt = :updatedAt WHERE id IN (:noteIds)")
-    suspend fun bulkUpdateColor(noteIds: List<Long>, colorHex: String, updatedAt: Long)
+    @Query("UPDATE notes SET colorHex = :colorHex WHERE id IN (:noteIds)")
+    suspend fun bulkUpdateColor(noteIds: List<Long>, colorHex: String)
 
     @Query("UPDATE notes SET deletedAt = :deletedAt WHERE id IN (:noteIds)")
     suspend fun bulkSoftDelete(noteIds: List<Long>, deletedAt: Long)
@@ -198,8 +204,14 @@ interface NoteDao {
     @Query("UPDATE notes SET deletedAt = :deletedAt WHERE id = :noteId")
     suspend fun softDeleteNoteById(noteId: Long, deletedAt: Long)
 
-    @Query("UPDATE notes SET deletedAt = NULL WHERE id = :noteId")
+    @Query("UPDATE notes SET deletedAt = NULL, trashedFolderName = NULL WHERE id = :noteId")
     suspend fun restoreFromTrash(noteId: Long)
+
+    @Query("UPDATE notes SET trashedFolderName = :encryptedName WHERE id = :noteId")
+    suspend fun setTrashedFolderName(noteId: Long, encryptedName: String?)
+
+    @Query("SELECT id FROM notes WHERE deletedAt IS NOT NULL AND id IN (:noteIds)")
+    suspend fun getTrashedAmong(noteIds: List<Long>): List<Long>
 
     @Query("DELETE FROM notes WHERE id = :noteId")
     suspend fun permanentlyDeleteById(noteId: Long)
@@ -216,7 +228,22 @@ interface NoteDao {
     @Query("UPDATE note_lines SET lineOrder = :lineOrder WHERE id = :lineId")
     suspend fun setLineOrder(lineId: Long, lineOrder: Int)
 
-    @Query("UPDATE notes SET updatedAt = :updatedAt WHERE id = :noteId")
+    @Query("SELECT id, title FROM notes WHERE deletedAt IS NULL")
+    suspend fun getTitles(): List<NoteTitle>
+
+    @Query("SELECT id, COALESCE(placedAt, updatedAt) AS place FROM notes WHERE id IN (:noteIds)")
+    suspend fun getEditPlaces(noteIds: List<Long>): List<EditPlace>
+
+    @Query("UPDATE notes SET placedAt = :placedAt WHERE id = :noteId")
+    suspend fun setPlacedAt(noteId: Long, placedAt: Long)
+
+    @Query("SELECT id, sortOrder FROM notes WHERE id IN (:noteIds)")
+    suspend fun getSortOrders(noteIds: List<Long>): List<NotePlace>
+
+    @Query("SELECT updatedAt FROM notes WHERE id = :noteId")
+    suspend fun getUpdatedAt(noteId: Long): Long?
+
+    @Query("UPDATE notes SET updatedAt = :updatedAt, placedAt = NULL WHERE id = :noteId")
     suspend fun touchNoteUpdated(noteId: Long, updatedAt: Long)
 
     @Transaction
@@ -350,6 +377,9 @@ interface NoteDao {
     @Query("UPDATE folders SET name = :encryptedName WHERE id = :folderId")
     suspend fun updateFolderName(folderId: Long, encryptedName: String)
 
+    @Query("UPDATE folders SET sortOrder = :sortOrder WHERE id = :folderId")
+    suspend fun setFolderOrder(folderId: Long, sortOrder: Int)
+
     @Query("DELETE FROM folders WHERE id IN (:folderIds)")
     suspend fun deleteFoldersByIds(folderIds: List<Long>)
 
@@ -365,6 +395,8 @@ interface NoteDao {
     @Query("UPDATE notes SET folderId = :folderId WHERE id IN (:noteIds)")
     suspend fun bulkSetNoteFolder(noteIds: List<Long>, folderId: Long?)
 
+    @Query("UPDATE notes SET folderId = :folderId WHERE folderId IS NULL AND id IN (:noteIds)")
+    suspend fun fileUnfiled(noteIds: List<Long>, folderId: Long)
 }
 
 data class NoteInFolder(

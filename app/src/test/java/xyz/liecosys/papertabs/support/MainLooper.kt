@@ -1,5 +1,6 @@
 package xyz.liecosys.papertabs.support
 
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import android.os.Looper
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -30,4 +31,9 @@ fun <T> offMain(block: suspend () -> T): T {
 fun waitForVault(app: PaperTabsApp) {
     waitUntil("vault check") { app.vaultState.value != null }
     check(app.vaultState.value == VaultInitState.Ready) { "${app.vaultState.value}" }
+}
+
+fun ComposeTestRule.waitFor(timeoutMs: Long = 20_000, condition: () -> Boolean) = waitUntil(timeoutMs) {
+    shadowOf(Looper.getMainLooper()).idle()
+    condition()
 }

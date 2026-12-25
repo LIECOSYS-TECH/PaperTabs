@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.editor.NoteLeft
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import xyz.liecosys.papertabs.ui.components.ProgressMessage
 import android.provider.DocumentsContract
 import android.net.Uri
@@ -13,20 +17,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.Deferred
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import xyz.liecosys.papertabs.data.local.FolderEntity
-import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.repository.NoteRepository
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.editor.parseMarkedLine
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,15 +42,12 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.nio.charset.StandardCharsets
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 data class MainBoardUiState(
     val notes: List<NoteWithLines> = emptyList(),
     val trashedNotes: List<NoteWithLines> = emptyList(),
     val folders: List<FolderEntity> = emptyList(),
+    val counts: NoteCounts = NoteCounts(),
     val isLoaded: Boolean = false
 )
 
@@ -65,6 +64,18 @@ class MainBoardViewModel(
     private var isMakingNote = false
 
     val searchText = MutableStateFlow("")
+
+    private val _justEdited = MutableStateFlow<JustEdited?>(null)
+    internal val justEdited: StateFlow<JustEdited?> = _justEdited.asStateFlow()
+
+    fun noteWasEdited(noteId: Long, at: Long) {
+        _justEdited.value = JustEdited(noteId, at)
+        returnsTo = noteId
+    }
+
+    private var returnsTo: Long? = null
+
+    fun takeReturn(): Long? = returnsTo.also { returnsTo = null }
 
     private fun nameOf(ids: Collection<Long>): String {
         val note = ids.singleOrNull()?.let { id -> uiState.value.notes.firstOrNull { it.note.id == id }?.note }
@@ -126,7 +137,16 @@ class MainBoardViewModel(
         }
     }
 
+    private val deleted = UndoPile { text(R.string.undo) }
+    private val forgetDeleted = {
+        val hidNote = _reading.value?.note?.isLocked == true
+        if (hidNote || FontStyleStore.appLockEnabled.value) stopReading()
+        deleted.forget()
+        hidNote
+    }
+
     init {
+        AppLockSession.addNoteHolder(forgetDeleted)
         viewModelScope.launch {
             repository.purgeExpiredTrash(FontStyleStore.trashRetentionDays.value.toLong())
             repository.cleanupExpiredDestructNotes()
@@ -142,10 +162,13 @@ class MainBoardViewModel(
     ) { dbNotes, trashed, folders, dragOrder, pending ->
         changes.stored.value = StoredBoard(dbNotes, trashed, folders)
         val base = if (dragOrder == null) dbNotes else dbNotes.inOrder(dragOrder)
+        val shown = changes.shownNotes(base, pending)
+        val shownFolders = changes.shownFolders(folders, pending)
         MainBoardUiState(
-            notes = changes.shownNotes(base, pending),
+            notes = shown,
             trashedNotes = changes.shownTrash(trashed, pending),
-            folders = changes.shownFolders(folders, pending),
+            folders = shownFolders,
+            counts = NoteCounts.of(shown, shownFolders),
             isLoaded = true
         )
     }
@@ -164,12 +187,18 @@ class MainBoardViewModel(
         initialValue = MainBoardUiState()
     )
 
-    fun createNewNote(folderId: Long? = null, onCreated: (Long) -> Unit) {
+    val searchHits: StateFlow<SearchHits> = searchHits(searchText, uiState.map { it.notes }, FontStyleStore.hideLockedTitles).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SearchHits.None
+    )
+
+    fun createNewNote(folderId: Long? = null, colorHex: String? = null, asChecklist: Boolean = false, onCreated: (Long) -> Unit) {
         if (isMakingNote) return
         isMakingNote = true
         viewModelScope.launch {
             try {
-                val newId = repository.createNewNote(folderId)
+                val newId = repository.createNewNote(folderId, colorHex, asChecklist)
                 showWhenReady(newId)
                 onCreated(newId)
             } catch (e: CancellationException) {
@@ -186,15 +215,30 @@ class MainBoardViewModel(
         _newNoteId.value = noteId
     }
 
-    fun createFolder(name: String, parentId: Long? = null, onCreated: (Long) -> Unit = {}) {
-        change(BoardChange(), { text(R.string.folder_failed, name) }) { onCreated(repository.createFolder(name, parentId)) }
+    fun createFolder(name: String, parentId: Long? = null, onFailed: () -> Unit = {}, onCreated: (Long) -> Unit = {}) =
+        saveFolder(onFailed) { onCreated(repository.createFolder(name, parentId)) }
+
+    fun renameFolder(folderId: Long, newName: String, onFailed: () -> Unit = {}, onRenamed: () -> Unit = {}) = saveFolder(onFailed) {
+        repository.renameFolder(folderId, newName)
+        onRenamed()
     }
 
-    fun renameFolder(folderId: Long, newName: String) {
-        change(
-            BoardChange(folders = mapOf(folderId to FolderPatch(name = newName.trim()))),
-            { text(R.string.folder_failed, newName) }
-        ) { repository.renameFolder(folderId, newName) }
+    private fun saveFolder(onFailed: () -> Unit, work: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                writing.withLock { work() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PaperSonarController.show(text(R.string.folder_failed), tone = SonarTone.DESTRUCTIVE, key = "board-save-failed")
+                onFailed()
+            }
+        }
+    }
+
+    fun arrangeFolders(folderIds: List<Long>) {
+        val places = folderIds.withIndex().associate { (index, id) -> id to FolderPatch(place = index) }
+        change(BoardChange(folders = places), { text(R.string.folder_order_failed) }) { repository.setFolderOrder(folderIds) }
     }
 
     fun deleteFolder(folderId: Long, notesGo: NotesGo): () -> Unit {
@@ -203,15 +247,14 @@ class MainBoardViewModel(
         val target = if (notesGo == NotesGo.ToParent) folders.firstOrNull { it.id == folderId }?.parentId else null
         val patch = NotePatch(hidden = notesGo == NotesGo.ToTrash, folder = FolderChoice(target))
         val inside = uiState.value.notes.filter { it.note.folderId in ids }.map { it.note.id }
-        val failure = text(R.string.folder_failed, folders.firstOrNull { it.id == folderId }?.name.orEmpty())
         var deleted: NoteRepository.DeletedFolder? = null
         val made = change(
             BoardChange(inside.associateWith { patch }, ids.associateWith { FolderPatch(hidden = true) }),
-            { failure }
+            { text(R.string.folder_delete_failed) }
         ) { deleted = repository.deleteFolder(folderId, notesGo) }
         return {
             changes.remove(made)
-            change(BoardChange(), { failure }) { deleted?.let { repository.restoreFolder(it) } }
+            change(BoardChange(), { text(R.string.folder_failed) }) { deleted?.let { repository.restoreFolder(it) } }
         }
     }
 
@@ -219,8 +262,55 @@ class MainBoardViewModel(
         noteIds, folderId, { it.folderId }, { NotePatch(folder = FolderChoice(it)) }, repository::bulkSetNoteFolder
     )
 
+    private val _placing = MutableStateFlow<List<Long>?>(null)
+    val placing: StateFlow<List<Long>?> = _placing.asStateFlow()
+
+    fun placeNoteInDrag(fromId: Long, toId: Long, shown: List<Long>) {
+        val notes = uiState.value.notes.associate { it.note.id to it.note.isPinned }
+        val order = (_placing.value ?: shown).toMutableList()
+        val fromIndex = order.indexOf(fromId)
+        val toIndex = order.indexOf(toId)
+        if (fromIndex == toIndex || fromIndex == -1 || toIndex == -1 || notes[fromId] != notes[toId]) return
+        order.add(toIndex, order.removeAt(fromIndex))
+        _justEdited.value = null
+        _placing.value = order
+    }
+
+    fun commitPlace(noteId: Long) {
+        val order = _placing.value ?: return
+        val pinned = uiState.value.notes.filter { it.note.isPinned }.mapTo(HashSet()) { it.note.id }
+        val group = order.filter { (it in pinned) == (noteId in pinned) }
+        viewModelScope.launch {
+            try {
+                writing.withLock {
+                    if (noteId in pinned) {
+                        val moving = group.toSet()
+                        val next = group.iterator()
+                        repository.updateBoardOrder(uiState.value.notes.map { if (it.note.id in moving) next.next() else it.note.id }, group)
+                    } else {
+                        repository.placeAmongEdited(noteId, group)
+                    }
+                }
+                val placed = order.toSet()
+                withTimeoutOrNull(2_000L) {
+                    uiState.first { state ->
+                        state.notes.filter { it.note.id in placed }.inOrderOf(BoardSortMode.NEWEST, true).map { it.note.id } == order
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PaperSonarController.show(text(R.string.order_failed), tone = SonarTone.DESTRUCTIVE, key = "board-save-failed")
+            } finally {
+                _placing.update { if (it === order) null else it }
+            }
+        }
+    }
+
     fun moveNoteInDrag(fromId: Long, toId: Long) {
         if (fromId == toId) return
+        val pinned = uiState.value.notes.filter { it.note.isPinned }.mapTo(HashSet()) { it.note.id }
+        if ((fromId in pinned) != (toId in pinned)) return
         val order = (localDragOrder.value ?: uiState.value.notes.map { it.note.id }).toMutableList()
         val fromIndex = order.indexOf(fromId)
         val toIndex = order.indexOf(toId)
@@ -229,13 +319,14 @@ class MainBoardViewModel(
         localDragOrder.value = order
     }
 
-    fun commitDragOrder() {
+    fun commitDragOrder(among: List<Long>? = null) {
         val order = localDragOrder.value ?: return
         viewModelScope.launch {
             try {
-                writing.withLock { repository.updateBoardOrder(order) }
-                val moved = order.toSet()
-                changes.awaitStored { stored -> stored.notes.map { it.note.id }.filter { it in moved } == order }
+                val shown = among?.toSet() ?: order.toSet()
+                val moved = order.filter { it in shown }
+                writing.withLock { repository.updateBoardOrder(order, moved) }
+                changes.awaitStored { stored -> stored.notes.map { it.note.id }.filter { it in shown } == moved }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -247,6 +338,7 @@ class MainBoardViewModel(
     }
 
     fun cancelDragOrder() {
+        _placing.value = null
         localDragOrder.value = null
     }
 
@@ -263,11 +355,40 @@ class MainBoardViewModel(
         return { bringBack(made, noteIds) }
     }
 
-    fun trashFromEditor(noteId: Long, written: Deferred<Boolean>): () -> Unit {
-        val made = change(BoardChange(mapOf(noteId to NotePatch(hidden = true))), { text(R.string.delete_failed) }) {
-            check(written.await())
+    internal fun trashFromEditor(left: NoteLeft.Trashed) {
+        val isLocked = notesOf(listOf(left.noteId)).any { it.isLocked }
+        val made = change(BoardChange(mapOf(left.noteId to NotePatch(hidden = true))), { text(R.string.delete_failed) }) {
+            check(left.written.await())
         }
-        return { bringBack(made, listOf(noteId)) }
+        deleted.add(movedToTrash(left.title, isLocked)) { bringBack(made, listOf(left.noteId)) }
+    }
+
+    fun trash(noteIds: Set<Long>) {
+        val note = notesOf(noteIds).singleOrNull()
+        val message = if (note == null) {
+            repository.quantityText(R.plurals.moved_to_trash_count, noteIds.size)
+        } else {
+            movedToTrash(note.title, note.isLocked)
+        }
+        deleted.add(message, bulkMoveToTrash(noteIds))
+    }
+
+    fun trashFolder(folderId: Long, notesGo: NotesGo) {
+        val name = uiState.value.folders.firstOrNull { it.id == folderId }?.name.orEmpty()
+        deleted.add(text(R.string.folder_deleted, shortName(name)), deleteFolder(folderId, notesGo))
+    }
+
+    private fun movedToTrash(title: String, isLocked: Boolean): String = when {
+        isLocked && FontStyleStore.hideLockedTitles.value -> text(R.string.private_moved_to_trash)
+        title.isBlank() -> text(R.string.untitled_moved_to_trash)
+        else -> text(R.string.moved_to_trash, shortName(title))
+    }
+
+    private fun shortName(name: String): String {
+        val clean = name.trim()
+        if (clean.length <= NAME_LENGTH) return clean
+        val end = NAME_LENGTH - 1
+        return clean.take(if (clean[end - 1].isHighSurrogate()) end - 1 else end).trimEnd() + "\u2026"
     }
 
     private fun bringBack(trashing: BoardChange, noteIds: Collection<Long>) {
@@ -278,17 +399,88 @@ class MainBoardViewModel(
         }
     }
 
-    fun restoreFromTrash(noteId: Long) {
-        change(BoardChange(mapOf(noteId to NotePatch(hiddenInTrash = true)))) { repository.restoreFromTrash(noteId) }
+    private fun leaveTrash(noteIds: Collection<Long>, work: suspend () -> Unit) {
+        change(BoardChange(noteIds.associateWith { NotePatch(hiddenInTrash = true) }), work = work)
     }
 
-    fun permanentlyDelete(noteId: Long) {
-        change(BoardChange(mapOf(noteId to NotePatch(hiddenInTrash = true)))) { repository.permanentlyDelete(noteId) }
+    fun restoreFromTrash(noteIds: Set<Long>, onOpen: (Long) -> Unit) {
+        val gone = LinkedHashMap<String, List<Long>>()
+        leaveTrash(noteIds) {
+            noteIds.forEach { id -> repository.restoreFromTrash(id)?.let { gone[it] = gone[it].orEmpty() + id } }
+            sayRestored(noteIds, gone, onOpen)
+        }
     }
 
-    fun emptyTrash() {
-        val ids = uiState.value.trashedNotes.map { it.note.id }
-        change(BoardChange(ids.associateWith { NotePatch(hiddenInTrash = true) })) { repository.emptyTrash() }
+    private fun sayRestored(noteIds: Set<Long>, gone: Map<String, List<Long>>, onOpen: (Long) -> Unit) {
+        val only = noteIds.singleOrNull()
+        val folder = gone.keys.singleOrNull()?.let(::shortName)
+        val restored = if (only != null) text(R.string.note_restored) else repository.quantityText(R.plurals.notes_restored, noteIds.size)
+        PaperSonarController.show(
+            message = when {
+                gone.isEmpty() -> restored
+                folder == null -> text(R.string.their_folders_are_gone, restored)
+                only != null -> text(R.string.restored_without_folder, folder)
+                else -> text(R.string.their_folder_is_gone, restored, folder)
+            },
+            tone = SonarTone.SUCCESS,
+            morphIcon = PaperIcons.MorphRestoreArrow,
+            actionLabel = when {
+                gone.size > 1 -> text(R.string.make_them_again)
+                gone.isNotEmpty() -> text(R.string.make_it_again)
+                only != null -> text(R.string.open)
+                else -> null
+            },
+            onAction = when {
+                gone.isNotEmpty() -> ({ makeAgain(gone) })
+                only != null -> ({ onOpen(only) })
+                else -> null
+            }
+        )
+    }
+
+    private fun makeAgain(gone: Map<String, List<Long>>) {
+        change(BoardChange(), { text(R.string.folder_failed) }) {
+            gone.forEach { (name, noteIds) -> repository.putBackInto(name, noteIds) }
+            val folder = gone.keys.singleOrNull()
+            PaperSonarController.show(
+                message = if (folder != null) text(R.string.folder_is_back, shortName(folder)) else text(R.string.folders_are_back),
+                tone = SonarTone.SUCCESS,
+                morphIcon = PaperIcons.MorphFolder
+            )
+        }
+    }
+
+    fun deleteForever(noteIds: Set<Long>) = leaveTrash(noteIds) {
+        repository.deleteForever(noteIds.toList())
+        val message = if (noteIds.size == 1) text(R.string.deleted_forever) else repository.quantityText(R.plurals.notes_deleted_forever, noteIds.size)
+        PaperSonarController.show(message, tone = SonarTone.DESTRUCTIVE, morphIcon = PaperIcons.MorphTrashOpen)
+    }
+
+    fun emptyTrash() = leaveTrash(uiState.value.trashedNotes.map { it.note.id }) {
+        repository.emptyTrash()
+        PaperSonarController.show(text(R.string.trash_emptied), tone = SonarTone.DESTRUCTIVE, morphIcon = PaperIcons.MorphTrashOpen)
+    }
+
+    private val _reading = MutableStateFlow<NoteWithLines?>(null)
+    val reading: StateFlow<NoteWithLines?> = _reading.asStateFlow()
+
+    fun readTrashed(noteId: Long) {
+        viewModelScope.launch {
+            val note = runCatching { repository.getNoteWithLines(noteId) }.getOrElse {
+                if (it is CancellationException) throw it
+                null
+            }
+            if (note != null && note.note.isLocked && !LockedNoteVault.isUnsealed()) return@launch
+            if (note == null || note.isSealed) {
+                PaperSonarController.show(text(R.string.trashed_unreadable), tone = SonarTone.DESTRUCTIVE)
+            } else {
+                _reading.value = note
+            }
+        }
+    }
+
+    fun stopReading() {
+        _reading.value = null
     }
 
     fun lastReminderCheck(): ReminderCheck? = repository.reminders.lastCheck()
@@ -356,10 +548,12 @@ class MainBoardViewModel(
     }
 
     override fun onCleared() {
+        AppLockSession.removeNoteHolder(forgetDeleted)
         backup.close()
     }
 
     companion object {
+        private const val NAME_LENGTH = 32
         private const val SNOOZE_MS = 60 * 60_000L
     }
 

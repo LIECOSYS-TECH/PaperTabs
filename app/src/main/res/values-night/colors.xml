@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="paper_canvas">@color/paper_canvas_dark</color>
     <color name="widget_board">#191714</color>
     <color name="widget_ink">#F4F0E6</color>
     <color name="widget_quiet">#CDC6B8</color>

@@ -1,6 +1,16 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.ui.res.pluralStringResource
+import xyz.liecosys.papertabs.data.foldedContains
+import xyz.liecosys.papertabs.data.foldForSearch
+import xyz.liecosys.papertabs.data.numberLines
+import xyz.liecosys.papertabs.ui.components.LineDirection
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import android.content.Context
 import android.text.format.DateUtils
 import android.view.HapticFeedbackConstants
@@ -25,9 +35,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -36,12 +45,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
@@ -50,16 +63,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
@@ -70,6 +81,7 @@ import xyz.liecosys.papertabs.ui.components.PageSource
 import xyz.liecosys.papertabs.ui.components.PaperCheckbox
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.TapeStrip
+import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.components.keepItsLayout
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.sharedCard
@@ -77,6 +89,7 @@ import xyz.liecosys.papertabs.ui.components.timeText
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.written
 
 private val TAPE_ABOVE = 7.dp
 
@@ -101,6 +114,11 @@ fun PaperNoteCard(
     onLongClick: (() -> Unit)? = null,
     ignoreLongPress: () -> Boolean = { false },
     dragHandle: Modifier? = null,
+    isSelecting: Boolean = false,
+    height: Dp? = null,
+    onHandleHold: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val note = noteWithLines.note
@@ -123,8 +141,12 @@ fun PaperNoteCard(
     val isTitleHidden = note.isLocked && hideLockedTitles
     val title = if (isTitleHidden) stringResource(R.string.private_note) else note.title.trim()
     val hasTitle = title.isNotEmpty()
+    val query = remember(searchQuery) { foldForSearch(searchQuery).folded }
+    val hits = remember(visibleLines, query) { if (query.isEmpty()) emptyList() else visibleLines.indices.filter { visibleLines[it].text.foldedContains(query) } }
+    val from = hits.firstOrNull()?.takeIf { it > LINES_ALWAYS_SEEN } ?: 0
+    val hitsBelow = hits.count { it >= from + if (height == null) PREVIEW_LINES else LINES_IN_GRID }
     val isEmptyNote = !hasTitle && visibleLines.isEmpty()
-    val hasTopRow = hasTitle || note.isPinned || note.isLocked
+    val hasTopRow = hasTitle || note.isPinned
     val besideHandle = if (hasTopRow || dragHandle == null) Modifier else Modifier.padding(end = 28.dp)
 
     val cardColor by animateColorAsState(
@@ -133,7 +155,7 @@ fun PaperNoteCard(
         label = "cardColor"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isSelected) PaperPalette.ChecklistActiveTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(note.colorHex)),
+        targetValue = if (isSelected) PaperPalette.AccentTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(note.colorHex)),
         animationSpec = tween(durationMillis = 160),
         label = "cardBorder"
     )
@@ -172,6 +194,9 @@ fun PaperNoteCard(
     )
 
     val highlightBg = PaperPalette.SearchHighlightBg
+    val moveUp = stringResource(R.string.move_up)
+    val moveDown = stringResource(R.string.move_down)
+    val lockedNote = stringResource(R.string.locked_note)
     val shared = sharedCard(NoteTransitionKeys.cardKey(note.id))
 
     Box(
@@ -226,15 +251,20 @@ fun PaperNoteCard(
                         } else null
                     )
                 }
-                .semantics {
+                .semantics(mergeDescendants = true) {
+                    if (isSelecting) selected = isSelected
+                    customActions = listOfNotNull(
+                        onMoveUp?.let { CustomAccessibilityAction(moveUp) { it(); true } },
+                        onMoveDown?.let { CustomAccessibilityAction(moveDown) { it(); true } }
+                    )
                     onClick { currentOnClick(); true }
                     if (onLongClick != null) onLongClick { currentOnLongClick?.invoke(); true }
                 }
         ) {
-            Column(modifier = Modifier.keepItsLayout().fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 13.dp)) {
+            Column(modifier = Modifier.then(if (height != null) Modifier.height(height) else Modifier).keepItsLayout().fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 13.dp)) {
             val cut = remember { CutOff() }
             Column(
-                modifier = Modifier.fillMaxWidth().fadeWhenCut(252.dp, cardColor, cut),
+                modifier = Modifier.then(if (height != null) Modifier.weight(1f) else Modifier).fillMaxWidth().fadeWhenCut(252.dp, cardColor, cut),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (hasTopRow) {
@@ -246,12 +276,8 @@ fun PaperNoteCard(
                     ) {
                         if (hasTitle) {
                             Text(
-                                text = highlightMatches(title, if (isTitleHidden) "" else searchQuery, highlightBg),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = PaperPalette.PrimaryInk
-                                ),
+                                text = highlightMatches(title, if (isTitleHidden) "" else query, highlightBg),
+                                style = MaterialTheme.typography.titleMedium.written(),
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -259,26 +285,15 @@ fun PaperNoteCard(
                         } else {
                             Spacer(modifier = Modifier.weight(1f))
                         }
-                        if (note.isLocked) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = PaperIcons.LockClosed,
-                                contentDescription = "Locked",
-                                tint = PaperPalette.MutedOliveTaupe,
-                                modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .size(14.dp)
-                            )
-                        }
                         if (note.isPinned) {
                             Spacer(modifier = Modifier.width(4.dp))
                             MorphIcon(
                                 icon = PaperIcons.MorphPinOn,
-                                contentDescription = "Pinned",
+                                contentDescription = stringResource(R.string.pinned),
                                 tint = PaperPalette.MutedOliveTaupe,
                                 modifier = Modifier
                                     .padding(top = 2.dp)
-                                    .size(14.dp)
+                                    .size(PaperTokens.IconSmall)
                             )
                         }
                     }
@@ -289,17 +304,13 @@ fun PaperNoteCard(
 
                 if (noteWithLines.hasDecryptError && !noteWithLines.isSealed) {
                     Text(
-                        text = "Could not decrypt note",
+                        text = stringResource(R.string.widget_note_unreadable),
                         modifier = besideHandle,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            fontStyle = FontStyle.Italic,
-                            color = PaperPalette.DeleteIconTint
-                        )
+                        style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.DeleteIconTint)
                     )
                 } else if (note.isLocked) {
                     Row(
-                        modifier = Modifier
+                        modifier = besideHandle
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(PaperTokens.CornerSmall))
                             .background(PaperPalette.NoteWell)
@@ -307,34 +318,29 @@ fun PaperNoteCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = PaperIcons.LockClosed,
+                        MorphIcon(
+                            icon = PaperIcons.MorphLockClosed,
                             contentDescription = null,
                             tint = PaperPalette.MutedOliveTaupe,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(PaperTokens.IconSmall)
                         )
                         Text(
-                            text = "Locked · Tap to unlock",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
-                                fontStyle = FontStyle.Italic,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
+                            text = stringResource(R.string.widget_locked),
+                            modifier = if (isSelecting) Modifier.semantics { contentDescription = lockedNote } else Modifier,
+                            style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe)
                         )
                     }
                 } else if (isEmptyNote) {
                     Text(
-                        text = "Empty note",
+                        text = stringResource(R.string.empty_note),
                         modifier = besideHandle,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 15.sp,
-                            fontStyle = FontStyle.Italic,
-                            color = PaperPalette.EmptyNoteInk
-                        )
+                        style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.EmptyNoteInk)
                     )
                 } else {
-                    val previewLines = visibleLines.take(8)
-                    var numberCounter = 0
+                    val previewLines = visibleLines.drop(from).take(PREVIEW_LINES)
+                    val lineStyle = MaterialTheme.typography.bodyMedium.written()
+                    val boxTop = with(LocalDensity.current) { (lineStyle.lineHeight.toDp() - 15.dp) / 2 }.coerceAtLeast(0.dp)
+                    val numbers = remember(visibleLines) { numberLines(visibleLines) }
                     previewLines.forEachIndexed { index, line ->
                         val room = if (index == 0) besideHandle else Modifier
                         val effectiveType = if (line.isChecklist && line.lineType == NoteLineEntity.TYPE_TEXT) {
@@ -342,30 +348,27 @@ fun PaperNoteCard(
                         } else {
                             line.lineType
                         }
-                        if (effectiveType == NoteLineEntity.TYPE_NUMBER) {
-                            numberCounter += 1
-                        } else {
-                            numberCounter = 0
-                        }
-
                         key(line.id) {
+                            Box(modifier = Modifier.fillMaxWidth().then(room)) {
+                            LineDirection(line.text) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
                             when (effectiveType) {
                                 NoteLineEntity.TYPE_CHECKBOX -> {
+                                    val spoken = stringResource(if (line.isChecked) R.string.line_checked else R.string.line_not_checked, line.text)
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().then(room),
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.Top
                                     ) {
                                         PaperCheckbox(
                                             checked = line.isChecked,
                                             onCheckedChange = null,
                                             boxSize = 15.dp,
-                                            modifier = Modifier.padding(top = 3.dp)
+                                            modifier = Modifier.padding(top = boxTop)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = highlightMatches(line.text, searchQuery, highlightBg),
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 15.sp,
+                                            text = highlightMatches(line.text, query, highlightBg),
+                                            style = lineStyle.copy(
                                                 color = if (line.isChecked) {
                                                     PaperPalette.CheckedTextInk
                                                 } else {
@@ -378,30 +381,26 @@ fun PaperNoteCard(
                                                 }
                                             ),
                                             maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.semantics { contentDescription = spoken }
                                         )
                                     }
                                 }
                                 NoteLineEntity.TYPE_BULLET -> {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().then(room),
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.Top
                                     ) {
                                         Text(
                                             text = "•",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = PaperPalette.PrimaryInk
-                                            )
+                                            style = MaterialTheme.typography.titleSmall.written(),
+                                            modifier = Modifier.alignByBaseline()
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = highlightMatches(line.text, searchQuery, highlightBg),
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 15.sp,
-                                                color = PaperPalette.PrimaryInk
-                                            ),
+                                            text = highlightMatches(line.text, query, highlightBg),
+                                            style = lineStyle,
+                                            modifier = Modifier.alignByBaseline(),
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -409,24 +408,19 @@ fun PaperNoteCard(
                                 }
                                 NoteLineEntity.TYPE_NUMBER -> {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().then(room),
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.Top
                                     ) {
                                         Text(
-                                            text = "$numberCounter.",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = PaperPalette.MutedOliveTaupe
-                                            )
+                                            text = "${numbers[from + index]}.",
+                                            style = lineStyle.copy(color = PaperPalette.MutedOliveTaupe),
+                                            modifier = Modifier.alignByBaseline()
                                         )
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text(
-                                            text = highlightMatches(line.text, searchQuery, highlightBg),
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 15.sp,
-                                                color = PaperPalette.PrimaryInk
-                                            ),
+                                            text = highlightMatches(line.text, query, highlightBg),
+                                            style = lineStyle,
+                                            modifier = Modifier.alignByBaseline(),
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -434,29 +428,36 @@ fun PaperNoteCard(
                                 }
                                 else -> {
                                     Text(
-                                        text = highlightMatches(line.text, searchQuery, highlightBg),
-                                        modifier = room,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 15.sp,
-                                            color = PaperPalette.PrimaryInk
-                                        ),
+                                        text = highlightMatches(line.text, query, highlightBg),
+                                        style = lineStyle,
                                         maxLines = 4,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
+                            }
+                            }
+                            }
                         }
                     }
 
-                    if (visibleLines.size > 8 && !cut.isCut) {
+                    val notShown = visibleLines.size - from - PREVIEW_LINES
+                    if (notShown > 0 && hitsBelow == 0 && !cut.isCut) {
                         Text(
-                            text = "+${visibleLines.size - 8} more",
+                            text = stringResource(R.string.widget_more_lines, notShown),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = PaperPalette.MutedOliveTaupe
                             )
                         )
                     }
                 }
+            }
+            if (hitsBelow > 0) {
+                Text(
+                    text = pluralStringResource(R.plurals.more_matches, hitsBelow, hitsBelow),
+                    style = MaterialTheme.typography.labelSmall.copy(color = PaperPalette.MutedOliveTaupe),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
             CardBadges(
                 note = note,
@@ -478,24 +479,58 @@ fun PaperNoteCard(
                     .then(dragHandle),
                 contentAlignment = Alignment.TopEnd
             ) {
-                Icon(
-                    imageVector = PaperIcons.DragEquals,
-                    contentDescription = "Drag to reorder",
+                MorphIcon(
+                    icon = PaperIcons.MorphDrag,
+                    contentDescription = stringResource(R.string.drag_to_reorder),
                     tint = if (isDragging) PaperPalette.PrimaryInk else PaperPalette.MutedOliveTaupe.copy(alpha = 0.72f),
                     modifier = Modifier
+                        .semantics { hideFromAccessibility() }
                         .padding(top = 12.dp, end = 10.dp)
                         .size(16.dp)
                 )
             }
         }
 
+        if (dragHandle == null && onHandleHold != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 7.dp)
+                    .size(width = 48.dp, height = 44.dp)
+                    .pointerInput(onHandleHold) {
+                        detectTapGestures(onTap = { currentOnClick() }, onLongPress = { onHandleHold() })
+                    }
+            )
+        }
+
         TapeStrip(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .graphicsLayer {
-                    rotationZ = -tiltDegrees * 0.6f
-                }
+                .graphicsLayer { rotationZ = -tiltDegrees * 0.6f },
+            word = if (note.isPinned) stringResource(R.string.tape_word) else null
         )
+
+        val badge by animateFloatAsState(if (isSelected) 1f else 0f, PaperMotion.press(), label = "badge")
+        if (badge > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .offset(x = (-6).dp, y = 1.dp)
+                    .size(22.dp)
+                    .graphicsLayer {
+                        scaleX = badge
+                        scaleY = badge
+                    }
+                    .background(PaperPalette.AccentTint, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                MorphIcon(
+                    icon = if (isSelected) PaperIcons.MorphTickCheck else PaperIcons.MorphTickDash,
+                    contentDescription = null,
+                    tint = PaperPalette.CheckboxTick,
+                    modifier = Modifier.size(PaperTokens.IconSmall)
+                )
+            }
+        }
     }
 }
 
@@ -504,33 +539,22 @@ private fun highlightMatches(
     query: String,
     highlightBg: Color
 ): AnnotatedString {
-    if (query.isBlank()) return AnnotatedString(text)
+    if (query.isEmpty()) return AnnotatedString(text)
+    val style = SpanStyle(background = highlightBg, color = PaperPalette.SearchHighlightInk, fontWeight = FontWeight.SemiBold)
     return buildAnnotatedString {
         append(text)
-        val lowerText = text.lowercase(Locale.getDefault())
-        val lowerQuery = query.lowercase(Locale.getDefault())
-        var startIndex = 0
-        while (startIndex < lowerText.length) {
-            val matchIndex = lowerText.indexOf(lowerQuery, startIndex)
-            if (matchIndex < 0) break
-            addStyle(
-                style = SpanStyle(
-                    background = highlightBg,
-                    color = PaperPalette.SearchHighlightInk,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                start = matchIndex,
-                end = matchIndex + lowerQuery.length
-            )
-            startIndex = matchIndex + lowerQuery.length
-        }
+        foldForSearch(text).ranges(query).forEach { addStyle(style, it.first, it.last + 1) }
     }
 }
+
+private const val PREVIEW_LINES = 8
+private const val LINES_IN_GRID = 4
+private const val LINES_ALWAYS_SEEN = 3
 
 internal fun formatShortReminder(context: Context, at: Long): String = if (DateUtils.isToday(at)) {
     timeText(context, at)
 } else {
     val isThisYear = localTime(at, ZoneId.systemDefault()).year == LocalDate.now().year
     val year = if (isThisYear) DateUtils.FORMAT_NO_YEAR else DateUtils.FORMAT_SHOW_YEAR
-    DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL or year)
+    dateText(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL or year)
 }

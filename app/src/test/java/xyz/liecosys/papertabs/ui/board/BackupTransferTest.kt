@@ -1,12 +1,10 @@
 package xyz.liecosys.papertabs.ui.board
 
 import android.net.Uri
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +29,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
@@ -56,12 +55,11 @@ class BackupTransferTest {
         waitForVault(app)
         waitUntil("first check") { repo.reminders.lastCheck() != null }
         FontStyleStore.init(app)
-        board = MainBoardViewModel(repo)
+        board = stopAtEnd(MainBoardViewModel(repo))
     }
 
     @After
     fun forget() {
-        board.viewModelScope.cancel()
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()
@@ -206,7 +204,7 @@ class BackupTransferTest {
         val report = offMain { board.importFiles(files, chosen, folder) { done, _ -> steps += done } }
         assertEquals(19, report.noteIds.size)
         assertEquals(6, report.problems.size)
-        assertEquals("3.txt" to "broken", report.problems.first().let { it.name to it.reason })
+        assertEquals("3.txt" to "Couldn't read this file", report.problems.first().let { it.name to it.reason })
         assertEquals((1..20).toList(), steps)
         assertTrue(importMessage(app.resources, report).contains("19 of 25"))
         val notes = offMain { repo.getAllNotesOnce() }

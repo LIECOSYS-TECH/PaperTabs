@@ -27,7 +27,8 @@ class NoteTextTest {
         assertEquals(listOf("n:a", "n:b", "n:c"), kinds("1. a\n1. b\n1. c"))
         assertEquals(listOf("5. a", "6. b"), kinds("5. a\n6. b"))
         assertEquals(listOf("n:a", "3. b"), kinds("1. a\n3. b"))
-        assertEquals(listOf("n:a", "", "2. b"), kinds("1. a\n\n2. b"))
+        assertEquals(listOf("n:a", "", "n:b"), kinds("1. a\n\n2. b"))
+        assertEquals(listOf("n:a", "text", "2. b"), kinds("1. a\ntext\n2. b"))
     }
 
     @Test
@@ -44,7 +45,11 @@ class NoteTextTest {
             MarkedLine(TYPE_BULLET, "bullet"),
             MarkedLine(TYPE_NUMBER, "first"),
             MarkedLine(TYPE_NUMBER, "second"),
-            MarkedLine(TYPE_TEXT, "3. text after a list"),
+            MarkedLine(TYPE_TEXT, ""),
+            MarkedLine(TYPE_NUMBER, "third"),
+            MarkedLine(TYPE_NUMBER, ""),
+            MarkedLine(TYPE_NUMBER, "fourth"),
+            MarkedLine(TYPE_TEXT, "5. text after a list"),
             MarkedLine(TYPE_CHECKBOX, "milk", isChecked = true),
             MarkedLine(TYPE_CHECKBOX, ""),
             MarkedLine(TYPE_TEXT, "سلام دنیا"),
@@ -66,6 +71,9 @@ class NoteTextTest {
     fun aMessageHasNoSlashesAndNoEmptyLines() {
         val lines = listOf(MarkedLine(TYPE_TEXT, "- a"), MarkedLine(TYPE_TEXT, ""), MarkedLine(TYPE_BULLET, "b"))
         assertEquals("T\n\n- a\n• b", writeNote("T", lines, NoteText.Message))
+        val boxes = listOf(MarkedLine(TYPE_CHECKBOX, "milk", isChecked = true), MarkedLine(TYPE_CHECKBOX, "eggs"))
+        assertEquals("\u2611 milk\n\u2610 eggs", writeNote("", boxes, NoteText.Message))
+        assertEquals("- [x] milk\n- [ ] eggs\n", writeNote("", boxes, NoteText.Markdown))
     }
 
     @Test

@@ -10,31 +10,32 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 ### Write
 
-- **Four kinds of lines:** plain text, checkboxes, bullets and numbers, mixed freely in one note. One tap changes the kind.
+- **Four kinds of lines:** plain text, checkboxes, bullets and numbers, mixed freely in one note. Pick the kind from a menu, or type `- `, `1. ` or `[] ` at the start of a line.
 - **Checklists:** tick, uncheck everything at once, clear what's done, and let finished items move to the bottom of their section by themselves if you like.
-- **Undo and redo** for up to 40 steps, including moved lines and colors. The note scrolls to what changed.
+- **Undo and redo** word by word for up to 200 steps, including moved lines and colors. The note scrolls to what changed.
 - **Tools at the bottom of a note,** right above the keyboard: undo, line type, color, reminder, pin and lock.
 - **Reorder lines** by holding their handle. The note scrolls along at the edge of the screen.
 - **Long notes:** notes with thousands of lines open at once and stay fast to type in.
 - **Open notes save while you type.**
 - **Note info:** words, characters, created and last edited.
+- **Hard keyboards:** arrows and Tab run through the whole note, `Ctrl+N` starts a note, `Ctrl+F` searches and `Ctrl+Enter` saves.
 - **Duplicate** a note with one tap.
 
 ### Organize
 
 - **Folders in two levels,** with encrypted names.
-- **Pin** what matters. Pinned notes always come first.
+- **Pin** what matters. Pinned notes always come first, under their own label.
 - **Six note colors:** blue, yellow, pink, mint, peach and lavender, with a default for new notes.
 - **Search and new note at the bottom of the board,** within reach of your thumb.
-- **Grid or list,** in your own order by holding and dragging, or sorted by newest, oldest, title or color.
-- **Search** in titles and text, with matches highlighted. The text of locked notes is never searched.
+- **Grid or list,** with the note you edited last on top, or sorted by date created, oldest edit, title or color. Hold and drag a note to move it, also inside a folder. Manual keeps an order of your own.
+- **Search** in titles and text, with matches highlighted. Accents and vowel marks don't matter, and Urdu typed on an Arabic keyboard is found, too. The text of locked notes is never searched.
 - **Filters** for checklists, reminders, overdue notes and color.
 - **Select several notes** to pin, color, move or delete them together, also in search results.
 - **Trash** keeps deleted notes for 7, 14, 30, 60 or 90 days, and deleting, moving, pinning and coloring can be undone right away.
 
 ### Capture
 
-- **Quick capture** opens a small sheet over whatever you're doing, with color and line type. Your draft is kept, encrypted, until you save or discard it.
+- **Quick capture** opens a small sheet over whatever you're doing, with color, line type and folder. Your draft is kept, encrypted, until you save or discard it.
 - **Start it from anywhere:** the Quick Settings tile (`New PaperTab`), the app icon's shortcut (`New Note`), a widget, or the share menu of any app (`Quick Note`).
 - **Open or share text files:** `.txt` and `.md` files become notes. The first heading becomes the title, and lists and ticks are kept.
 
@@ -56,7 +57,7 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 ### Lock and hide
 
-- **App lock** with fingerprint, face, or your phone's PIN, pattern or password.
+- **App lock** with fingerprint, face, or your phone's PIN, pattern or password. You choose how soon it locks again.
 - **Lock single notes.** A locked note has its own second key and closes when you leave the app or the screen turns off.
 - **Hidden titles:** by default, the title of a locked note stays out of the board, search and notifications.
 - **Screenshots and screen recording are blocked** by default, and other apps can't draw over PaperTabs.
@@ -67,15 +68,16 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 - **Encrypted backups** (`.ptabs`) of your notes, folders and settings, protected by a passphrase. Each one is checked by decrypting it again. Notes in Trash are not included.
 - **Strong passphrases:** PaperTabs can suggest one, and refuses those that are easy to guess.
+- **A reminder to back up,** every week or month if you like, as a small card on the board.
 - **Look before you restore:** PaperTabs shows what is in a backup and can add only what's missing. It never lowers the protection on your phone, and locked notes stay locked.
 - **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders.
-- **Share** a note as text or as a picture (PNG).
+- **Share** a note as text or as a picture (PNG) that looks like the note, or copy it as text.
 - **Clear all data** erases everything PaperTabs keeps on your phone, after offering a backup and a clear confirmation.
 
 ### Make it yours
 
 - **Warm light and warm dark themes,** or follow the system. All text keeps enough contrast on every note color.
-- **Three fonts:** Comic Neue, Plus Jakarta Sans and Caveat.
+- **Three fonts:** Comic Neue, Plus Jakarta Sans and Caveat, with a matching font for Urdu and Arabic.
 - **Six app icon colors.**
 - **Vibration** on taps, which you can turn off.
 
@@ -87,7 +89,7 @@ PaperTabs works offline by design. It declares no network permissions, so the ap
   Every release build also runs a check in the public GitHub Actions workflow: the build fails if the finished APK declares a network permission.
 - **Keystore-Protected Vault** — Note titles, lines, and folder names are encrypted at rest with three stacked ciphers (`XChaCha20-Poly1305`, `Serpent-256-GCM`, `AES-256-GCM`) under a random key that only the Android Keystore can unwrap (StrongBox when available).
 - **Encrypted `.ptabs` Backups** — Passphrase-protected exports use Argon2id key derivation (`t=3`, `64 MiB`, `p=1`) and cascaded `XChaCha20-Poly1305` → `AES-256-GCM`, checked by decrypting again after export.
-- **App & Note Locks** — Optional biometric or device-credential lock for the whole app or single notes. The lines of a locked note are encrypted a second time under a key that opens only after you verify. Screenshot and screen-recording blocking (`FLAG_SECURE`) is on by default and can be turned off in Settings.
+- **App & Note Locks** — Optional lock for the whole app or single notes, opened with your phone's screen lock. The lines of a locked note are encrypted a second time under a key that opens only after you verify. Screenshot and screen-recording blocking (`FLAG_SECURE`) is on by default and can be turned off in Settings.
 
 See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protected (including unencrypted metadata), and how to report vulnerabilities.
 

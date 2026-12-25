@@ -28,7 +28,7 @@ internal data class NotePatch(
     fun isIn(note: NoteEntity): Boolean = !hidden && on(note) == note
 }
 
-internal data class FolderPatch(val name: String? = null, val hidden: Boolean = false)
+internal data class FolderPatch(val place: Int? = null, val hidden: Boolean = false)
 
 internal class BoardChange(
     val notes: Map<Long, NotePatch> = emptyMap(),
@@ -43,7 +43,7 @@ internal class BoardChange(
             live[id]?.let { patch.isIn(it.note) } ?: true && !(patch.hiddenInTrash && id in trashed)
         } && stored.folders.all { folder ->
             val patch = folders[folder.id] ?: return@all true
-            !patch.hidden && (patch.name == null || patch.name == folder.name)
+            !patch.hidden && (patch.place == null || patch.place == folder.sortOrder)
         }
     }
 
@@ -80,6 +80,7 @@ internal class BoardChanges {
                 else -> item.copy(note = patches.fold(item.note) { note, patch -> patch.on(note) }).also {
                     it.hasDecryptError = item.hasDecryptError
                     it.isSealed = item.isSealed
+                    it.isPreview = item.isPreview
                 }
             }
         }
@@ -88,11 +89,13 @@ internal class BoardChanges {
     fun shownTrash(base: List<NoteWithLines>, changes: List<BoardChange>): List<NoteWithLines> =
         base.filterNot { item -> changes.any { it.notes[item.note.id]?.hiddenInTrash == true } }
 
-    fun shownFolders(base: List<FolderEntity>, changes: List<BoardChange>): List<FolderEntity> =
-        base.mapNotNull { folder ->
+    fun shownFolders(base: List<FolderEntity>, changes: List<BoardChange>): List<FolderEntity> {
+        if (changes.all { it.folders.isEmpty() }) return base
+        return base.mapNotNull { folder ->
             val patches = changes.mapNotNull { it.folders[folder.id] }
-            if (patches.any { it.hidden }) null else folder.copy(name = patches.lastOrNull { it.name != null }?.name ?: folder.name)
-        }
+            if (patches.any { it.hidden }) null else folder.copy(sortOrder = patches.lastOrNull { it.place != null }?.place ?: folder.sortOrder)
+        }.sortedWith(compareBy({ it.sortOrder }, { it.createdAt }))
+    }
 
     private companion object {
         const val STORED_WITHIN_MS = 2_000L

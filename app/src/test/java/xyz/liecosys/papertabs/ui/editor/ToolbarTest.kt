@@ -1,20 +1,20 @@
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.support.waitFor
+import android.content.ClipboardManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,6 +32,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
@@ -62,7 +63,6 @@ class ToolbarTest {
 
     @After
     fun forget() {
-        viewModel.viewModelScope.cancel()
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()
@@ -87,7 +87,7 @@ class ToolbarTest {
                 )
             }
         }
-        viewModel = NoteEditorViewModel(id, app.repository)
+        viewModel = stopAtEnd(NoteEditorViewModel(id, app.repository))
         waitUntil("loaded") { viewModel.uiState.value.isLoaded }
         rule.setContent {
             PaperTabsTheme { PaperSheetProvider { NoteEditorScreen(viewModel, onBack, {}, {}, {}) } }
@@ -159,7 +159,7 @@ class ToolbarTest {
         rule.waitForIdle()
         rule.onNode(hasSetTextAction() and isFocused()).assertDoesNotExist()
         rule.onNodeWithText("Close").performClick()
-        rule.waitUntil(10_000) {
+        rule.waitFor(10_000) {
             rule.waitForIdle()
             runCatching { field("line 1").assertIsFocused() }.isSuccess
         }
@@ -204,5 +204,25 @@ class ToolbarTest {
         assertEquals(1L to 4, spot(lines(1L to "milk", 3L to "tea")))
         assertEquals(3L to 3, spot(lines(3L to "tea")))
         assertEquals(4L to 3, spot(lines(1L to "milk", 4L to "jam", 2L to "eggs", 3L to "tea")))
+    }
+
+    @Test
+    fun anEmptyNoteCannotBeSharedAndTextCanBeCopied() {
+        open(1)
+        rule.runOnIdle {
+            viewModel.updateTitle("")
+            viewModel.updateLineText(viewModel.uiState.value.lines[0].clientKey, " ")
+        }
+        press("More options")
+        rule.onNodeWithText("Share or export").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Copy text").assertDoesNotExist()
+        rule.runOnIdle { viewModel.updateLineText(viewModel.uiState.value.lines[0].clientKey, "milk") }
+        rule.waitForIdle()
+        rule.onNodeWithText("Share or export").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Copy text").performClick()
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        rule.waitFor { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "\u2610 milk" }
     }
 }

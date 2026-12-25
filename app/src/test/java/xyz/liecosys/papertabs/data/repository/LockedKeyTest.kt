@@ -37,6 +37,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.board.folderHoldsLockedNote
@@ -80,7 +81,7 @@ class LockedKeyTest {
     private fun stored(id: Long) = offMain { dao.getLinesForNote(id) }.single().text
 
     private fun open(id: Long, repository: NoteRepository = repo) =
-        NoteEditorViewModel(id, repository).also { editor -> waitUntil("loaded") { editor.uiState.value.isLoaded } }
+        stopAtEnd(NoteEditorViewModel(id, repository)).also { editor -> waitUntil("loaded") { editor.uiState.value.isLoaded } }
 
     @Test
     fun withoutTheKeyNothingIsLocked() {

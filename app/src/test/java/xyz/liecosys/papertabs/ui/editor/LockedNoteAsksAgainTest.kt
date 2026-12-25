@@ -1,7 +1,12 @@
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.support.waitFor
+import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.forgetVault
+import xyz.liecosys.papertabs.support.forgetDatabase
+import org.junit.After
 import android.app.KeyguardManager
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
@@ -39,6 +44,14 @@ class LockedNoteAsksAgainTest {
         fun keyStore() = FakeAndroidKeyStore.install()
     }
 
+    @After
+    fun forget() {
+        LockedNoteVault.seal()
+        forgetVault()
+        forgetDatabase()
+        FakeAndroidKeyStore.keys.clear()
+    }
+
     @Test
     fun passingTheAppLockDoesNotOpenALockedNote() {
         waitForVault(app)
@@ -52,7 +65,7 @@ class LockedNoteAsksAgainTest {
             }
         }
         LockedNoteVault.seal()
-        val viewModel = NoteEditorViewModel(id, app.repository)
+        val viewModel = stopAtEnd(NoteEditorViewModel(id, app.repository))
         waitUntil("locked") { viewModel.uiState.value.requiresUnlock }
         rule.setContent {
             PaperTabsTheme { PaperSheetProvider { NoteEditorScreen(viewModel, {}, {}, {}, {}) } }
@@ -68,6 +81,6 @@ class LockedNoteAsksAgainTest {
         rule.onNodeWithText("Tap to unlock").assertExists()
 
         rule.runOnIdle { viewModel.reveal() }
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("secret").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitFor(5_000) { rule.onAllNodesWithText("secret").fetchSemanticsNodes().isNotEmpty() }
     }
 }

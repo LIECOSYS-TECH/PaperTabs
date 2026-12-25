@@ -21,6 +21,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.editor.NoteEditorViewModel
@@ -56,7 +57,7 @@ class BoardOrderTest {
     }
 
     private fun titles() = offMain { repo.getAllNotesOnce() }.map { it.note.title }
-    private fun open(id: Long, repository: NoteRepository = repo) = NoteEditorViewModel(id, repository).also { editor ->
+    private fun open(id: Long, repository: NoteRepository = repo) = stopAtEnd(NoteEditorViewModel(id, repository)).also { editor ->
         waitUntil("loaded") { editor.uiState.value.isLoaded }
     }
 

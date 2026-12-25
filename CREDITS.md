@@ -36,8 +36,12 @@ The following font families are bundled in `app/src/main/res/font/`:
   Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat) — Designer: Pablo Impallari
 - **Comic Neue** (`comic_neue_regular.ttf`, `comic_neue_bold.ttf`)  
   Copyright 2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue) — Designer: Craig Rozynski
+- **LIECOSYS Wordmark** (`liecosys_wordmark_bold.ttf`), a cut-down and changed Comic Neue Bold with only the letters of LIECOSYS  
+  Copyright 2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue)
 - **Plus Jakarta Sans** (`plus_jakarta_regular.ttf`, `plus_jakarta_bold.ttf`)  
   Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans) — Designer: Gumpita Rahayu (Tokotype)
+- **Noto Naskh Arabic** (`noto_naskh_arabic_regular.ttf`, `noto_naskh_arabic_bold.ttf`)  
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
 
 ### SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 

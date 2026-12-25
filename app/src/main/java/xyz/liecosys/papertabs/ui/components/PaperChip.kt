@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -11,7 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -19,14 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.paperTypographyFor
 
 private val ChipShape = RoundedCornerShape(50)
 
@@ -37,7 +38,8 @@ fun PaperChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    fontFamily: FontFamily? = null
+    font: PaperFontStyle? = null,
+    spoken: String? = null
 ) {
     val fill by animateColorAsState(
         if (isSelected) PaperPalette.ChosenFill else PaperPalette.CanvasWell, PaperMotion.fade(), label = "chipFill"
@@ -63,17 +65,16 @@ fun PaperChip(
                 PaperIcons.MorphCheck,
                 contentDescription = null,
                 tint = ink,
-                modifier = Modifier.padding(end = 6.dp).size(13.dp)
+                modifier = Modifier.padding(end = 6.dp).size(PaperTokens.IconSmall)
             )
         }
         Text(
             label,
             color = ink,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Medium,
-            fontFamily = fontFamily,
+            style = font?.let { paperTypographyFor(it).bodyMedium } ?: MaterialTheme.typography.bodyMedium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken }
         )
     }
 }
@@ -94,13 +95,12 @@ fun PaperActiveChip(label: String, clearLabel: String, onClear: () -> Unit, modi
         Text(
             label,
             color = PaperPalette.AccentTint,
-            fontSize = PaperTokens.TextSmall,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
         )
-        MorphIcon(PaperIcons.MorphCloseX, contentDescription = null, tint = PaperPalette.AccentTint, modifier = Modifier.size(11.dp))
+        MorphIcon(PaperIcons.MorphCloseX, contentDescription = null, tint = PaperPalette.AccentTint, modifier = Modifier.size(PaperTokens.IconSmall))
     }
 }
 

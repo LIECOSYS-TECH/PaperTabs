@@ -32,7 +32,8 @@ data class NoteEntity(
     val reminderLocalTime: String? = null,
     val reminderZone: String? = null,
     val trashedFolderName: String? = null,
-    val uuid: String? = UUID.randomUUID().toString()
+    val uuid: String? = UUID.randomUUID().toString(),
+    val placedAt: Long? = null
 ) {
     val firstReminder: LocalDateTime?
         get() = reminderLocalTime?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }

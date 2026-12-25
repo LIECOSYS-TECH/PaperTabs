@@ -56,6 +56,9 @@ object NoteReminderScheduler {
         alarm.cancel()
     }
 
+    fun isExact(context: Context): Boolean =
+        context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() != false
+
     private fun schedule(context: Context, triggerAtMs: Long, alarm: PendingIntent) {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
         val at = triggerAtMs.coerceAtLeast(System.currentTimeMillis() + 1_000L)

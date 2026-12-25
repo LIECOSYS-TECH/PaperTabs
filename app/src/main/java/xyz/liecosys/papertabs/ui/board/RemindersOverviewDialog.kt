@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.rememberNow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -20,7 +21,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteEntity
@@ -35,6 +35,7 @@ import xyz.liecosys.papertabs.ui.components.untilText
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.written
 
 internal enum class ReminderGroup(val label: Int) {
     Overdue(R.string.group_overdue),
@@ -70,12 +71,11 @@ fun RemindersOverviewDialog(
     onCancelSnooze: (NoteEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val now = System.currentTimeMillis()
+    val now = rememberNow()
     val hideLocked by FontStyleStore.hideLockedTitles.collectAsStateWithLifecycle()
     val groups = groupReminders(notes, now)
 
     PaperAlertDialog(
-        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = onDismiss,
@@ -83,14 +83,14 @@ fun RemindersOverviewDialog(
         title = {
             Text(
                 text = stringResource(R.string.reminders_and_timers),
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, color = PaperPalette.PrimaryInk)
+                style = MaterialTheme.typography.titleLarge.copy(color = PaperPalette.PrimaryInk)
             )
         },
         text = {
             if (groups.isEmpty()) {
                 Text(
                     text = stringResource(R.string.no_reminders),
-                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = PaperPalette.MutedOliveTaupe
                 )
             } else {
@@ -102,9 +102,9 @@ fun RemindersOverviewDialog(
                         val isOverdue = group == ReminderGroup.Overdue
                         Text(
                             text = stringResource(R.string.group_count, stringResource(group.label), items.size),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.ChecklistActiveTint
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.MutedOliveTaupe
                         )
                         items.forEach { item ->
                             ReminderRow(
@@ -167,8 +167,7 @@ private fun ReminderRow(
     ) {
         Text(
             text = title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall.written(),
             color = PaperPalette.PrimaryInk,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -176,7 +175,7 @@ private fun ReminderRow(
         times.forEach { time ->
             Text(
                 text = time,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.MutedOliveTaupe
             )
         }

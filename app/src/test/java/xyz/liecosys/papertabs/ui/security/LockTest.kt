@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
+import android.content.Intent
+import org.robolectric.shadows.ShadowSystemClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,6 +28,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.board.BackupWork
@@ -57,6 +60,7 @@ class LockTest {
 
     @After
     fun forget() {
+        FontStyleStore.setLockAgain(app, LockAgain.NOW)
         LockedNoteVault.seal()
         forgetVault()
         forgetDatabase()
@@ -77,6 +81,50 @@ class LockTest {
         assertTrue(AppLockSession.isUnlocked.value)
         looper.idleFor(Duration.ofSeconds(2))
         assertFalse(AppLockSession.isUnlocked.value)
+    }
+
+    @Test
+    fun afterOneMinuteAsksOnlyWhenTheMinuteIsOver() {
+        FontStyleStore.setLockAgain(app, LockAgain.ONE_MINUTE)
+        AppLockSession.onBackground()
+        looper.idleFor(Duration.ofSeconds(20))
+        AppLockSession.onForeground()
+        assertTrue(AppLockSession.isUnlocked.value)
+        AppLockSession.onBackground()
+        looper.idleFor(Duration.ofSeconds(61))
+        assertFalse(AppLockSession.isUnlocked.value)
+    }
+
+    @Test
+    fun aFrozenAppStillLocksWhenItComesBackLate() {
+        FontStyleStore.setLockAgain(app, LockAgain.FIVE_MINUTES)
+        AppLockSession.onBackground()
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(6))
+        AppLockSession.onForeground()
+        assertFalse(AppLockSession.isUnlocked.value)
+    }
+
+    @Test
+    fun turningTheScreenOffLocksWhateverIsChosen() {
+        FontStyleStore.setLockAgain(app, LockAgain.SCREEN_OFF)
+        AppLockSession.onBackground()
+        looper.idleFor(Duration.ofHours(3))
+        assertTrue(AppLockSession.isUnlocked.value)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        looper.idle()
+        assertFalse(AppLockSession.isUnlocked.value)
+    }
+
+    @Test
+    fun aLockedNoteClosesAtOnceEvenWhenTheAppStaysOpen() {
+        FontStyleStore.setLockAgain(app, LockAgain.FIVE_MINUTES)
+        var closed = 0
+        val holder = { closed++; true }
+        AppLockSession.addNoteHolder(holder)
+        AppLockSession.onBackground()
+        AppLockSession.removeNoteHolder(holder)
+        assertEquals(1, closed)
+        assertTrue(AppLockSession.isUnlocked.value)
     }
 
     @Test
@@ -142,7 +190,7 @@ class LockTest {
                 repo.setLocked(it, true)
             }
         }
-        val editor = NoteEditorViewModel(id, repo)
+        val editor = stopAtEnd(NoteEditorViewModel(id, repo))
         waitUntil("loaded") { editor.uiState.value.isLoaded }
         editor.updateLineText(editor.uiState.value.lines.single().clientKey, "secret and the last word")
         AppLockSession.onBackground()
@@ -159,7 +207,7 @@ class LockTest {
         assertTrue(editor.uiState.value.decryptionError)
 
         assertEquals(UnsealResult.Ready, LockedNoteVault.unseal(app))
-        val reopened = NoteEditorViewModel(id, repo)
+        val reopened = stopAtEnd(NoteEditorViewModel(id, repo))
         waitUntil("reopened") { reopened.uiState.value.isLoaded }
         assertEquals("secret and the last word", reopened.uiState.value.lines.single().text)
     }

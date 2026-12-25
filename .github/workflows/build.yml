@@ -72,125 +72,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_MODE: ${{ inputs.release_mode }}
-        run: |
-          python3 - << 'PYEOF'
-          import json, os, re, subprocess
-
-          SERIES = (0, 1)
-
-          raw = subprocess.check_output(
-              ["gh", "release", "list", "--limit", "1000", "--json", "tagName,name,isDraft"],
-              text=True
-          )
-          releases = json.loads(raw)
-
-          tag_pattern = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
-          sha_pattern = re.compile(r"\[([0-9a-f]{7,64})\]")
-
-
-          def code_of(major, minor, patch):
-              return major * 10000 + minor * 100 + patch
-
-
-          max_patch = -1
-          max_code = -1
-          latest_sha = ""
-
-          for rel in releases:
-              if rel.get("isDraft"):
-                  continue
-              m = tag_pattern.match(rel.get("tagName", ""))
-              if not m:
-                  continue
-              major, minor, patch = (int(x) for x in m.groups())
-              max_code = max(max_code, code_of(major, minor, patch))
-              if (major, minor) == SERIES and patch >= max_patch:
-                  max_patch = patch
-                  sha_match = sha_pattern.search(rel.get("name", "") or "")
-                  latest_sha = sha_match.group(1) if sha_match else ""
-
-          APP_FILES = {"build.gradle.kts", "settings.gradle.kts", "gradle.properties"}
-          APP_DIRS = ("app/", "gradle/")
-
-
-          def is_app(path):
-              if path == "app/src/main/assets/CREDITS.md":
-                  return True
-              if path.lower().endswith((".md", ".yml", ".yaml")):
-                  return False
-              return path in APP_FILES or path.startswith(APP_DIRS)
-
-
-          files_changed = True
-          changed_files = []
-          if max_patch >= 0 and latest_sha:
-              commit_exists = subprocess.run(
-                  ["git", "cat-file", "-e", f"{latest_sha}^{{commit}}"],
-                  stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL
-              ).returncode == 0
-              if commit_exists:
-                  diff = subprocess.run(
-                      ["git", "diff", "--name-only", "--no-renames", "-z", latest_sha, "HEAD"],
-                      capture_output=True, text=True
-                  )
-                  if diff.returncode == 0:
-                      changed_files = [x for x in diff.stdout.split("\0") if x]
-                      files_changed = any(is_app(x) for x in changed_files)
-
-          skip = max_patch >= 0 and not files_changed
-          if skip:
-              latest = f"{SERIES[0]}.{SERIES[1]}.{max_patch}"
-              lines = f"## Build: skipped\n\nSkipped: no app changes since the last release (v{latest}, `{latest_sha[:12]}`)."
-              if changed_files:
-                  lines += "\n\nChanged non-app files:\n\n" + "\n".join(f"- `{x}`" for x in changed_files)
-              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-                  summary.write(lines + "\n")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  out.write("skip=true\n")
-              print(f"Skipped: no app changes since v{latest}.")
-              raise SystemExit(0)
-
-          if max_patch < 0:
-              next_patch = 0
-          else:
-              next_patch = (max_patch + 1) if files_changed else max_patch
-
-          if next_patch > 99:
-              raise SystemExit("Patch number is above 99. Raise SERIES.")
-
-          version_code = code_of(SERIES[0], SERIES[1], next_patch)
-          if version_code < max_code:
-              raise SystemExit(f"versionCode {version_code} is below a published release ({max_code}). Raise SERIES.")
-
-          base_version = f"{SERIES[0]}.{SERIES[1]}.{next_patch}"
-          is_draft = (os.environ.get("RELEASE_MODE", "draft") == "draft")
-          if is_draft:
-              draft_pattern = re.compile(r"^v?" + re.escape(base_version) + r"-test(?:\.(\d+))?(?:\.\d+)?$")
-              test_no = 0
-              for rel in releases:
-                  dm = draft_pattern.match(rel.get("tagName", ""))
-                  if dm:
-                      test_no = max(test_no, int(dm.group(1) or 1))
-              version_name = f"{base_version}-test.{test_no + 1}"
-          else:
-              version_name = base_version
-
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"version_name={version_name}\n")
-              out.write(f"version_code={version_code}\n")
-              out.write("skip=false\n")
-              out.write(f"files_changed={str(files_changed).lower()}\n")
-
-          print(f"Resolved version: {version_name} (code {version_code}), files_changed={files_changed}")
-          PYEOF
+        run: python3 -I .github/scripts/version.py
 
   build:
-    name: Build and test
+    name: Build and lint
     needs: check
     if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs:
@@ -235,7 +124,7 @@ jobs:
           FRESH: ${{ inputs.build_type == 'release' && '--fresh' || '' }}
         run: bash .github/scripts/android_sdk.sh install $FRESH
 
-      - name: Build, lint and test
+      - name: Build and lint
         id: apk
         env:
           VNAME: ${{ needs.check.outputs.version_name }}
@@ -243,19 +132,11 @@ jobs:
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           if [ "$BUILD_TYPE" = "release" ]; then
-            TASKS=(:app:lintRelease :app:testDebugUnitTest :app:assembleRelease --no-build-cache)
+            TASKS=(:app:lintRelease :app:assembleRelease -x :app:lintVitalRelease --no-build-cache)
           else
-            TASKS=(:app:lintDebug :app:testDebugUnitTest :app:assembleDebug --build-cache)
+            TASKS=(:app:lintDebug :app:assembleDebug --build-cache)
           fi
-          OPTIONS=(--no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE")
-          if ! ./gradlew :app:kspDebugKotlin --rerun "${TASKS[@]}" "${OPTIONS[@]}"; then
-            python3 .github/scripts/failed_tests.py warning || exit 1
-            echo "Only tests failed. Running all of them once more, a second failure stops the build."
-            if ! ./gradlew "${TASKS[@]}" "${OPTIONS[@]}"; then
-              python3 .github/scripts/failed_tests.py error || true
-              exit 1
-            fi
-          fi
+          ./gradlew :app:kspDebugKotlin --rerun "${TASKS[@]}" --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
           RAW_APK=$(find "app/build/outputs/apk/$BUILD_TYPE" -name "*.apk" | head -n 1)
           test -f "$RAW_APK"
           mkdir -p "$RUNNER_TEMP/handover"
@@ -299,9 +180,86 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  test:
+    name: Test (${{ matrix.share }} of 2)
+    needs: check
+    if: needs.check.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Read the Android SDK versions
+        id: sdk
+        run: bash .github/scripts/android_sdk.sh versions >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Android SDK
+        if: inputs.build_type != 'release'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/${{ steps.sdk.outputs.platform }}
+            ${{ env.ANDROID_HOME }}/build-tools/${{ steps.sdk.outputs.build_tools }}
+          key: android-sdk-${{ steps.sdk.outputs.platform }}-${{ steps.sdk.outputs.build_tools }}-${{ runner.os }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+        with:
+          cache-disabled: ${{ inputs.build_type == 'release' }}
+          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
+
+      - name: Install the Android SDK
+        env:
+          FRESH: ${{ inputs.build_type == 'release' && '--fresh' || '' }}
+        run: bash .github/scripts/android_sdk.sh install $FRESH
+
+      - name: Test
+        env:
+          VNAME: ${{ needs.check.outputs.version_name }}
+          VCODE: ${{ needs.check.outputs.version_code }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+          SHARE: ${{ matrix.share }}
+        run: |
+          python3 -I .github/scripts/test_share.py "$SHARE" 2 > "$RUNNER_TEMP/share"
+          mapfile -t TESTS < "$RUNNER_TEMP/share"
+          CACHE=--build-cache
+          if [ "$BUILD_TYPE" = "release" ]; then
+            CACHE=--no-build-cache
+          fi
+          run_tests() {
+            ./gradlew :app:testDebugUnitTest "${TESTS[@]}" "$CACHE" --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
+          }
+          if ! run_tests; then
+            python3 .github/scripts/failed_tests.py warning || exit 1
+            echo "Only tests failed. Running this half once more, a second failure stops the build."
+            if ! run_tests; then
+              python3 .github/scripts/failed_tests.py error || true
+              exit 1
+            fi
+          fi
+
   release:
     name: Sign and release
-    needs: [check, build]
+    needs: [check, build, test]
     if: inputs.build_type == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -646,7 +604,7 @@ jobs:
 
   prune-caches:
     name: Keep only the useful caches
-    needs: [check, build, release]
+    needs: [check, build, test, release]
     if: always() && needs.check.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10

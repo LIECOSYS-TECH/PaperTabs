@@ -15,6 +15,7 @@ import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 object AppLockSession {
     const val BRIEF_EXIT_MS = 10_000L
     const val VERIFY_MS = 60_000L
+    private const val SLEEP_MS = 1_000L
 
     private val _isUnlocked = MutableStateFlow(false)
     val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
@@ -24,13 +25,15 @@ object AppLockSession {
     private var openLockedNotes = 0
 
     private val handler by lazy { Handler(Looper.getMainLooper()) }
-    private val delayedHide = Runnable { hide() }
+    private val delayedHide = Runnable { hideWhatIsDue() }
     private val noteHolders = CopyOnWriteArraySet<() -> Boolean>()
     private val covers = CopyOnWriteArraySet<() -> Unit>()
     private val waitingForUnlock = ArrayDeque<() -> Unit>()
 
     private var briefExitUntil = 0L
-    private var hideDueAt = 0L
+    private var lockDueAt = 0L
+    private var notesDueAt = 0L
+    private var sleptBefore = 0L
 
     @Volatile
     var sealer: () -> Unit = { LockedNoteVault.seal() }
@@ -88,27 +91,54 @@ object AppLockSession {
         cancelDelayedHide()
         val appLock = FontStyleStore.appLockEnabled.value
         if (appLock) _isUnlocked.value = false
+        if (closeNotes() || appLock) covers.forEach { it() }
+    }
+
+    private fun closeNotes(): Boolean {
         var hidNote = false
         noteHolders.forEach { if (it()) hidNote = true }
         sealer()
-        if (appLock || hidNote) covers.forEach { it() }
+        return hidNote
     }
 
     fun onBackground() {
         DecryptCache.clear()
+        cancelDelayedHide()
         val now = SystemClock.elapsedRealtime()
-        val wait = briefExitUntil - now
-        if (wait <= 0L) {
+        val brief = (briefExitUntil - now).coerceAtLeast(0L)
+        val grace = if (FontStyleStore.appLockEnabled.value) FontStyleStore.lockAgain.value.graceMs else 0L
+        val wait = maxOf(brief, grace)
+        if (wait == 0L) {
             hide()
             return
         }
-        cancelDelayedHide()
-        hideDueAt = now + wait
-        handler.postDelayed(delayedHide, wait)
+        sleptBefore = sleptSoFar()
+        lockDueAt = if (wait == Long.MAX_VALUE) wait else now + wait
+        notesDueAt = now + brief
+        hideWhatIsDue()
     }
 
+    private fun hideWhatIsDue() {
+        val now = SystemClock.elapsedRealtime()
+        if (now >= lockDueAt || sleptSoFar() - sleptBefore > SLEEP_MS) {
+            hide()
+            return
+        }
+        if (now >= notesDueAt) {
+            notesDueAt = Long.MAX_VALUE
+            if (closeNotes()) covers.forEach { it() }
+        }
+        val next = minOf(notesDueAt, lockDueAt)
+        if (next != Long.MAX_VALUE) handler.postDelayed(delayedHide, next - now)
+    }
+
+    private fun sleptSoFar() = SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()
+
     fun onForeground() {
-        if (hideDueAt != 0L && SystemClock.elapsedRealtime() >= hideDueAt) hide()
+        if (lockDueAt != 0L) {
+            handler.removeCallbacks(delayedHide)
+            hideWhatIsDue()
+        }
         cancelDelayedHide()
         endBriefExit()
     }
@@ -118,7 +148,8 @@ object AppLockSession {
     }
 
     private fun cancelDelayedHide() {
-        hideDueAt = 0L
+        lockDueAt = 0L
+        notesDueAt = 0L
         handler.removeCallbacks(delayedHide)
     }
 }

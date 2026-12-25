@@ -1,5 +1,6 @@
 package xyz.liecosys.papertabs.data.security
 
+import xyz.liecosys.papertabs.R
 import java.io.File
 import java.security.SecureRandom
 import java.util.Random
@@ -46,7 +47,7 @@ class PassphraseMeterTest {
             val text = List(4) { words[random.nextInt(words.size)] }.joinToString(" ")
             if (text.length >= 12) assertTrue(text, meter.measure(text).tier != PassphraseTier.WEAK)
         }
-        assertEquals("Too short", meter.measure("short").label)
+        assertEquals(R.string.passphrase_short, meter.measure("short").label)
         assertEquals(PassphraseTier.EMPTY, meter.measure("").tier)
     }
 

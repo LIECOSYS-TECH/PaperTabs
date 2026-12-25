@@ -51,6 +51,7 @@ data class BackupSettingsDto(
     val defaultNoteColor: String? = null,
     val trashRetentionDays: Int? = null,
     val isListView: Boolean? = null,
+    val boardSort: String? = null,
     val hapticsEnabled: Boolean? = null,
     val tellsAfterDestruct: Boolean? = null
 )
@@ -75,7 +76,8 @@ data class BackupNoteDto(
     val folderId: Long? = null,
     val createdAt: Long,
     val updatedAt: Long,
-    val lines: List<BackupLineDto>
+    val lines: List<BackupLineDto>,
+    val placedAt: Long? = null
 )
 
 class TooLongForBackup(
@@ -84,6 +86,10 @@ class TooLongForBackup(
     val name: String,
     val isLocked: Boolean = false
 ) : Exception()
+
+class WrongPassphraseException(cause: Throwable) : IllegalArgumentException("The backup did not open", cause)
+
+class NewerBackupException(version: Int) : IllegalArgumentException("Backup version $version")
 
 object BackupCryptoManager {
 
@@ -196,6 +202,7 @@ object BackupCryptoManager {
                     item.note.destructNotifyMinutes?.let { put("destructNotifyMinutes", it) }
                     put("createdAt", item.note.createdAt)
                     put("updatedAt", item.note.updatedAt)
+                    item.note.placedAt?.let { put("placedAt", it) }
                     val linesArr = JSONArray()
                     item.sortedLines().forEach { line ->
                         linesArr.put(
@@ -239,6 +246,7 @@ object BackupCryptoManager {
                         settings.defaultNoteColor?.let { put("defaultNoteColor", it) }
                         settings.trashRetentionDays?.let { put("trashRetentionDays", it) }
                         settings.isListView?.let { put("isListView", it) }
+                        settings.boardSort?.let { put("boardSort", it) }
                         settings.hapticsEnabled?.let { put("hapticsEnabled", it) }
                         settings.tellsAfterDestruct?.let { put("tellsAfterDestruct", it) }
                     }
@@ -333,7 +341,7 @@ object BackupCryptoManager {
             }
             val version = json.optInt("version", 1)
             if (version < 1 || version > CURRENT_VERSION) {
-                throw IllegalArgumentException("Unsupported backup version ($version). Please update PaperTabs.")
+                throw NewerBackupException(version)
             }
 
             val arr = json.getJSONArray("notes")
@@ -382,7 +390,8 @@ object BackupCryptoManager {
                         folderId = if (obj.has("folderId") && !obj.isNull("folderId")) obj.optLong("folderId") else null,
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                         updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
-                        lines = lines
+                        lines = lines,
+                        placedAt = if (obj.has("placedAt") && !obj.isNull("placedAt")) obj.optLong("placedAt") else null
                     )
                 )
             }
@@ -393,7 +402,7 @@ object BackupCryptoManager {
                 folders.add(
                     BackupFolderDto(
                         id = fObj.optLong("id", 0L),
-                        name = cleanLine(fObj.optString("name", "Folder"), TextLimits.FOLDER),
+                        name = cleanLine(fObj.optString("name", ""), TextLimits.FOLDER),
                         parentId = if (fObj.has("parentId") && !fObj.isNull("parentId")) fObj.optLong("parentId") else null,
                         sortOrder = fObj.optInt("sortOrder", i),
                         createdAt = fObj.optLong("createdAt", System.currentTimeMillis())
@@ -413,6 +422,7 @@ object BackupCryptoManager {
                     defaultNoteColor = if (s.has("defaultNoteColor")) s.optString("defaultNoteColor") else null,
                     trashRetentionDays = if (s.has("trashRetentionDays")) s.optInt("trashRetentionDays") else null,
                     isListView = if (s.has("isListView")) s.optBoolean("isListView") else null,
+                    boardSort = if (s.has("boardSort")) s.optString("boardSort") else null,
                     hapticsEnabled = if (s.has("hapticsEnabled")) s.optBoolean("hapticsEnabled") else null,
                     tellsAfterDestruct = if (s.has("tellsAfterDestruct")) s.optBoolean("tellsAfterDestruct") else null
                 )
@@ -426,7 +436,7 @@ object BackupCryptoManager {
         } catch (e: IllegalArgumentException) {
             throw e
         } catch (e: Exception) {
-            throw IllegalArgumentException("Wrong passphrase or corrupted backup file.", e)
+            throw WrongPassphraseException(e)
         } finally {
             layer1?.fill(0)
             plaintext?.fill(0)

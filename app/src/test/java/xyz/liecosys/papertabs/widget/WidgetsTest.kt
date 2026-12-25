@@ -144,7 +144,7 @@ class WidgetsTest {
         }
         var decrypted = 0
         val board = offMain {
-            readBoard(loadStoredBoard(dao, WIDGET_MAX_NOTES)) { text, _ -> text.also { decrypted++ } }
+            readBoard(loadStoredBoard(dao, WIDGET_MAX_NOTES, byEdit = false)) { text, _ -> text.also { decrypted++ } }
         }
         assertEquals(500, board.total)
         assertEquals(WIDGET_MAX_NOTES * 2, decrypted)

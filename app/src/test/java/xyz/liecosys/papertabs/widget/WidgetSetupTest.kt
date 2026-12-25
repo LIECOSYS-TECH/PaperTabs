@@ -1,9 +1,10 @@
 package xyz.liecosys.papertabs.widget
 
+import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -43,7 +44,7 @@ class WidgetSetupTest {
                 WidgetSetup(9, isBoard = false, onSave = { id, alpha, theme -> saved = Triple(id, alpha, theme) }, load = { notes })
             }
         }
-        rule.waitUntil { rule.onAllNodes(hasText("line 2")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitFor { rule.onAllNodes(hasText("line 2")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("60%").assertIsDisplayed()
         rule.onNodeWithText("Dark").performClick()
         rule.onNodeWithText("Save").performClick()

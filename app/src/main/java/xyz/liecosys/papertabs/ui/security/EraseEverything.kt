@@ -5,8 +5,7 @@ import android.content.Context
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,9 +25,9 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 object BackupRecord {
     private const val KEY_LAST_BACKUP = "last_backup_at"
@@ -52,7 +51,7 @@ fun eraseSummary(context: Context, notes: Int, trashed: Int, lastBackupAt: Long?
     val backup = if (lastBackupAt != null) {
         val zone = ZoneId.systemDefault()
         val sameYear = Instant.ofEpochMilli(lastBackupAt).atZone(zone).year == LocalDate.now(zone).year
-        val day = DateUtils.formatDateTime(
+        val day = dateText(
             context,
             lastBackupAt,
             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or
@@ -89,7 +88,6 @@ fun EraseEverythingDialog(activity: ComponentActivity, onBackUp: () -> Unit, onD
     val scope = rememberCoroutineScope()
     var erasing by remember { mutableStateOf(false) }
     PaperAlertDialog(
-        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = { if (!erasing) onDismiss() },
@@ -102,6 +100,7 @@ fun EraseEverythingDialog(activity: ComponentActivity, onBackUp: () -> Unit, onD
         },
         confirmButton = {
             PaperButton(
+                destructive = true,
                 modifier = Modifier.ignoreCoveredTouches(),
                 enabled = !erasing,
                 onClick = {
@@ -109,7 +108,7 @@ fun EraseEverythingDialog(activity: ComponentActivity, onBackUp: () -> Unit, onD
                     scope.launch { eraseEverythingAndQuit(activity) }
                 }
             ) {
-                Text(stringResource(R.string.erase_everything), color = PaperPalette.DeleteIconTint)
+                Text(stringResource(R.string.erase_everything))
             }
         }
     )

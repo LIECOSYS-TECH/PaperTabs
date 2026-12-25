@@ -1,5 +1,9 @@
 package xyz.liecosys.papertabs.support
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
 import xyz.liecosys.papertabs.data.repository.DecryptCache
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
@@ -10,10 +14,21 @@ private fun clearInstance(owner: Class<*>): Any? {
 }
 
 fun forgetVault() {
+    stopAll()
     DecryptCache.clear()
     clearInstance(NoteCryptoVault::class.java)
 }
 
+private val running = mutableListOf<ViewModel>()
+
+fun <T : ViewModel> stopAtEnd(model: T): T = model.also(running::add)
+
+private fun stopAll() {
+    offMain { running.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }
+    running.clear()
+}
+
 fun forgetDatabase() {
+    stopAll()
     (clearInstance(PaperTabsDatabase::class.java) as PaperTabsDatabase?)?.close()
 }

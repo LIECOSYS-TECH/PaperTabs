@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.PaperTabs" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#FF191714</item>
-        <item name="android:windowSplashScreenBackground">#FF191714</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_paper</item>
+        <item name="android:windowBackground">@color/paper_canvas</item>
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_blue</item>
     </style>
 
     <style name="Theme.PaperTabs.TranslucentOverlay" parent="android:Theme.Material.NoActionBar">
@@ -14,7 +12,5 @@
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:backgroundDimAmount">0</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

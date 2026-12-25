@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import xyz.liecosys.papertabs.ui.components.brandDrawn
+import androidx.compose.ui.graphics.luminance
+import android.text.Spanned
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -18,16 +21,13 @@ import android.util.LruCache
 import android.util.TypedValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.content.res.ResourcesCompat
 import androidx.glance.ColorFilter
 import androidx.glance.unit.ColorProvider
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 import kotlin.math.floor
-import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
+import xyz.liecosys.papertabs.ui.theme.PaperTypefaces
 
 private const val CACHE_BYTES = 6 * 1024 * 1024
 private const val MAX_CHARS = 2_000
@@ -39,7 +39,6 @@ internal data class TextLook(
     val widthDp: Float,
     val maxLines: Int = 1,
     val isBold: Boolean = false,
-    val isItalic: Boolean = false,
     val isStruck: Boolean = false,
     val isCentered: Boolean = false
 )
@@ -64,8 +63,6 @@ internal class PictureBudget(private var left: Int = BYTES) {
 
 object WidgetTextRenderer {
 
-    private val typefaceCache = ConcurrentHashMap<String, Typeface>()
-
     private val pictures = object : LruCache<String, TextPicture>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: TextPicture): Int = value.bitmap.allocationByteCount
     }
@@ -74,43 +71,32 @@ object WidgetTextRenderer {
 
     fun forget() = pictures.evictAll()
 
-    fun loadTypeface(context: Context, bold: Boolean = false): Typeface {
-        FontStyleStore.init(context)
-        val style = FontStyleStore.currentStyle.value
-        val key = "${style.key}:$bold"
-        typefaceCache[key]?.let { return it }
-        val resId = when (style) {
-            PaperFontStyle.COMIC_NEUE -> if (bold) R.font.comic_neue_bold else R.font.comic_neue_regular
-            PaperFontStyle.CLEAN_SANS -> if (bold) R.font.plus_jakarta_bold else R.font.plus_jakarta_regular
-            PaperFontStyle.HANDWRITING -> if (bold) R.font.caveat_bold else R.font.caveat_regular
-        }
-        val tf = ResourcesCompat.getFont(context, resId) ?: Typeface.DEFAULT
-        typefaceCache[key] = tf
-        return tf
-    }
-
     internal fun draw(context: Context, text: String, look: TextLook): TextPicture {
         val metrics = context.resources.displayMetrics
-        val sizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, look.sizeSp, metrics)
-        val typeface = loadTypeface(context, look.isBold)
-        val key = "${sha256(text)}|${FontStyleStore.currentStyle.value.key}|$sizePx|${metrics.density}|$look"
+        FontStyleStore.init(context)
+        val style = FontStyleStore.currentStyle.value
+        val sizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, look.sizeSp * PaperTypefaces.scaleOf(style), metrics)
+        val typeface = PaperTypefaces.of(context, style, look.isBold)
+        val key = "${sha256(text)}|${style.key}|$sizePx|${metrics.density}|$look"
         pictures.get(key)?.let { return it }
-        return drawNew(text.take(MAX_CHARS), look, sizePx, metrics.density, typeface).also { pictures.put(key, it) }
+        val shown = text.take(MAX_CHARS)
+        val drawn = brandDrawn(context, shown, night = look.color.luminance() > 0.5f, PaperTypefaces.scaleOf(style))
+        return drawNew(shown, drawn, look, sizePx, metrics.density, typeface).also { pictures.put(key, it) }
     }
 
-    private fun drawNew(text: String, look: TextLook, sizePx: Float, density: Float, face: Typeface): TextPicture {
-        val hasEmoji = hasEmoji(text)
+    private fun drawNew(text: String, drawn: CharSequence, look: TextLook, sizePx: Float, density: Float, face: Typeface): TextPicture {
+        val hasColors = drawn is Spanned || hasEmoji(text)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (hasEmoji) look.color.toArgb() else android.graphics.Color.BLACK
+            color = if (hasColors) look.color.toArgb() else android.graphics.Color.BLACK
             textSize = sizePx
             typeface = face
-            textSkewX = if (look.isItalic) -0.2f else 0f
             isStrikeThruText = look.isStruck
         }
         val layout = StaticLayout.Builder
-            .obtain(text, 0, text.length, paint, (look.widthDp * density).toInt().coerceAtLeast(32))
+            .obtain(drawn, 0, drawn.length, paint, (look.widthDp * density).toInt().coerceAtLeast(32))
             .setAlignment(if (look.isCentered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(false)
+            .setUseLineSpacingFromFallbacks(true)
             .setMaxLines(look.maxLines)
             .setEllipsize(TextUtils.TruncateAt.END)
             .build()
@@ -120,7 +106,7 @@ object WidgetTextRenderer {
         val bitmap = Bitmap.createBitmap(
             (right - left).toInt().coerceAtLeast(0) + 4,
             layout.height + 4,
-            if (hasEmoji) Bitmap.Config.ARGB_8888 else Bitmap.Config.ALPHA_8
+            if (hasColors) Bitmap.Config.ARGB_8888 else Bitmap.Config.ALPHA_8
         )
         Canvas(bitmap).apply {
             translate(-left + 1f, 2f)

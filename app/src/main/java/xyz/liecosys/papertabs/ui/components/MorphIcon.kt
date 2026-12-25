@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -24,8 +29,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.isSpecified
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -51,7 +54,7 @@ fun MorphIcon(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     tint: Color = Color.Black,
-    strokeWidth: Dp = Dp.Unspecified,
+    strokeWidth: Dp = ICON_STROKE.dp,
     springSpec: SpringSpec<Float> = spring(
         dampingRatio = 0.85f,
         stiffness = 2800f
@@ -98,7 +101,9 @@ fun MorphIcon(
         modifier
     }
 
-    Canvas(modifier = semanticsMod) {
+    val isMirrored = icon === PaperIcons.MorphBackArrow && LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    Canvas(modifier = if (isMirrored) semanticsMod.graphicsLayer { this.scaleX = -1f } else semanticsMod) {
         val t = progress.value.coerceIn(0f, 1f)
         val rendered = if (t >= 0.999f) {
             cachedToResampled
@@ -111,7 +116,7 @@ fun MorphIcon(
         val scaleX = size.width / toIcon.viewportSize
         val scaleY = size.height / toIcon.viewportSize
         val strokeStyle = Stroke(
-            width = if (strokeWidth.isSpecified) strokeWidth.toPx() else size.minDimension * ICON_STROKE / toIcon.viewportSize,
+            width = strokeWidth.toPx(),
             cap = StrokeCap.Round,
             join = StrokeJoin.Round
         )

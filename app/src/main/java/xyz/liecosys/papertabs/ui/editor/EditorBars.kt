@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.ui.platform.LocalContext
+import xyz.liecosys.papertabs.ui.components.momentText
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
@@ -26,7 +31,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -90,7 +96,7 @@ internal fun EditorTopRow(
 internal fun RowScope.EditedLabel(text: String, onClick: () -> Unit) {
     Text(
         text = text,
-        fontSize = PaperTokens.TextSmall,
+        style = MaterialTheme.typography.bodySmall,
         color = PaperPalette.MutedOliveTaupe,
         textAlign = TextAlign.Center,
         maxLines = 2,
@@ -100,16 +106,16 @@ internal fun RowScope.EditedLabel(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun RowScope.SaveWarning(text: String, onUnlock: (() -> Unit)?) {
+internal fun RowScope.SaveWarning(text: String, action: String, onAction: () -> Unit) {
     Text(
         text = text,
-        fontSize = PaperTokens.TextSmall,
+        style = MaterialTheme.typography.bodySmall,
         color = PaperPalette.DeleteIconTint,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f, fill = false)
     )
-    if (onUnlock != null) PaperButton(onClick = onUnlock, well = PaperPalette.NoteWell) { Text(stringResource(R.string.unlock_to_save)) }
+    PaperButton(onClick = onAction, well = PaperPalette.NoteWell) { Text(action) }
 }
 
 internal class ToolbarActions(
@@ -164,22 +170,20 @@ internal fun EditorToolbar(
                 Tool(PaperIcons.MorphUndoArrow, stringResource(R.string.undo), actions.undo, enabled = state.canUndo)
                 Tool(PaperIcons.MorphRedoArrow, stringResource(R.string.redo), actions.redo, enabled = state.canRedo)
                 Tool(
-                    icon = when (lineType) {
-                        NoteLineEntity.TYPE_CHECKBOX -> PaperIcons.MorphChecklistOn
-                        NoteLineEntity.TYPE_BULLET -> PaperIcons.MorphBulletList
-                        NoteLineEntity.TYPE_NUMBER -> PaperIcons.MorphNumberList
-                        else -> PaperIcons.MorphChecklistOff
-                    },
+                    icon = lineTypeIcon(lineType),
                     label = stringResource(R.string.line_type),
                     onClick = actions.changeLineType,
-                    enabled = lineType != null
+                    enabled = lineType != null,
+                    state = lineType?.let { stringResource(lineTypeName(it)) },
+                    clickLabel = stringResource(R.string.change)
                 )
                 Tool(PaperIcons.MorphPalette, stringResource(R.string.color), actions.showColors, isOn = showsColors)
                 Tool(
                     icon = if (state.reminderAt != null) PaperIcons.MorphBellActive else PaperIcons.MorphBell,
                     label = stringResource(R.string.reminder),
                     onClick = actions.openReminder,
-                    isOn = state.reminderAt != null
+                    isOn = state.reminderAt != null,
+                    state = state.reminderAt?.let { stringResource(R.string.reminder_set_for, momentText(LocalContext.current, it)) }
                 )
                 Tool(
                     icon = if (state.isPinned) PaperIcons.MorphPinOn else PaperIcons.MorphPinOff,
@@ -206,27 +210,59 @@ private fun RowScope.Tool(
     label: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    isOn: Boolean = false
+    isOn: Boolean = false,
+    state: String? = null,
+    clickLabel: String? = null
 ) {
     val fill by animateColorAsState(
-        if (isOn) PaperPalette.ChecklistActiveBg else PaperPalette.ChecklistActiveBg.copy(alpha = 0f), PaperMotion.fade(), label = "toolFill"
+        if (isOn) PaperPalette.ChosenFill else PaperPalette.ChosenFill.copy(alpha = 0f), PaperMotion.fade(), label = "toolFill"
     )
     PaperTapSurface(
         onClick = onClick,
         enabled = enabled,
         pressScale = 0.88f,
+        onClickLabel = clickLabel,
         shape = RoundedCornerShape(50),
         color = fill,
-        outer = Modifier.weight(1f).height(PaperTokens.Touch).padding(vertical = 5.dp),
+        outer = Modifier.semantics { if (state != null) stateDescription = state }.weight(1f).height(PaperTokens.Touch).padding(vertical = 5.dp),
         modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 2.dp).alpha(if (enabled) 1f else PALE)
     ) {
         MorphIcon(
             icon,
             contentDescription = label,
-            tint = if (isOn) PaperPalette.ChecklistActiveTint else PaperPalette.PrimaryInk,
+            tint = if (isOn) PaperPalette.AccentTint else PaperPalette.PrimaryInk,
             modifier = Modifier.size(PaperTokens.IconMedium)
         )
     }
+}
+
+internal fun lineTypeName(lineType: String): Int = when (lineType) {
+    NoteLineEntity.TYPE_CHECKBOX -> R.string.line_checklist
+    NoteLineEntity.TYPE_BULLET -> R.string.line_bullets
+    NoteLineEntity.TYPE_NUMBER -> R.string.line_numbers
+    else -> R.string.line_text
+}
+
+internal fun lineTypeIcon(lineType: String?): MorphIconData = when (lineType) {
+    NoteLineEntity.TYPE_CHECKBOX -> PaperIcons.MorphChecklistOn
+    NoteLineEntity.TYPE_BULLET -> PaperIcons.MorphBulletList
+    NoteLineEntity.TYPE_NUMBER -> PaperIcons.MorphNumberList
+    else -> PaperIcons.MorphChecklistOff
+}
+
+@Composable
+internal fun LineMenuRows(lineType: String?, onType: (String) -> Unit, onDelete: () -> Unit) {
+    listOf(NoteLineEntity.TYPE_CHECKBOX, NoteLineEntity.TYPE_BULLET, NoteLineEntity.TYPE_NUMBER, NoteLineEntity.TYPE_TEXT).forEach { type ->
+        PaperMenuRow(
+            text = stringResource(lineTypeName(type)),
+            icon = if (type == NoteLineEntity.TYPE_TEXT) PaperIcons.MorphTextPage else lineTypeIcon(type),
+            onClick = { onType(type) },
+            modifier = Modifier.semantics { selected = type == lineType },
+            tint = if (type == lineType) PaperPalette.AccentTint else PaperPalette.PrimaryInk
+        )
+    }
+    PaperMenuLine()
+    PaperMenuRow(stringResource(R.string.delete_line), PaperIcons.MorphTrashIdle, onDelete, tint = PaperPalette.DeleteIconTint)
 }
 
 internal class EditorMenuActions(
@@ -240,7 +276,7 @@ internal class EditorMenuActions(
 )
 
 @Composable
-internal fun EditorMenuRows(state: NoteEditorUiState, showsLock: Boolean, actions: EditorMenuActions) {
+internal fun EditorMenuRows(state: NoteEditorUiState, showsLock: Boolean, hasText: Boolean, actions: EditorMenuActions) {
     if (showsLock) {
         PaperMenuRow(
             text = stringResource(if (state.isLocked) R.string.unlock_note else R.string.lock_note),
@@ -249,7 +285,7 @@ internal fun EditorMenuRows(state: NoteEditorUiState, showsLock: Boolean, action
         )
     }
     PaperMenuRow(stringResource(R.string.move_to_folder), PaperIcons.MorphFolder, actions.move)
-    PaperMenuRow(stringResource(R.string.share_or_export), PaperIcons.MorphShare, actions.share)
+    PaperMenuRow(stringResource(R.string.share_or_export), PaperIcons.MorphShare, actions.share, enabled = hasText)
     PaperMenuRow(
         text = stringResource(R.string.self_destruct_timer),
         icon = PaperIcons.MorphFuse,
@@ -263,8 +299,9 @@ internal fun EditorMenuRows(state: NoteEditorUiState, showsLock: Boolean, action
 }
 
 @Composable
-internal fun ShareMenuRows(onText: () -> Unit, onPicture: () -> Unit, onMarkdown: () -> Unit, onPlainText: () -> Unit) {
+internal fun ShareMenuRows(onText: () -> Unit, onCopy: () -> Unit, onPicture: () -> Unit, onMarkdown: () -> Unit, onPlainText: () -> Unit) {
     PaperMenuRow(stringResource(R.string.share_text), PaperIcons.MorphShare, onText)
+    PaperMenuRow(stringResource(R.string.copy_text), PaperIcons.MorphDuplicate, onCopy)
     PaperMenuRow(stringResource(R.string.share_picture), PaperIcons.MorphPicture, onPicture)
     PaperMenuRow(stringResource(R.string.save_markdown), PaperIcons.MorphExportFile, onMarkdown)
     PaperMenuRow(stringResource(R.string.save_plain_text), PaperIcons.MorphTextPage, onPlainText)

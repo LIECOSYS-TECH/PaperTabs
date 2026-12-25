@@ -20,5 +20,11 @@ data class NoteWithLines(
     @Ignore
     var isSealed: Boolean = false
 
+    @Ignore
+    var isPreview: Boolean = false
+
+    @Ignore
+    var goneFolder: String? = null
+
     fun sortedLines(): List<NoteLineEntity> = lines.sortedBy { it.lineOrder }
 }

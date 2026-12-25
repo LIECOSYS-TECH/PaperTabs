@@ -1,10 +1,11 @@
 package xyz.liecosys.papertabs
 
+import xyz.liecosys.papertabs.support.waitFor
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -62,7 +63,7 @@ class ScreenChangeTest {
 
     private fun has(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
-    private fun isNoteOpen() = rule.onAllNodesWithContentDescription("Reorder line").fetchSemanticsNodes().isNotEmpty()
+    private fun isNoteOpen() = rule.onAllNodesWithContentDescription("Line type").fetchSemanticsNodes().isNotEmpty()
 
     private fun fill(count: Int) = offMain {
         repeat(count) { n ->
@@ -73,7 +74,7 @@ class ScreenChangeTest {
     }
 
     private fun board(newest: Int = 0, check: () -> Unit) = ActivityScenario.launch(MainActivity::class.java).use {
-        rule.waitUntil(20_000) { has("Note $newest") }
+        rule.waitFor(20_000) { has("Note $newest") }
         rule.waitForIdle()
         check()
     }
@@ -84,8 +85,7 @@ class ScreenChangeTest {
         shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream("SNBK1".toByteArray() + ByteArray(200)) }
         val view = Intent(Intent.ACTION_VIEW).setClass(app, MainActivity::class.java).setDataAndType(uri, "application/octet-stream")
         ActivityScenario.launch<MainActivity>(view).use {
-            rule.waitUntil(20_000) { has("New PaperTab") }
-            rule.waitUntil(10_000) { rule.onAllNodesWithText("Next you see what is in the backup", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitFor(20_000) { rule.onAllNodesWithText("Next you see what is in the backup", substring = true).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 
@@ -110,7 +110,7 @@ class ScreenChangeTest {
         board {
             val card = rule.onNodeWithText("Note 0").fetchSemanticsNode().boundsInRoot.center
             rule.onNodeWithText("Note 0").performClick()
-            rule.waitUntil(20_000) { isNoteOpen() }
+            rule.waitFor(20_000) { isNoteOpen() }
             rule.waitForIdle()
             rule.mainClock.autoAdvance = false
             rule.onNodeWithContentDescription("Back").performClick()
@@ -131,7 +131,7 @@ class ScreenChangeTest {
         board {
             val bar = rule.onAllNodesWithText("Search notes").onFirst().fetchSemanticsNode().boundsInRoot.center
             rule.onNodeWithText("Note 0").performClick()
-            rule.waitUntil(20_000) { isNoteOpen() }
+            rule.waitFor(20_000) { isNoteOpen() }
             rule.waitForIdle()
             rule.mainClock.autoAdvance = false
             rule.onNodeWithContentDescription("Back").performClick()
@@ -150,7 +150,7 @@ class ScreenChangeTest {
         fill(1)
         board {
             rule.onNodeWithText("Note 0").performClick()
-            rule.waitUntil(20_000) { isNoteOpen() }
+            rule.waitFor(20_000) { isNoteOpen() }
             rule.onNodeWithContentDescription("More options").performClick()
             rule.waitForIdle()
             rule.onNodeWithText("Share or export").performClick()

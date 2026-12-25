@@ -1,14 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import android.app.admin.DevicePolicyManager
+import xyz.liecosys.papertabs.ui.components.plainError
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
-import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +61,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +86,7 @@ import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
 import xyz.liecosys.papertabs.ui.components.SheetExit
+import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.paperSelected
@@ -115,6 +112,7 @@ fun BackupRestoreDialog(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     val boardState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lockedCount = remember(boardState.notes) { boardState.notes.count { it.note.isLocked } }
     val hasLockedNotes = remember(boardState.notes) {
         boardState.notes.any { it.note.isLocked }
     }
@@ -148,7 +146,7 @@ fun BackupRestoreDialog(
 
     val meter by produceState<PassphraseMeter?>(null) { value = PassphraseMeter.load(context) }
     val strength = remember(passphrase, meter) {
-        meter?.measure(passphrase) ?: PassphraseStrength(PassphraseTier.EMPTY, 0f, "", null)
+        meter?.measure(passphrase) ?: PassphraseStrength(PassphraseTier.EMPTY, 0f, null, null)
     }
     val strengthProgress by animateFloatAsState(
         targetValue = strength.score,
@@ -197,8 +195,8 @@ fun BackupRestoreDialog(
         BiometricHelper.withLockedNotesOpen(
             activity = context as? FragmentActivity,
             needed = hasLockedNotes,
-            title = "Verify Export",
-            subtitle = "Confirm identity to export locked notes",
+            title = resources.getString(R.string.export_locked_title),
+            subtitle = resources.getString(R.string.verify_backup_locked),
             onReady = { viewModel.backup.prepare(passphrase) },
             onDenied = { errorText = it }
         )
@@ -210,19 +208,19 @@ fun BackupRestoreDialog(
         val normalizedConfirm = BackupCryptoManager.normalizePassphrase(confirmPassphrase)
         when {
             normalizedPass.length < BackupCryptoManager.MIN_PASSPHRASE_LENGTH ->
-                errorText = "Use at least ${BackupCryptoManager.MIN_PASSPHRASE_LENGTH} characters."
+                errorText = resources.getString(R.string.passphrase_at_least, BackupCryptoManager.MIN_PASSPHRASE_LENGTH)
             meter == null -> Unit
             strength.tier == PassphraseTier.WEAK ->
                 errorText = weakText
             normalizedPass != normalizedConfirm ->
-                errorText = "Passphrases don't match."
+                errorText = resources.getString(R.string.passphrases_differ)
             else -> build()
         }
     }
     val openBackup: () -> Unit = openBackup@{
         val uri = pendingImportUri ?: return@openBackup
         if (importPassphrase.isEmpty()) {
-            errorText = "Enter your backup passphrase."
+            errorText = resources.getString(R.string.enter_passphrase)
         } else {
             errorText = null
             viewModel.backup.open(context.applicationContext, uri, importPassphrase)
@@ -274,7 +272,7 @@ fun BackupRestoreDialog(
                         tooLong = problem
                         errorText = tooLongText(resources, problem)
                     }
-                    else -> errorText = problem.message ?: "Wrong passphrase or invalid file."
+                    else -> errorText = plainError(resources, problem)
                 }
             }
             BackupStage.Done -> {
@@ -307,7 +305,6 @@ fun BackupRestoreDialog(
     }
 
     PaperAlertDialog(
-        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = { if (!isBusy) close() },
@@ -318,17 +315,14 @@ fun BackupRestoreDialog(
         title = {
             Text(
                 text = when (mode) {
-                    BackupMode.MENU -> "Offline Encrypted Backup"
-                    BackupMode.LOCKED_WARNING -> "Locked Notes Included"
-                    BackupMode.EXPORT -> "Set Backup Passphrase"
-                    BackupMode.IMPORT -> "Enter Backup Passphrase"
+                    BackupMode.MENU -> stringResource(R.string.backup_and_restore)
+                    BackupMode.LOCKED_WARNING -> stringResource(R.string.locked_included)
+                    BackupMode.EXPORT -> stringResource(R.string.choose_passphrase)
+                    BackupMode.IMPORT -> stringResource(R.string.type_passphrase)
                     BackupMode.CHOOSE -> stringResource(R.string.restore_title)
                     BackupMode.LOCKED_IN_BACKUP -> stringResource(R.string.locked_in_backup_title)
                 },
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 20.sp,
-                    color = PaperPalette.PrimaryInk
-                )
+                style = MaterialTheme.typography.titleLarge.copy(color = PaperPalette.PrimaryInk)
             )
         },
         text = {
@@ -341,11 +335,8 @@ fun BackupRestoreDialog(
                 when (mode) {
                     BackupMode.MENU -> {
                         Text(
-                            text = "Protected with Argon2id + XChaCha20-Poly1305 + AES-256-GCM. Active and locked notes are included; Trash is not backed up.",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
+                            text = stringResource(R.string.backup_about),
+                            style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe)
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(
@@ -353,7 +344,7 @@ fun BackupRestoreDialog(
                                 .fillMaxWidth()
                                 .paperPress(pressScale = 0.96f) {
                                     if (!hasAnythingToBackup) {
-                                        errorText = "Nothing to back up — no notes, folders, or custom settings found."
+                                        errorText = resources.getString(R.string.nothing_to_back_up)
                                         return@paperPress
                                     }
                                     showPassphrase = false
@@ -372,21 +363,21 @@ fun BackupRestoreDialog(
                                 icon = PaperIcons.MorphBackup,
                                 contentDescription = null,
                                 tint = PaperPalette.AccentTint,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(PaperTokens.IconLarge)
                             )
                             Column {
                                 Text(
-                                    text = "Export encrypted backup (.ptabs)",
-                                    fontWeight = FontWeight.Medium,
+                                    text = stringResource(R.string.make_backup),
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = PaperPalette.PrimaryInk
                                 )
                                 Text(
                                     text = when {
-                                        !hasAnythingToBackup -> "Nothing to back up yet"
-                                        hasLockedNotes -> "Includes locked notes & settings · requires verification"
-                                        else -> "Save active notes, folders & settings to a locked file"
+                                        !hasAnythingToBackup -> stringResource(R.string.nothing_to_back_up)
+                                        hasLockedNotes -> stringResource(R.string.backup_with_locked)
+                                        else -> stringResource(R.string.backup_without_locked)
                                     },
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = PaperPalette.MutedOliveTaupe
                                 )
                             }
@@ -411,17 +402,17 @@ fun BackupRestoreDialog(
                                 icon = PaperIcons.MorphRestoreArrow,
                                 contentDescription = null,
                                 tint = PaperPalette.PrimaryInk,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(PaperTokens.IconLarge)
                             )
                             Column {
                                 Text(
-                                    text = "Restore from backup file",
-                                    fontWeight = FontWeight.Medium,
+                                    text = stringResource(R.string.restore_from_file),
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = PaperPalette.PrimaryInk
                                 )
                                 Text(
-                                    text = "Decrypt and import notes & settings from a .ptabs file",
-                                    fontSize = 12.sp,
+                                    text = stringResource(R.string.restore_from_file_about),
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = PaperPalette.MutedOliveTaupe
                                 )
                             }
@@ -430,31 +421,25 @@ fun BackupRestoreDialog(
                             Text(
                                 text = err,
                                 color = PaperPalette.DeleteIconTint,
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
 
                     BackupMode.LOCKED_WARNING -> {
                         Text(
-                            text = "Your board contains one or more locked notes. Exporting a full app backup will include those locked notes inside the passphrase-encrypted .ptabs archive.",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
-                                color = PaperPalette.PrimaryInk
-                            )
+                            text = pluralStringResource(R.plurals.locked_in_new_backup, lockedCount, lockedCount),
+                            style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.PrimaryInk)
                         )
                         Text(
-                            text = "Verify your identity with biometrics or device PIN to continue.",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
+                            text = stringResource(R.string.verify_to_continue),
+                            style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe)
                         )
                         errorText?.let { err ->
                             Text(
                                 text = err,
                                 color = PaperPalette.DeleteIconTint,
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
@@ -462,7 +447,7 @@ fun BackupRestoreDialog(
                     BackupMode.EXPORT -> {
                         Text(
                             text = stringResource(R.string.passphrase_write_down),
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = PaperPalette.PrimaryInk
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -526,29 +511,29 @@ fun BackupRestoreDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(6.dp)
-                                            .clip(RoundedCornerShape(5.dp))
+                                            .clip(RoundedCornerShape(50))
                                             .background(PaperPalette.CanvasWell)
-                                            .paperBorder(1.dp, PaperPalette.ControlBorder, RoundedCornerShape(5.dp))
+                                            .paperBorder(1.dp, PaperPalette.ControlBorder, RoundedCornerShape(50))
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(strengthProgress.coerceIn(0f, 1f))
                                                 .fillMaxHeight()
-                                                .clip(RoundedCornerShape(5.dp))
+                                                .clip(RoundedCornerShape(50))
                                                 .background(strengthColor)
                                         )
                                     }
                                     Text(
-                                        text = strength.label,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = strength.label?.let { stringResource(it) }.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
                                         color = strengthColor
                                     )
                                 }
                                 strength.warning?.let { warning ->
                                     Text(
-                                        text = warning,
-                                        fontSize = 12.sp,
+                                        text = stringResource(warning),
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = PaperPalette.MutedOliveTaupe
                                     )
                                 }
@@ -558,7 +543,7 @@ fun BackupRestoreDialog(
                         PassphraseField(
                             value = confirmPassphrase,
                             onValueChange = { confirmPassphrase = it; errorText = null },
-                            label = "Confirm passphrase",
+                            label = stringResource(R.string.repeat_passphrase),
                             isShown = showConfirmPassphrase,
                             onShownChange = { showConfirmPassphrase = it },
                             enabled = !isBusy,
@@ -571,7 +556,7 @@ fun BackupRestoreDialog(
                             Text(
                                 text = err,
                                 color = PaperPalette.DeleteIconTint,
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                         tooLong?.let { problem ->
@@ -592,11 +577,11 @@ fun BackupRestoreDialog(
                             text = stringResource(
                                 if (hasScreenLock) R.string.locked_in_backup_verify else R.string.locked_in_backup_no_lock
                             ),
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = PaperPalette.PrimaryInk
                         )
                         errorText?.let { err ->
-                            Text(text = err, color = PaperPalette.DeleteIconTint, fontSize = 12.sp)
+                            Text(text = err, color = PaperPalette.DeleteIconTint, style = MaterialTheme.typography.bodySmall)
                         }
                         PaperButton(
                             primary = true,
@@ -605,8 +590,7 @@ fun BackupRestoreDialog(
                                 if (BiometricHelper.canAuthenticate(context)) {
                                     unlockAndRestore()
                                 } else {
-                                    AppLockSession.beginBriefExit()
-                                    openScreenLockSettings(context)
+                                    BiometricHelper.openScreenLockSettings(context)
                                 }
                             }
                         ) {
@@ -623,26 +607,26 @@ fun BackupRestoreDialog(
 
                     BackupMode.CHOOSE -> {
                         (stage as? BackupStage.Opened)?.let { RestoreChoices(it.preview, choice) { changed -> choice = changed } }
-                        errorText?.let { err -> Text(text = err, color = PaperPalette.DeleteIconTint, fontSize = 12.sp) }
+                        errorText?.let { err -> Text(text = err, color = PaperPalette.DeleteIconTint, style = MaterialTheme.typography.bodySmall) }
                     }
 
                     BackupMode.IMPORT -> {
                         Text(
-                            text = "Next you see what is in the backup. Your app lock and screen protection settings stay as they are on this phone.",
+                            text = stringResource(R.string.import_next),
                             color = PaperPalette.MutedOliveTaupe,
-                            fontSize = 12.sp
+                            style = MaterialTheme.typography.bodySmall
                         )
                         if (!BiometricHelper.canAuthenticate(context)) {
                             Text(
-                                text = "This phone has no screen lock or biometrics set up, so app lock and locked notes cannot protect anything until you set one up in Android settings.",
+                                text = stringResource(R.string.import_no_lock),
                                 color = PaperPalette.DeleteIconTint,
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                         PassphraseField(
                             value = importPassphrase,
                             onValueChange = { importPassphrase = it; errorText = null },
-                            label = "Backup passphrase",
+                            label = stringResource(R.string.backup_passphrase),
                             isShown = showImportPassphrase,
                             onShownChange = { showImportPassphrase = it },
                             enabled = !isBusy,
@@ -656,7 +640,7 @@ fun BackupRestoreDialog(
                             Text(
                                 text = err,
                                 color = PaperPalette.DeleteIconTint,
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
@@ -673,8 +657,8 @@ fun BackupRestoreDialog(
                             if (activity != null && BiometricHelper.canAuthenticate(context)) {
                                 BiometricHelper.authenticate(
                                     activity = activity,
-                                    title = "Verify Export",
-                                    subtitle = "Confirm identity to export locked notes",
+                                    title = resources.getString(R.string.export_locked_title),
+                                    subtitle = resources.getString(R.string.verify_backup_locked),
                                     requireLockedKey = true,
                                     onSuccess = {
                                         errorText = null
@@ -683,13 +667,11 @@ fun BackupRestoreDialog(
                                     onError = { msg -> errorText = msg }
                                 )
                             } else {
-                                errorText = BiometricHelper.unavailableReason(
-                                    BiometricHelper.getAuthStatus(context)
-                                )
+                                errorText = BiometricHelper.unavailableReason(context)
                             }
                         }
                     ) {
-                        Text("Verify & Continue")
+                        Text(stringResource(R.string.go_on))
                     }
                 }
                 BackupMode.EXPORT -> {
@@ -718,20 +700,15 @@ fun BackupRestoreDialog(
                     PaperButton(
                         onClick = goBack
                     ) {
-                        Text("Back")
+                        Text(stringResource(R.string.back))
                     }
                 }
                 PaperButton(enabled = !isBusy, onClick = close) {
-                    Text("Close")
+                    Text(stringResource(R.string.close))
                 }
             }
         }
     )
-}
-
-private fun openScreenLockSettings(context: Context) {
-    runCatching { context.startActivity(Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD)) }
-        .recoverCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
 }
 
 @Composable
@@ -739,7 +716,7 @@ private fun OuterSpaceNote(passphrase: String) {
     if (!hasOuterSpace(passphrase)) return
     Text(
         text = stringResource(R.string.passphrase_outer_space),
-        fontSize = 12.sp,
+        style = MaterialTheme.typography.bodySmall,
         color = PaperPalette.DeleteIconTint
     )
 }
@@ -761,10 +738,9 @@ private fun RestoreChoices(preview: BackupPreview, choice: RestoreChoice, onChan
     ).joinToString(" \u00B7 ")
     Text(
         text = preview.exportedAt?.let {
-            stringResource(R.string.backup_from, inside, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL))
+            stringResource(R.string.backup_from, inside, dateText(context, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL))
         } ?: inside,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Medium,
+        style = MaterialTheme.typography.titleSmall,
         color = PaperPalette.PrimaryInk
     )
     ChoiceRow(
@@ -799,11 +775,11 @@ private fun ChoiceRow(label: String, about: String?, isSelected: Boolean, onClic
     ) {
         Text(
             text = label,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             color = if (isSelected) PaperPalette.AccentTint else PaperPalette.PrimaryInk
         )
         if (about != null) {
-            Text(text = about, fontSize = 12.sp, color = if (isSelected) PaperPalette.AccentTint else PaperPalette.MutedOliveTaupe)
+            Text(text = about, style = MaterialTheme.typography.bodySmall, color = if (isSelected) PaperPalette.AccentTint else PaperPalette.MutedOliveTaupe)
         }
     }
 }

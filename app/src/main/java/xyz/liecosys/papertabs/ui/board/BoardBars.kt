@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.brandTyping
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import xyz.liecosys.papertabs.ui.components.SpokenField
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -29,9 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +45,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,14 +67,7 @@ import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.PastelSwatch
-
-internal enum class BoardSortMode(@StringRes val label: Int) {
-    MANUAL(R.string.sort_manual),
-    NEWEST(R.string.sort_newest),
-    OLDEST(R.string.sort_oldest),
-    TITLE_AZ(R.string.sort_title),
-    COLOR(R.string.sort_color)
-}
+import xyz.liecosys.papertabs.ui.theme.written
 
 internal enum class BoardFilterType(@StringRes val label: Int) {
     ALL(R.string.filter_all),
@@ -85,6 +80,7 @@ internal enum class BoardFilterType(@StringRes val label: Int) {
 internal fun BoardTopRow(
     title: String,
     count: String,
+    saysCount: Boolean = false,
     start: (@Composable () -> Unit)?,
     end: @Composable () -> Unit
 ) {
@@ -107,13 +103,19 @@ internal fun BoardTopRow(
             ) { shown ->
                 Text(
                     text = shown,
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = PaperTokens.TextTitle, color = PaperPalette.PrimaryInk),
+                    style = MaterialTheme.typography.headlineLarge.copy(color = PaperPalette.PrimaryInk),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() }
                 )
             }
-            Text(text = count, fontSize = PaperTokens.TextSmall, color = PaperPalette.MutedOliveTaupe, maxLines = 1)
+            Text(
+                text = count,
+                style = MaterialTheme.typography.bodySmall,
+                color = PaperPalette.MutedOliveTaupe,
+                maxLines = 1,
+                modifier = if (saysCount) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+            )
         }
         end()
     }
@@ -181,7 +183,7 @@ internal fun ColumnScope.SortAndFilter(
 @Composable
 private fun MenuHeading(@StringRes text: Int) = Text(
     text = stringResource(text),
-    fontSize = PaperTokens.TextSmall,
+    style = MaterialTheme.typography.bodySmall,
     color = PaperPalette.MutedOliveTaupe,
     modifier = Modifier.semantics { heading() }
 )
@@ -230,19 +232,21 @@ internal fun SearchPill(
         Spacer(Modifier.width(10.dp))
         Box(modifier = Modifier.weight(1f)) {
             if (query.isEmpty() || !isOpen) {
-                Text(hint, fontSize = PaperTokens.TextList, color = PaperPalette.MutedOliveTaupe, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(hint, style = MaterialTheme.typography.bodyMedium.written(), color = PaperPalette.MutedOliveTaupe, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (isOpen) {
                 PaperKeyboard {
                     BasicTextField(
                         value = query,
+                        visualTransformation = brandTyping(),
                         onValueChange = onQuery,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onDone() }),
-                        textStyle = LocalTextStyle.current.copy(fontSize = PaperTokens.TextList, color = PaperPalette.PrimaryInk),
+                        textStyle = MaterialTheme.typography.bodyMedium.written(),
                         cursorBrush = SolidColor(PaperPalette.PrimaryInk),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        decorationBox = { SpokenField(hint, it) }
                     )
                 }
             }
@@ -317,8 +321,7 @@ internal fun SelectAllButton(allSelected: Boolean, onClick: () -> Unit) {
     PaperTapSurface(onClick = onClick, pressScale = 0.94f, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
         Text(
             text = stringResource(if (allSelected) R.string.select_none else R.string.select_all),
-            fontSize = PaperTokens.TextList,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             color = PaperPalette.AccentTint
         )
     }

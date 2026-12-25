@@ -53,15 +53,14 @@ class ContrastTest {
                 "green" to PaperPalette.ChecklistActiveTint
             )
             inks.forEach { (name, ink) ->
-                check("$mode ${swatch.name} $name", ink, note)
-                check("$mode ${swatch.name} $name in a box", ink, well)
+                check("$mode ${swatch.storedKey} $name", ink, note)
+                check("$mode ${swatch.storedKey} $name in a box", ink, well)
             }
             listOf(note, well).forEach { under ->
-                check("$mode ${swatch.name} red badge", PaperPalette.DeleteIconTint, PaperPalette.DeleteIconBg.compositeOver(under))
-                check("$mode ${swatch.name} green badge", PaperPalette.ChecklistActiveTint, PaperPalette.ChecklistActiveBg.compositeOver(under))
-                check("$mode ${swatch.name} search hit", PaperPalette.SearchHighlightInk, PaperPalette.SearchHighlightBg.compositeOver(under))
+                check("$mode ${swatch.storedKey} red badge", PaperPalette.DeleteIconTint, PaperPalette.DeleteIconBg.compositeOver(under))
+                check("$mode ${swatch.storedKey} search hit", PaperPalette.SearchHighlightInk, PaperPalette.SearchHighlightBg.compositeOver(under))
             }
-            check("$mode ${swatch.name} edge", PaperPalette.edgeOf(note), PaperPalette.BoardCanvas, atLeast = 1.3f)
+            check("$mode ${swatch.storedKey} edge", PaperPalette.edgeOf(note), PaperPalette.BoardCanvas, atLeast = 1.3f)
         }
     }
 
@@ -70,7 +69,6 @@ class ContrastTest {
         listOf(PaperPalette.BoardCanvas, PaperPalette.SurfaceCard, PaperPalette.AddButtonFill).forEach { page ->
             check("$mode accent", PaperPalette.AccentTint, PaperPalette.AccentBg.compositeOver(page))
             check("$mode red", PaperPalette.DeleteIconTint, PaperPalette.DeleteIconBg.compositeOver(page))
-            check("$mode green", PaperPalette.ChecklistActiveTint, PaperPalette.ChecklistActiveBg.compositeOver(page))
             check("$mode quiet", PaperPalette.MutedOliveTaupe, page)
             check("$mode chosen", PaperPalette.AccentTint, PaperPalette.ChosenFill.compositeOver(page))
         }
@@ -78,6 +76,10 @@ class ContrastTest {
             check("$mode chosen on a settings card", PaperPalette.AccentTint, PaperPalette.ChosenFill.compositeOver(card))
         }
         check("$mode tick", PaperPalette.CheckboxTick, PaperPalette.CheckboxCheckedFill)
+        check("$mode picked badge", PaperPalette.CheckboxTick, PaperPalette.AccentTint)
+        check("$mode word on the tape", PaperPalette.PrimaryInk, PaperPalette.WrittenTape)
+        check("$mode main button", PaperPalette.PrimaryInk, PaperPalette.FabBackground)
+        check("$mode deleting button", PaperPalette.DestroyInk, PaperPalette.DestroyFill)
     }
 
     @Test

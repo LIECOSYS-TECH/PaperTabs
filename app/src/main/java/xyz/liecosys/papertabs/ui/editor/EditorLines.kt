@@ -1,8 +1,14 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.ui.draw.clip
+import xyz.liecosys.papertabs.ui.components.MorphIcon
+import xyz.liecosys.papertabs.ui.components.brandTyping
+import xyz.liecosys.papertabs.ui.components.SpokenField
+import xyz.liecosys.papertabs.ui.components.LineDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import android.content.res.Resources
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,7 +23,7 @@ import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,9 +38,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,12 +56,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -66,17 +68,41 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import kotlin.math.sign
@@ -86,22 +112,29 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.numberLines
 import xyz.liecosys.papertabs.ui.components.CursorKeeper
-import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperCheckbox
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.awaitHold
-import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.written
 
 private const val ITEMS_ABOVE_LINES = 1
 private const val MIN_EDGE_SPEED = 0.25f
 private const val KEY_HEADER = "header"
 private const val KEY_FOOTER = "footer"
+internal val PageMargin = 12.dp
+private val HandleWidth = 40.dp
+private val BoxInset = 10.dp
+private val MarkSlot = 24.dp
+internal val TextEdge = HandleWidth + BoxInset
+private val LineShape = RoundedCornerShape(PaperTokens.CornerMedium)
+private const val MAX_PUSH = 20f
 private const val FOCUS_TIMEOUT_MS = 1_500L
 
 internal class EditorLinesController(
@@ -114,7 +147,7 @@ internal class EditorLinesController(
     private val maxScrollPerSecond: Float,
     private val clearancePx: Float
 ) : CursorKeeper {
-    val titleFocus = FocusRequester()
+    val title = LineField("")
     var isTitleFocused by mutableStateOf(false)
     var isKeyboardOpen: () -> Boolean = { false }
     var flashingKey by mutableStateOf<Long?>(null)
@@ -124,6 +157,9 @@ internal class EditorLinesController(
     var draggingKey by mutableStateOf<Long?>(null)
         private set
     var focusedKey by mutableStateOf<Long?>(null)
+    var droppedKey by mutableStateOf<Long?>(null)
+        private set
+    private var dropShare by mutableFloatStateOf(0f)
     private var dragTop by mutableFloatStateOf(0f)
     private var dragged = 0f
 
@@ -138,7 +174,7 @@ internal class EditorLinesController(
     }
 
     override fun giveBack() {
-        if (viewModel.putCursorBack()) runCatching { titleFocus.requestFocus() }
+        if (viewModel.putCursorBack()) runCatching { title.focus.requestFocus() }
     }
 
     fun undo() = viewModel.undo(withCursor = isTyping)
@@ -179,7 +215,48 @@ internal class EditorLinesController(
     fun backspaceAtStart(key: Long, field: LineField): Boolean =
         viewModel.backspaceAtLineStart(key, field.isSettled)
 
-    fun onKey(line: EditableLine, field: LineField, event: KeyEvent): Boolean = viewModel.onLineKey(line, field, event)
+    fun onKey(line: EditableLine, field: LineField, event: KeyEvent): Boolean {
+        val move = cursorMove(event, field) ?: return viewModel.onLineKey(line, field, event)
+        val all = lines
+        val at = all.indexOfFirst { it.clientKey == line.clientKey }
+        val to = all.getOrNull(at + move.by)
+        return when {
+            at == -1 -> false
+            to != null -> {
+                if (event.type == KeyEventType.KeyDown) viewModel.focusLine(to.clientKey, landingOffset(move, fields[to.clientKey], to.text.length))
+                true
+            }
+            at + move.by < 0 -> {
+                if (event.type == KeyEventType.KeyDown) {
+                    title.place(title.value.text, landingOffset(move, title, title.value.text.length))
+                    runCatching { title.focus.requestFocus() }
+                }
+                true
+            }
+            else -> move is CursorMove.ToLine
+        }
+    }
+
+    fun onTitleKey(event: KeyEvent): Boolean {
+        val isEnter = event.key == Key.Enter || event.key == Key.NumPadEnter
+        val move = if (isEnter && !event.isCtrlPressed) CursorMove.ToEdge(1) else cursorMove(event, title)?.takeIf { it.by > 0 } ?: return false
+        val first = lines.firstOrNull() ?: return false
+        if (event.type == KeyEventType.KeyDown) viewModel.focusLine(first.clientKey, landingOffset(move, fields[first.clientKey], first.text.length))
+        return true
+    }
+
+    fun typeTitle(next: TextFieldValue) {
+        val before = title.value.text
+        if (next.text != before && next.text.withoutBreaks() == before.withoutBreaks()) {
+            title.place(before, next.selection.end)
+            viewModel.focusFirstLine()
+            return
+        }
+        title.type(next)
+        viewModel.updateTitle(next.text)
+        val kept = viewModel.uiState.value.title
+        if (kept != next.text) title.place(kept, minOf(next.selection.end, kept.length))
+    }
 
     fun onShortcut(event: KeyEvent): Boolean {
         val shortcut = event.undoShortcut() ?: return false
@@ -194,8 +271,10 @@ internal class EditorLinesController(
         viewModel.toggleLineChecked(key)
     }
 
-    fun changeType(key: Long) {
-        if (!viewModel.cycleLineType(key)) return
+    var menuKey by mutableStateOf<Long?>(null)
+
+    fun changeType(key: Long, lineType: String) {
+        if (!viewModel.setLineType(key, lineType)) return
         PaperSonarController.show(
             message = resources.getString(R.string.line_now_plain),
             actionLabel = resources.getString(R.string.join_lines),
@@ -204,8 +283,17 @@ internal class EditorLinesController(
         )
     }
 
-    fun cycleFocusedType() {
-        focusedKey?.let(::changeType)
+    fun openMenuForCursor() {
+        menuKey = focusedKey
+    }
+
+    fun move(key: Long, by: Int) = viewModel.moveLine(key, by)
+
+    fun delete(key: Long) = viewModel.deleteLine(key)
+
+    fun tapBelow(y: Float) {
+        val last = list.layoutInfo.visibleItemsInfo.lastOrNull() ?: return
+        if (last.key == KEY_FOOTER && y > last.offset) viewModel.writeAtTheEnd()
     }
 
     private fun bringBack(key: Long) {
@@ -259,7 +347,7 @@ internal class EditorLinesController(
 
     fun dragOffset(key: Long): Float {
         val row = rowOf(key) ?: return 0f
-        return dragTop - row.offset
+        return (dragTop - row.offset) * if (droppedKey == key) dropShare else 1f
     }
 
     fun startDrag(key: Long) {
@@ -268,6 +356,7 @@ internal class EditorLinesController(
         viewModel.beginLineDrag()
         dragTop = row.offset.toFloat()
         dragged = 0f
+        droppedKey = null
         draggingKey = key
         scope.launch { followFinger(key) }
     }
@@ -278,10 +367,18 @@ internal class EditorLinesController(
         dragged += amount
     }
 
-    fun endDrag(cancelled: Boolean) {
-        if (draggingKey == null) return
+    fun endDrag(cancelled: Boolean, speed: Float) {
+        val key = draggingKey ?: return
         viewModel.endLineDrag(cancelled)
+        val way = dragTop - (rowOf(key)?.offset ?: dragTop.toInt())
+        dropShare = 1f
+        droppedKey = key
         draggingKey = null
+        scope.launch {
+            val push = if (abs(way) < 1f) 0f else (speed / way).coerceIn(-MAX_PUSH, MAX_PUSH)
+            animate(1f, 0f, push, PaperMotion.list()) { value, _ -> if (droppedKey == key) dropShare = value }
+            if (droppedKey == key) droppedKey = null
+        }
     }
 
     fun holdPlaceWhileDragging() {
@@ -378,38 +475,46 @@ internal fun EditorLines(
             controller.holdPlaceWhileDragging()
         }
     }
+    val density = LocalDensity.current
+    val roomBelow = remember(density) { RoomBelow(with(density) { 32.dp.toPx() }) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides roomBelow) {
     LazyColumn(
         state = controller.list,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 72.dp),
-        modifier = Modifier.fillMaxSize().onPreviewKeyEvent(controller::onShortcut)
+        contentPadding = PaddingValues(bottom = 72.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(controller) { detectTapGestures { controller.tapBelow(it.y) } }
+            .onPreviewKeyEvent(controller::onShortcut)
     ) {
         item(key = KEY_HEADER, contentType = KEY_HEADER) { header() }
         itemsIndexed(lines, key = { _, line -> line.clientKey }, contentType = { _, _ -> "line" }) { index, line ->
             EditorLineRow(
                 line = line,
                 number = numbers[index],
+                place = stringResource(R.string.item_of, index + 1, lines.size),
                 isOnlyLine = lines.size == 1,
                 isDragging = controller.draggingKey == line.clientKey,
                 focusAt = if (pendingKey == line.clientKey) state.value.pendingFocusOffset else null,
                 controller = controller
             )
         }
-        item(key = KEY_FOOTER, contentType = KEY_FOOTER) { footer() }
+        item(key = KEY_FOOTER, contentType = KEY_FOOTER) { Box(Modifier.animateItem(null, PaperMotion.list(), null)) { footer() } }
+    }
     }
 }
 
-internal fun lineNumbers(lines: List<EditableLine>): IntArray {
-    var counter = 0
-    return IntArray(lines.size) { index ->
-        counter = if (lines[index].lineType == NoteLineEntity.TYPE_NUMBER) counter + 1 else 0
-        counter
-    }
+private class RoomBelow(private val room: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        super.calculateScrollDistance(offset, (size + room).coerceAtMost(maxOf(size, containerSize)), containerSize)
 }
+
+internal fun lineNumbers(lines: List<EditableLine>): IntArray = numberLines(lines, { it.lineType }, { it.text })
 
 @Composable
 private fun LazyItemScope.EditorLineRow(
     line: EditableLine,
     number: Int,
+    place: String,
     isOnlyLine: Boolean,
     isDragging: Boolean,
     focusAt: Int?,
@@ -426,7 +531,8 @@ private fun LazyItemScope.EditorLineRow(
     }
     var isFocused by remember { mutableStateOf(false) }
     val container = LocalPinnableContainer.current
-    if (isFocused || isDragging) {
+    val isLifted = isDragging || controller.droppedKey == key
+    if (isFocused || isLifted) {
         DisposableEffect(container) {
             val pinned = container?.pin()
             onDispose { pinned?.release() }
@@ -438,171 +544,177 @@ private fun LazyItemScope.EditorLineRow(
         label = "lineScale"
     )
 
-    Row(
+    val canMove = !isOnlyLine
+    val moveUp = stringResource(R.string.move_up)
+    val moveDown = stringResource(R.string.move_down)
+    val lineType = stringResource(R.string.line_type)
+    val deleteLine = stringResource(R.string.delete_line)
+    val actions = Modifier.semantics {
+        customActions = listOfNotNull(
+            if (canMove) CustomAccessibilityAction(moveUp) { controller.move(key, -1); true } else null,
+            if (canMove) CustomAccessibilityAction(moveDown) { controller.move(key, 1); true } else null,
+            CustomAccessibilityAction(lineType) { controller.menuKey = key; true },
+            CustomAccessibilityAction(deleteLine) { controller.delete(key); true }
+        )
+    }
+    val lift by animateDpAsState(if (isDragging) 6.dp else 0.dp, PaperMotion.move(), label = "lineLift")
+    val arrival = remember { Animatable(if (line.dbId == 0L) 0f else 1f) }
+    LaunchedEffect(Unit) { arrival.animateTo(1f, PaperMotion.fade()) }
+    Box(
         modifier = Modifier
-            .zIndex(if (isDragging) 1f else 0f)
+            .then(if (isLifted) Modifier else Modifier.animateItem(null, PaperMotion.list(), null))
+            .zIndex(if (isLifted) 1f else 0f)
             .fillMaxWidth()
             .padding(bottom = 8.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                if (isDragging) translationY = controller.dragOffset(key)
-            },
-        verticalAlignment = Alignment.CenterVertically
+                alpha = arrival.value
+                if (isLifted) translationY = controller.dragOffset(key)
+            }
     ) {
+        LineDirection(line.text) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = HandleWidth, end = PageMargin)
+                    .shadow(lift, LineShape)
+                    .clip(LineShape)
+                    .background(if (isLifted) PaperPalette.SurfaceCard else PaperPalette.NoteWell)
+                    .drawBehind { if (controller.flashingKey == key) drawRect(PaperPalette.AccentTint.copy(alpha = controller.flash.value)) }
+                    .padding(horizontal = BoxInset, vertical = 8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                LineMark(line, number, onToggle = { controller.toggleChecked(key) })
+                Box(modifier = Modifier.weight(1f).alignByBaseline(), contentAlignment = Alignment.CenterStart) {
+                    if (isOnlyLine && line.text.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.write_a_note),
+                            style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.TitlePlaceholderInk).written()
+                        )
+                    }
+                    val isDone = line.isChecklist && line.isChecked
+                    PaperKeyboard(onBackspaceAtStart = { controller.backspaceAtStart(key, field) }) {
+                        BasicTextField(
+                            value = shown,
+                            visualTransformation = brandTyping(),
+                            onValueChange = { controller.type(key, field, it) },
+                            onTextLayout = { field.layout = it },
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = if (isDone) PaperPalette.CheckedTextInk else PaperPalette.PrimaryInk,
+                                textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
+                            ).written(),
+                            cursorBrush = SolidColor(PaperPalette.PrimaryInk),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(actions)
+                                .focusRequester(field.focus)
+                                .onFocusChanged {
+                                    isFocused = it.isFocused
+                                    if (it.isFocused) {
+                                        controller.focusedKey = key
+                                    } else if (controller.focusedKey == key) {
+                                        controller.focusedKey = null
+                                    }
+                                }
+                                .onPreviewKeyEvent { controller.onKey(line, field, it) },
+                            decorationBox = { SpokenField(place, it) }
+                        )
+                    }
+                }
+            }
+        }
         Box(
             modifier = Modifier
-                .size(width = 28.dp, height = 38.dp)
+                .matchParentSize()
+                .wrapContentWidth(Alignment.Start)
+                .width(HandleWidth)
                 .pointerInput(key) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         awaitHold(down) ?: return@awaitEachGesture
                         controller.startDrag(key)
                         var finished = false
+                        val speed = VelocityTracker()
+                        var way = 0f
                         try {
                             finished = verticalDrag(down.id) { change ->
-                                controller.dragBy(change.positionChange().y)
+                                val by = change.positionChange().y
+                                way += by
+                                speed.addPosition(change.uptimeMillis, Offset(0f, way))
+                                controller.dragBy(by)
                                 change.consume()
                             }
                         } finally {
-                            controller.endDrag(cancelled = !finished)
+                            controller.endDrag(cancelled = !finished, speed = speed.calculateVelocity().y)
                         }
                     }
-                },
-            contentAlignment = Alignment.Center
+                }
         ) {
-            Icon(
-                imageVector = PaperIcons.DragEquals,
-                contentDescription = "Reorder line",
-                tint = if (isDragging) PaperPalette.PrimaryInk else PaperPalette.MutedOliveTaupe,
-                modifier = Modifier.size(20.dp)
-            )
+            if (canMove) {
+                Box(
+                    modifier = Modifier.padding(start = 6.dp, top = 8.dp).fillMaxWidth().height(firstRow()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MorphIcon(
+                        icon = PaperIcons.MorphDrag,
+                        contentDescription = stringResource(R.string.reorder_line),
+                        tint = if (isDragging) PaperPalette.PrimaryInk else PaperPalette.MutedOliveTaupe,
+                        modifier = Modifier.size(PaperTokens.IconMedium)
+                    )
+                }
+            }
         }
-
-        Spacer(modifier = Modifier.width(4.dp))
-
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                .background(PaperPalette.NoteWell)
-                .drawBehind { if (controller.flashingKey == key) drawRect(PaperPalette.AccentTint.copy(alpha = controller.flash.value)) }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LineMark(line, number, onToggle = { controller.toggleChecked(key) })
-
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (isOnlyLine && line.text.isEmpty()) {
-                    Text(
-                        text = "Write a note...",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 15.sp,
-                            color = PaperPalette.TitlePlaceholderInk
-                        )
-                    )
-                }
-                val isDone = line.isChecklist && line.isChecked
-                PaperKeyboard(onBackspaceAtStart = { controller.backspaceAtStart(key, field) }) {
-                    BasicTextField(
-                        value = shown,
-                        onValueChange = { controller.type(key, field, it) },
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 15.sp,
-                            color = if (isDone) PaperPalette.CheckedTextInk else PaperPalette.PrimaryInk,
-                            textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
-                        ),
-                        cursorBrush = SolidColor(PaperPalette.PrimaryInk),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(field.focus)
-                            .onFocusChanged {
-                                isFocused = it.isFocused
-                                if (it.isFocused) {
-                                    controller.focusedKey = key
-                                } else if (controller.focusedKey == key) {
-                                    controller.focusedKey = null
-                                }
-                            }
-                            .onPreviewKeyEvent { controller.onKey(line, field, it) }
-                    )
-                }
-            }
-
-            LaunchedEffect(focusAt) {
-                if (focusAt != null) controller.landFocus(key, field)
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
-            LineTypeButton(
-                line.lineType,
-                onClick = {
-                    controller.changeType(key)
-                }
-            )
+        LaunchedEffect(focusAt) {
+            if (focusAt != null) controller.landFocus(key, field)
         }
     }
 }
 
 @Composable
-private fun LineMark(line: EditableLine, number: Int, onToggle: () -> Unit) {
-    when (line.lineType) {
-        NoteLineEntity.TYPE_CHECKBOX -> {
-            PaperCheckbox(checked = line.isChecked, onCheckedChange = onToggle, boxSize = 18.dp)
-            Spacer(modifier = Modifier.width(6.dp))
+private fun firstRow(): Dp {
+    val density = LocalDensity.current
+    val style = MaterialTheme.typography.bodyMedium
+    return remember(density, style) { with(density) { style.lineHeight.toDp() } }
+}
+
+@Composable
+private fun RowScope.LineMark(line: EditableLine, number: Int, onToggle: () -> Unit) {
+    Crossfade(
+        targetState = line.lineType,
+        animationSpec = tween(durationMillis = 120),
+        label = "lineMark",
+        modifier = Modifier.alignBy(FirstBaseline).layout { measurable, constraints ->
+            val mark = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+            val width = mark.width
+            layout(width, mark.height) { mark.placeRelative(width - mark.width, 0) }
         }
-        NoteLineEntity.TYPE_BULLET -> {
-            Text(
-                text = "•",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PaperPalette.PrimaryInk
+    ) { lineType ->
+        when (lineType) {
+            NoteLineEntity.TYPE_CHECKBOX -> Box(Modifier.width(MarkSlot).height(firstRow()), contentAlignment = Alignment.CenterStart) {
+                PaperCheckbox(
+                    checked = line.isChecked,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.offset(x = (-3).dp),
+                    boxSize = 18.dp,
+                    label = line.text.ifBlank { stringResource(R.string.empty_line) }
                 )
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        NoteLineEntity.TYPE_NUMBER -> {
-            Text(
-                text = "$number.",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = PaperPalette.MutedOliveTaupe
-                )
-            )
-            Spacer(modifier = Modifier.width(6.dp))
+            }
+            NoteLineEntity.TYPE_BULLET -> MarkText("•", MaterialTheme.typography.titleSmall)
+            NoteLineEntity.TYPE_NUMBER -> MarkText("$number.", MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe))
         }
     }
 }
 
+private fun String.withoutBreaks() = filterNot { it == '\n' || it == '\r' }
+
 @Composable
-private fun LineTypeButton(lineType: String, onClick: () -> Unit) {
-    val isStyled = lineType != NoteLineEntity.TYPE_TEXT
-    val background by animateColorAsState(
-        targetValue = if (isStyled) PaperPalette.ChecklistActiveBg else Color.Transparent,
-        animationSpec = tween(durationMillis = 180),
-        label = "lineTypeToggleBg"
-    )
-    Box(
-        modifier = Modifier
-            .size(28.dp)
-            .paperPress(pressScale = 0.86f, onClick = onClick)
-            .clip(RoundedCornerShape(PaperTokens.CornerSmall))
-            .background(background),
-        contentAlignment = Alignment.Center
-    ) {
-        MorphIcon(
-            icon = when (lineType) {
-                NoteLineEntity.TYPE_CHECKBOX -> PaperIcons.MorphChecklistOn
-                NoteLineEntity.TYPE_BULLET -> PaperIcons.MorphBulletList
-                NoteLineEntity.TYPE_NUMBER -> PaperIcons.MorphNumberList
-                else -> PaperIcons.MorphChecklistOff
-            },
-            contentDescription = "Cycle line type",
-            tint = if (isStyled) PaperPalette.ChecklistActiveTint else PaperPalette.MutedOliveTaupe,
-            modifier = Modifier.size(19.dp)
-        )
-    }
-}
+private fun MarkText(text: String, style: TextStyle) = Text(
+    text = text,
+    style = style.written(),
+    maxLines = 1,
+    softWrap = false,
+    textAlign = TextAlign.End,
+    modifier = Modifier.widthIn(min = MarkSlot).padding(end = 6.dp)
+)

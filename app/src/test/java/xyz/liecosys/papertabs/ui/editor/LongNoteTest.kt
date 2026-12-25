@@ -1,5 +1,6 @@
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.click
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -11,14 +12,13 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,11 +32,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
-import xyz.liecosys.papertabs.data.security.VaultInitState
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
@@ -74,7 +74,7 @@ class LongNoteTest {
                 )
             }
         }
-        val viewModel = NoteEditorViewModel(id, app.repository)
+        val viewModel = stopAtEnd(NoteEditorViewModel(id, app.repository))
         waitUntil("loaded") { viewModel.uiState.value.isLoaded }
         rule.setContent {
             PaperTabsTheme {
@@ -87,7 +87,14 @@ class LongNoteTest {
         return viewModel
     }
 
-    private fun rows() = rule.onAllNodesWithContentDescription("Reorder line").fetchSemanticsNodes().size
+    private fun rows() = lineFields().size
+    private fun lineFields() = rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+        .filter { it.config[SemanticsProperties.EditableText].text.startsWith("line ") }
+        .sortedBy { it.positionInRoot.y }
+    private fun margin(rowOnScreen: Int): Offset {
+        val row = lineFields()[rowOnScreen].boundsInRoot
+        return Offset(with(rule.density) { 22.dp.toPx() }, row.center.y - list().fetchSemanticsNode().positionInRoot.y)
+    }
     private fun list() = rule.onNode(hasScrollToIndexAction())
     private fun field(text: String): SemanticsNodeInteraction = rule.onNode(hasSetTextAction() and hasText(text))
     private fun texts(viewModel: NoteEditorViewModel) = viewModel.uiState.value.lines.map { it.text }
@@ -110,7 +117,7 @@ class LongNoteTest {
         list().performScrollToIndex(2_800)
         field("line 1500").assertIsFocused()
         field("line 1500").performTextInput("!")
-        rule.waitUntil(5_000) { texts(viewModel)[1_500].contains('!') }
+        rule.waitFor(5_000) { texts(viewModel)[1_500].contains('!') }
         rule.waitForIdle()
         field(texts(viewModel)[1_500]).assertIsDisplayed()
     }
@@ -140,7 +147,7 @@ class LongNoteTest {
         field("line 299").performClick()
         repeat(10) { i ->
             rule.onNode(hasSetTextAction() and isFocused()).performTextInput("\n")
-            rule.waitUntil(5_000) { viewModel.uiState.value.lines.size == 301 + i && viewModel.uiState.value.pendingFocusKey == null }
+            rule.waitFor(5_000) { viewModel.uiState.value.lines.size == 301 + i && viewModel.uiState.value.pendingFocusKey == null }
             rule.waitForIdle()
             rule.onNode(hasSetTextAction() and isFocused()).assertIsDisplayed().performTextInput("new $i")
             rule.waitForIdle()
@@ -152,7 +159,7 @@ class LongNoteTest {
     fun addLineFromFarAwayFocusesTheNewLine() {
         val viewModel = open(1_000)
         rule.runOnIdle { viewModel.appendLineAtEnd() }
-        rule.waitUntil(5_000) { viewModel.uiState.value.pendingFocusKey == null }
+        rule.waitFor(5_000) { viewModel.uiState.value.pendingFocusKey == null }
         rule.waitForIdle()
         rule.onNode(hasSetTextAction() and isFocused()).assertIsDisplayed()
         rule.runOnIdle { viewModel.undo() }
@@ -162,9 +169,8 @@ class LongNoteTest {
 
     private fun dragWithARestlessFinger(viewModel: NoteEditorViewModel, rowOnScreen: Int, step: Float): IndexedValue<String> {
         rule.mainClock.autoAdvance = false
-        rule.onAllNodesWithContentDescription("Reorder line")[rowOnScreen].performTouchInput {
-            down(center)
-        }
+        val at = margin(rowOnScreen)
+        list().performTouchInput { down(at) }
         rule.mainClock.advanceTimeBy(600)
         list().performTouchInput {
             moveBy(Offset(0f, step))
@@ -197,7 +203,7 @@ class LongNoteTest {
     fun draggingDownPastTheEdgeScrollsWithARestlessFinger() {
         val viewModel = open(500)
         list().performScrollToIndex(250)
-        val moved = dragWithARestlessFinger(viewModel, 6, 12f)
+        val moved = dragWithARestlessFinger(viewModel, 11, 12f)
         assertTrue("$moved", moved.index > 280)
         rule.onNodeWithText(moved.value).assertIsDisplayed()
     }
@@ -206,7 +212,8 @@ class LongNoteTest {
     fun aQuickSwipeOnTheHandleScrollsInsteadOfDragging() {
         val viewModel = open(500)
         val before = texts(viewModel)
-        rule.onAllNodesWithContentDescription("Reorder line")[8].performTouchInput { swipeUp(startY = centerY, endY = centerY - 700f, durationMillis = 250) }
+        val at = margin(8)
+        list().performTouchInput { swipe(at, at - Offset(0f, 700f), durationMillis = 250) }
         rule.waitForIdle()
         assertEquals(before, texts(viewModel))
         rule.onNodeWithText("line 0").assertDoesNotExist()

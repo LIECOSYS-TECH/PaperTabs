@@ -21,6 +21,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 
@@ -56,7 +57,7 @@ class OpenNoteTest {
     }
 
     private fun open(id: Long): NoteEditorViewModel {
-        val editor = NoteEditorViewModel(id, app.repository)
+        val editor = stopAtEnd(NoteEditorViewModel(id, app.repository))
         waitUntil("loaded") { editor.uiState.value.isLoaded }
         return editor
     }

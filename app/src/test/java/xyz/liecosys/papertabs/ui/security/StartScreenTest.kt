@@ -1,7 +1,8 @@
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +27,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.waitForVault
+import xyz.liecosys.papertabs.support.introWasSeen
 import xyz.liecosys.papertabs.support.waitUntil
 
 @RunWith(RobolectricTestRunner::class)
@@ -55,7 +57,7 @@ class StartScreenTest {
     }
 
     private fun shown(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-    private fun waitFor(text: String) = rule.waitUntil(20_000) { shown(text) }
+    private fun waitFor(text: String) = rule.waitFor(20_000) { shown(text) }
 
     private fun recheck() {
         forgetVault()
@@ -65,15 +67,16 @@ class StartScreenTest {
 
     @Test
     fun busyKeystoreOffersTryAgainAndNoErase() {
+        introWasSeen(app)
         FakeAndroidKeyStore.failure = { IllegalStateException("busy") }
         recheck()
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("PaperTabs couldn't open its key just now")
             assertTrue(!shown("Erase everything"))
-            assertTrue(!shown("New PaperTab"))
+            assertTrue(!shown("No notes yet"))
             FakeAndroidKeyStore.failure = null
             rule.onNodeWithText("Try again").performClick()
-            waitFor("New PaperTab")
+            waitFor("No notes yet")
         }
     }
 
@@ -88,10 +91,10 @@ class StartScreenTest {
             assertTrue(top("Close PaperTabs") < top("Erase everything"))
             rule.onNodeWithText("Erase everything").performClick()
             waitFor("Erase everything?")
-            val eraseButtons = rule.onAllNodesWithText("Erase everything")
-            eraseButtons[1].performClick()
+            val erase = rule.onNodeWithText("Erase everything")
+            erase.performClick()
             rule.onNode(hasSetTextAction()).performTextInput("erase")
-            eraseButtons[1].performClick()
+            erase.performClick()
             rule.waitForIdle()
             assertTrue(shown("Erase everything?"))
             assertTrue(app.getDatabasePath("papertabs_local.db").exists())

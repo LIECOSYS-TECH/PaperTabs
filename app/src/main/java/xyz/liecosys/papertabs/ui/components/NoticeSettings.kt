@@ -2,6 +2,9 @@
 package xyz.liecosys.papertabs.ui.components
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
@@ -18,6 +21,12 @@ import xyz.liecosys.papertabs.ui.security.AppLockSession
 internal fun openNotificationSettings(context: Context, channel: String) {
     AppLockSession.beginBriefExit()
     runCatching { context.startActivity(ReminderNotices.settingsIntent(context, channel)) }
+}
+
+internal fun openAppSettings(context: Context) {
+    AppLockSession.beginBriefExit()
+    val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    runCatching { context.startActivity(settings) }
 }
 
 @Composable

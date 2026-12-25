@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
+import xyz.liecosys.papertabs.ui.components.plainError
 import xyz.liecosys.papertabs.data.cutTo
 import xyz.liecosys.papertabs.data.cleanText
 import xyz.liecosys.papertabs.data.TextLimits
@@ -12,7 +13,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import xyz.liecosys.papertabs.data.local.FolderEntity
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
@@ -33,6 +36,7 @@ import xyz.liecosys.papertabs.ui.editor.EditableLine
 import xyz.liecosys.papertabs.ui.editor.EnterCarry
 import xyz.liecosys.papertabs.ui.editor.JoinResult
 import xyz.liecosys.papertabs.ui.editor.LineEditor
+import xyz.liecosys.papertabs.ui.editor.TypedMark
 import xyz.liecosys.papertabs.ui.editor.backspaceAtStart
 import xyz.liecosys.papertabs.ui.editor.cleanBreaks
 import xyz.liecosys.papertabs.ui.editor.pasteIntoTitle
@@ -92,7 +96,9 @@ internal class QuickCaptureViewModel(
     private val isVaultReady: suspend () -> Boolean,
     private val isAppLocked: () -> Boolean,
     private val readFile: (Uri) -> Result<TextFile>,
-    private val onSaveFailed: () -> Unit
+    private val onSaveFailed: () -> Unit,
+    private val onSaved: () -> Unit = {},
+    private val rememberFolder: (Long?) -> Unit = {}
 ) : ViewModel(), LineEditor {
 
     private val nextKey = AtomicLong(1L)
@@ -163,7 +169,7 @@ internal class QuickCaptureViewModel(
                     if (title.isBlank()) title = it.name.substringBeforeLast('.')
                 }
                 .onFailure { failure ->
-                    _state.update { it.copy(error = failure.message) }
+                    _state.update { it.copy(error = plainError(repository::text, failure, R.string.file_unreadable)) }
                     return
                 }
         }
@@ -271,7 +277,8 @@ internal class QuickCaptureViewModel(
 
     fun save() {
         if (_state.value.isBlank) {
-            discard()
+            showError(text(R.string.write_something_first))
+            focusFirstLine()
             return
         }
         saveNote(onFailure = { it }) { finish() }
@@ -285,6 +292,7 @@ internal class QuickCaptureViewModel(
         appScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val draft = current.toDraft()
+                val folderId = FontStyleStore.quickFolder.value
                 val kept = isVaultReady() && write(draft)
                 val id = draftId
                 withContext(Dispatchers.Main) {
@@ -298,8 +306,9 @@ internal class QuickCaptureViewModel(
                 }
                 if (!kept) return@launch
                 runCatching {
-                    repository.createNoteFromQuickCaptureLines(draft.title, draft.lines, draft.colorHex)
+                    repository.createNoteFromQuickCaptureLines(draft.title, draft.lines, draft.colorHex, folderId)
                 }.onSuccess {
+                    withContext(Dispatchers.Main) { onSaved() }
                     runCatching { id?.let { repository.drafts.delete(it) } }
                 }.onFailure { onSaveFailed() }
             } finally {
@@ -340,14 +349,21 @@ internal class QuickCaptureViewModel(
         state.copy(pendingFocusKey = first.clientKey, pendingFocusOffset = first.text.length)
     }
 
-    fun cycleListMode() {
-        val before = _state.value
-        val next = when (before.listMode) {
-            NoteLineEntity.TYPE_TEXT -> NoteLineEntity.TYPE_CHECKBOX
-            NoteLineEntity.TYPE_CHECKBOX -> NoteLineEntity.TYPE_BULLET
-            NoteLineEntity.TYPE_BULLET -> NoteLineEntity.TYPE_NUMBER
-            else -> NoteLineEntity.TYPE_TEXT
+    val folders: Flow<List<FolderEntity>> = repository.observeAllFolders()
+
+    fun chooseFolder(folderId: Long?) = rememberFolder(folderId)
+
+    fun chooseNewFolder(name: String) {
+        viewModelScope.launch {
+            runCatching { repository.createFolder(name) }
+                .onSuccess(rememberFolder)
+                .onFailure { showError(text(R.string.folder_failed)) }
         }
+    }
+
+    fun setListMode(next: String) {
+        val before = _state.value
+        if (before.isSaving || before.listMode == next) return
         carry.clear()
         val rows = if (next == NoteLineEntity.TYPE_TEXT) joined(before.lines) else before.lines.flatMap { rowsOf(it, next, ::newKey) }
         edit {
@@ -381,6 +397,7 @@ internal class QuickCaptureViewModel(
     override fun updateLineText(clientKey: Long, newText: String) {
         val line = line(clientKey) ?: return
         if (line.text == newText) return
+        justMarked = null
         val parts = LongText.split(newText)
         val rows = parts.mapIndexed { index, part ->
             if (index == 0) line.copy(text = part) else line.copy(clientKey = newKey(), text = part, isChecked = false)
@@ -421,7 +438,37 @@ internal class QuickCaptureViewModel(
         shown()?.let { carry.more(it, newText, caret, isSettled) }?.let(::show)
     }
 
+    private var justMarked: TypedMark? = null
+
+    override fun startList(clientKey: Long, typed: TypedMark) {
+        rewrite(clientKey) { it.copy(text = typed.rest, lineType = typed.lineType) }
+        justMarked = typed
+    }
+
+    private fun rewrite(clientKey: Long, change: (EditableLine) -> EditableLine) = edit { state ->
+        state.copy(lines = state.lines.map { if (it.clientKey == clientKey) change(it) else it })
+    }
+
+    private fun bringMarkBack(clientKey: Long): Boolean {
+        val typed = justMarked?.takeIf { mark -> line(clientKey)?.let(mark::isStillFresh) == true } ?: return false
+        justMarked = null
+        rewrite(clientKey) { it.copy(text = typed.mark + typed.rest, lineType = NoteLineEntity.TYPE_TEXT) }
+        _state.update { it.copy(pendingFocusKey = clientKey, pendingFocusOffset = typed.mark.length) }
+        return true
+    }
+
+    fun writeAtTheEnd() {
+        val last = _state.value.lines.last()
+        if (last.lineType == NoteLineEntity.TYPE_TEXT || last.text.isBlank()) {
+            _state.update { it.copy(pendingFocusKey = last.clientKey, pendingFocusOffset = last.text.length) }
+        } else {
+            val line = EditableLine(clientKey = newKey(), lineType = last.lineType)
+            show(JoinResult(_state.value.lines + line, line.clientKey, 0))
+        }
+    }
+
     override fun backspaceAtLineStart(clientKey: Long, isSettled: Boolean): Boolean {
+        if (bringMarkBack(clientKey)) return true
         if (isEnterWaiting(clientKey, isSettled)) {
             shown()?.let(carry::back)?.let(::show)
             return true

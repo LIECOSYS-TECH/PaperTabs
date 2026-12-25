@@ -1,8 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
-import xyz.liecosys.papertabs.ui.components.PaperFieldShape
+import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -13,13 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,31 +22,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.TextFieldValue
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.data.TextLimits
-import xyz.liecosys.papertabs.data.cleanLine
 import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.MorphIconData
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperIcons
-import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.PaperSheet
 import xyz.liecosys.papertabs.ui.components.PaperTapSurface
 import xyz.liecosys.papertabs.ui.components.paperSelected
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.written
 
 internal class FolderRow(val folder: FolderEntity, val isInside: Boolean)
 
@@ -64,6 +54,10 @@ internal fun folderRows(folders: List<FolderEntity>): List<FolderRow> {
 }
 
 internal class CurrentFolder(val id: Long?)
+
+internal fun movedMessage(resources: Resources, count: Int, folderId: Long?, name: String): String =
+    if (folderId == null) resources.getQuantityString(R.plurals.taken_out_of_folder, count, count)
+    else resources.getQuantityString(R.plurals.moved_notes, count, count, name)
 
 @Composable
 internal fun MoveToFolderSheet(
@@ -93,7 +87,7 @@ internal fun MoveToFolderSheet(
                     onMove(row.folder.id, row.folder.name)
                 }
             }
-            item(key = "new") { NewFolderRow(onMoveToNew) }
+            item(key = "new") { NewFolderRow(folders, onMoveToNew) }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = PaperTokens.Space3),
@@ -134,7 +128,7 @@ private fun FolderChoiceRow(
             MorphIcon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(PaperTokens.IconMedium))
             Text(
                 name,
-                fontSize = PaperTokens.TextList,
+                style = MaterialTheme.typography.bodyMedium.written(),
                 color = ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -148,10 +142,12 @@ private fun FolderChoiceRow(
 }
 
 @Composable
-private fun NewFolderRow(onCreate: (String) -> Unit) {
+private fun NewFolderRow(folders: List<FolderEntity>, onCreate: (String) -> Unit) {
     var isNaming by rememberSaveable { mutableStateOf(false) }
-    var name by rememberSaveable { mutableStateOf("") }
-    val create = { if (name.isNotBlank()) onCreate(name.trim()) }
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val taken = folderCalled(name.text, null, folders)
+    val canCreate = name.text.isNotBlank() && taken == null
+    val create = { if (canCreate) onCreate(name.text.trim()) }
     AnimatedContent(isNaming, label = "newFolder") { naming ->
         if (!naming) {
             FolderChoiceRow(
@@ -162,30 +158,13 @@ private fun NewFolderRow(onCreate: (String) -> Unit) {
                 role = Role.Button
             ) { isNaming = true }
         } else {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(PaperTokens.Space2),
                 horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space2),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PaperKeyboard {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = cleanLine(it, TextLimits.FOLDER) },
-                        label = { Text(stringResource(R.string.folder_name)) },
-                        singleLine = true,
-                        shape = PaperFieldShape,
-                        colors = paperTextFieldColors(),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { create() }),
-                        modifier = Modifier.weight(1f).focusRequester(focus)
-                    )
-                }
-                PaperButton(primary = true, enabled = name.isNotBlank(), onClick = create) { Text(stringResource(R.string.create)) }
+                FolderNameField(name, { name = it }, taken, create, Modifier.weight(1f))
+                PaperButton(primary = true, enabled = canCreate, onClick = create) { Text(stringResource(R.string.create)) }
             }
         }
     }

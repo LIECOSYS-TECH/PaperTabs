@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import kotlinx.coroutines.flow.combine
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -102,11 +103,15 @@ internal fun widgetNoteFlow(
     }.flowOn(Dispatchers.IO)
 }
 
-internal suspend fun loadStoredBoard(dao: NoteDao, limit: Int): StoredBoard {
-    val notes = dao.getFirstOpenNotes(limit)
+internal suspend fun loadStoredBoard(
+    dao: NoteDao,
+    limit: Int,
+    byEdit: Boolean = FontStyleStore.boardSort.value != FontStyleStore.SORT_MANUAL
+): StoredBoard {
+    val notes = dao.getFirstOpenNotes(limit, byEdit)
     val ids = notes.map { it.id }
     return StoredBoard(
-        notes = notes.map { it.copy(updatedAt = 0L) },
+        notes = notes.map { it.copy(updatedAt = 0L, placedAt = null) },
         firstLines = dao.getFirstLines(ids),
         boxes = dao.countBoxes(ids),
         total = dao.countOpenNotes()
@@ -139,8 +144,9 @@ internal fun widgetBoardFlow(
     if (isLocked) {
         flowOf(WidgetBoard())
     } else {
-        database.invalidationTracker.createFlow("notes", "note_lines")
-            .map { loadStoredBoard(database.noteDao(), WIDGET_MAX_NOTES) }
+        combine(database.invalidationTracker.createFlow("notes", "note_lines"), FontStyleStore.boardSort) { _, sort ->
+            loadStoredBoard(database.noteDao(), WIDGET_MAX_NOTES, byEdit = sort != FontStyleStore.SORT_MANUAL)
+        }
             .distinctUntilChanged()
             .map { readBoard(it, decrypt) }
             .catch { emit(WidgetBoard()) }

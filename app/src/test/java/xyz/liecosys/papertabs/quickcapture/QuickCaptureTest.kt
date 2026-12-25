@@ -1,7 +1,5 @@
 package xyz.liecosys.papertabs.quickcapture
 
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.job
 import android.net.Uri
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.key.Key
@@ -10,13 +8,15 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,11 +37,15 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.board.TextFile
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.support.waitFor
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -55,6 +59,8 @@ class QuickCaptureTest {
     private var isLocked = false
     private var isReady = true
     private var failures = 0
+    private var savedNotes = 0
+    private var isGone = false
 
     companion object {
         @JvmStatic
@@ -62,13 +68,10 @@ class QuickCaptureTest {
         fun keyStore() = FakeAndroidKeyStore.install()
     }
 
-    private val models = mutableListOf<QuickCaptureViewModel>()
-
     @After
     fun forget() {
-        val work = models.map { it.viewModelScope.coroutineContext.job }
-        work.forEach { it.cancel() }
-        waitUntil("models stopped") { work.all { it.isCompleted } }
+        FontStyleStore.setQuickFolder(app, null)
+        FontStyleStore.setAppLockEnabled(app, false)
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()
@@ -76,16 +79,17 @@ class QuickCaptureTest {
 
     private fun model(incoming: Incoming? = null): QuickCaptureViewModel {
         waitForVault(app)
-        return QuickCaptureViewModel(
+        return stopAtEnd(QuickCaptureViewModel(
             repository = app.repository,
             appScope = app.appScope,
             text = app::getString,
             isVaultReady = { isReady },
             isAppLocked = { isLocked },
             readFile = { Result.success(TextFile("list.txt", "one\r\ntwo\r\nthree")) },
-            onSaveFailed = { failures++ }
-        ).also {
-            models += it
+            onSaveFailed = { failures++ },
+            onSaved = { savedNotes++ },
+            rememberFolder = { FontStyleStore.setQuickFolder(app, it) }
+        )).also {
             it.open(incoming)
         }
     }
@@ -102,7 +106,7 @@ class QuickCaptureTest {
 
     private fun show(model: QuickCaptureViewModel) {
         rule.setContent {
-            PaperTabsTheme { PaperSheetProvider { QuickCaptureScreen(model, onOpenOtherDraft = {}) } }
+            PaperTabsTheme { PaperSheetProvider { QuickCaptureScreen(model, onOpenOtherDraft = {}, onGone = { isGone = true }) } }
         }
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
@@ -113,7 +117,7 @@ class QuickCaptureTest {
         val model = model()
         show(model)
         rule.onNode(hasSetTextAction() and isFocused()).assertExists()
-        rule.onNodeWithText("Plain").performClick()
+        rule.onNodeWithContentDescription("Checklist").performClick()
         rule.waitForIdle()
         rule.onNode(hasSetTextAction() and isFocused()).performTextInput("milk")
         rule.onNode(hasSetTextAction() and hasText("milk")).performKeyInput { pressKey(Key.Enter) }
@@ -143,10 +147,12 @@ class QuickCaptureTest {
     fun everyLineWithBreaksIsSplitAndPlainPutsThemTogetherAgain() {
         val model = model()
         type(model, "milk\neggs\nbread")
-        model.cycleListMode()
+        model.setListMode(NoteLineEntity.TYPE_CHECKBOX)
         assertEquals(listOf("milk", "eggs", "bread"), texts(model))
         assertTrue(model.state.value.lines.all { it.lineType == NoteLineEntity.TYPE_CHECKBOX })
-        repeat(3) { model.cycleListMode() }
+        model.setListMode(NoteLineEntity.TYPE_NUMBER)
+        assertEquals(listOf("milk", "eggs", "bread"), texts(model))
+        model.setListMode(NoteLineEntity.TYPE_TEXT)
         assertEquals(listOf("milk\neggs\nbread"), texts(model))
     }
 
@@ -263,5 +269,79 @@ class QuickCaptureTest {
         assertNotNull(draft())
         app.database.openHelper.writableDatabase.execSQL("DROP TRIGGER no_notes")
         assertNull(model.state.value.error)
+    }
+
+    @Test
+    fun aMarkMakesAListATapWritesOnAndCtrlEnterSaves() {
+        val model = model()
+        show(model)
+        fun typing() = rule.onNode(hasSetTextAction() and isFocused())
+        typing().performTextInput("-")
+        typing().performTextInput(" ")
+        rule.waitForIdle()
+        assertEquals(listOf(NoteLineEntity.TYPE_BULLET), model.state.value.lines.map { it.lineType })
+        typing().performKeyInput { pressKey(Key.Backspace) }
+        rule.waitForIdle()
+        assertEquals("- ", texts(model).single())
+        typing().performTextInput("milk")
+        rule.waitForIdle()
+        model.writeAtTheEnd()
+        rule.waitForIdle()
+        assertEquals(listOf("- milk"), texts(model))
+        typing().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) } }
+        waitUntil("saved") { offMain { app.repository.getActiveNoteCountOnce() } == 1 }
+    }
+
+    @Test
+    fun anEmptyNoteStaysOpenAndSaysWhy() {
+        val model = model()
+        show(model)
+        rule.onNodeWithText("Save").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Write something first").assertExists()
+        assertFalse(model.state.value.isClosed)
+        rule.onNode(hasSetTextAction() and isFocused()).performTextInput("a")
+        rule.waitForIdle()
+        assertNull(model.state.value.error)
+    }
+
+    @Test
+    fun savingSlidesOutSaysSoAndPutsTheNoteInTheChosenFolder() {
+        val model = model()
+        val work = offMain { app.repository.createFolder("Work") }
+        show(model)
+        rule.onNodeWithContentDescription("Folder: No folder").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Work").performClick()
+        rule.waitFor { FontStyleStore.quickFolder.value == work }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Folder: Work").assertExists()
+        type(model, "milk")
+        rule.waitForIdle()
+        rule.onNodeWithText("Save").performClick()
+        waitUntil("saved") { savedNotes == 1 }
+        rule.waitFor { isGone }
+        rule.onNodeWithText("Save").assertDoesNotExist()
+        assertEquals(work, offMain { app.repository.getAllNotesOnce() }.single().note.folderId)
+    }
+
+    @Test
+    fun aDeletedFolderMeansNoFolderAndAppLockHidesTheName() {
+        val model = model()
+        val work = offMain { app.repository.createFolder("Work") }
+        FontStyleStore.setQuickFolder(app, work)
+        AppLockSession.hide()
+        FontStyleStore.setAppLockEnabled(app, true)
+        AppLockSession.hide()
+        show(model)
+        rule.onNodeWithContentDescription("Folder: Last folder").assertExists()
+        rule.onNodeWithText("Work").assertDoesNotExist()
+        FontStyleStore.setQuickFolder(app, 999L)
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Folder: No folder").assertExists()
+        type(model, "milk")
+        model.save()
+        waitUntil("saved") { savedNotes == 1 }
+        assertNull(offMain { app.repository.getAllNotesOnce() }.single().note.folderId)
     }
 }

@@ -1,0 +1,105 @@
+package xyz.liecosys.papertabs.ui.settings
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.BeforeClass
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlarmManager
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
+import xyz.liecosys.papertabs.support.forgetDatabase
+import xyz.liecosys.papertabs.support.forgetVault
+import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.waitForVault
+import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
+import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
+import xyz.liecosys.papertabs.ui.security.LockAgain
+import xyz.liecosys.papertabs.ui.theme.AppIconColor
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w360dp-h780dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SettingsTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val app get() = ApplicationProvider.getApplicationContext<PaperTabsApp>()
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun keyStore() = FakeAndroidKeyStore.install()
+    }
+
+    @After
+    fun forget() {
+        FontStyleStore.setAppLockEnabled(app, false)
+        FontStyleStore.setLockAgain(app, LockAgain.NOW)
+        forgetVault()
+        forgetDatabase()
+        FakeAndroidKeyStore.keys.clear()
+    }
+
+    private fun show() {
+        waitForVault(app)
+        val model = stopAtEnd(MainBoardViewModel(app.repository))
+        rule.setContent {
+            PaperTabsTheme { PaperSheetProvider { SettingsScreen(model, {}, {}, {}, {}) } }
+        }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun everySectionHoldsTheRowsPeopleLookFor() {
+        show()
+        listOf("Look and feel", "Notes", "Reminders & timers", "Privacy and security", "Backup and Trash", "About", "Notifications", "Show intro").forEach {
+            rule.onNodeWithText(it).performScrollTo().assertIsDisplayed()
+        }
+        rule.onNodeWithText("Exact reminders").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Report a problem").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals("https://github.com/LIECOSYS-TECH/PaperTabs/issues", shadowOf(app).nextStartedActivity.dataString)
+    }
+
+    @Test
+    fun exactRemindersShowOnlyWhenTheyAreOff() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        show()
+        rule.onNodeWithText("Exact reminders").assertDoesNotExist()
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+    }
+
+    @Test
+    fun lockAgainShowsOnlyWithAppLockAndKeepsTheChoice() {
+        show()
+        rule.onNodeWithText("Lock again").assertDoesNotExist()
+        FontStyleStore.setAppLockEnabled(app, true)
+        rule.waitForIdle()
+        rule.onNodeWithText("After 5 minutes").performScrollTo().performClick()
+        rule.waitForIdle()
+        FontStyleStore.load(app)
+        assertEquals(LockAgain.FIVE_MINUTES, FontStyleStore.lockAgain.value)
+    }
+
+    @Test
+    fun aRestoreLeavesTheIconAlone() {
+        val other = AppIconColor.entries.first { it != FontStyleStore.iconColor.value }
+        val before = FontStyleStore.iconColor.value
+        FontStyleStore.applyBackupSettings(app, FontStyleStore.exportSettingsDto().copy(appIconColor = other.key))
+        assertEquals(before, FontStyleStore.iconColor.value)
+    }
+}

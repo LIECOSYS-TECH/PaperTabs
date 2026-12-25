@@ -6,8 +6,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
@@ -32,6 +33,7 @@ import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
@@ -67,7 +69,7 @@ class TypingTest {
                 app.repository.saveNote(id, "Title", "#CBE1F5", lines.map { it.copy(noteId = id) })
             }
         }
-        val viewModel = NoteEditorViewModel(id, app.repository)
+        val viewModel = stopAtEnd(NoteEditorViewModel(id, app.repository))
         waitUntil("loaded") { viewModel.uiState.value.isLoaded }
         rule.setContent {
             PaperTabsTheme {
@@ -131,7 +133,11 @@ class TypingTest {
     @Test
     fun threeRowsBecomeThreeBoxesAndATapChangesNothing() {
         val viewModel = open(NoteLineEntity(noteId = 0, text = "milk\neggs\nbread", isChecklist = false, isChecked = false, lineOrder = 0))
-        rule.onAllNodesWithContentDescription("Cycle line type")[0].performClick()
+        field("milk\neggs\nbread").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Line type").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Checklist").performClick()
         rule.waitForIdle()
         assertEquals(listOf("milk", "eggs", "bread"), shown(viewModel))
         field("eggs").performClick()

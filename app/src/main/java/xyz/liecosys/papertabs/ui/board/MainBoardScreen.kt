@@ -1,6 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemScope
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
+import xyz.liecosys.papertabs.ui.components.KeyShortcuts
+import xyz.liecosys.papertabs.ui.components.rememberNow
+import android.content.res.Resources
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,7 +33,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,14 +50,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,6 +72,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -85,11 +92,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,16 +120,13 @@ import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperMenu
 import xyz.liecosys.papertabs.ui.components.PaperMenuPages
-import xyz.liecosys.papertabs.ui.components.PaperMenuTitle
 import xyz.liecosys.papertabs.ui.components.PaperRoundButton
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.ProgressMessage
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.aboveSharedPages
 import xyz.liecosys.papertabs.ui.components.awaitHold
-import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPageWidth
-import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
 import xyz.liecosys.papertabs.ui.components.screenInsets
 import xyz.liecosys.papertabs.ui.components.sharedSource
@@ -137,6 +139,8 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 
+private val CardHeight = 196.dp
+
 private val IdsSaver = Saver<Set<Long>, LongArray>(save = { it.toLongArray() }, restore = { it.toSet() })
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -145,7 +149,8 @@ fun MainBoardScreen(
     viewModel: MainBoardViewModel,
     onOpenNote: (Long) -> Unit,
     onOpenSettings: () -> Unit,
-    onBackUp: () -> Unit = {}
+    onBackUp: () -> Unit = {},
+    onOpenTrash: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isListView by FontStyleStore.isListView.collectAsStateWithLifecycle()
@@ -159,7 +164,9 @@ fun MainBoardScreen(
 
     var activeFolderFilter by rememberSaveable(stateSaver = FolderFilterSaver) { mutableStateOf<FolderFilter>(FolderFilter.All) }
     val sortKey by FontStyleStore.boardSort.collectAsStateWithLifecycle()
-    val sortMode = BoardSortMode.entries.firstOrNull { it.name == sortKey } ?: BoardSortMode.MANUAL
+    val sortMode = BoardSortMode.of(sortKey)
+    val justEdited by viewModel.justEdited.collectAsStateWithLifecycle()
+    val placing by viewModel.placing.collectAsStateWithLifecycle()
     var filterType by rememberSaveable { mutableStateOf(BoardFilterType.ALL) }
     var filterColorHex by rememberSaveable { mutableStateOf<String?>(null) }
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
@@ -249,6 +256,7 @@ fun MainBoardScreen(
         }
     }
     var isSelectionMode by rememberSaveable { mutableStateOf(false) }
+    var beganByHold by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable(stateSaver = IdsSaver) { mutableStateOf(emptySet()) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     val searchQuery by viewModel.searchText.collectAsStateWithLifecycle()
@@ -268,6 +276,11 @@ fun MainBoardScreen(
         selectedIds = emptySet()
     }
 
+    fun toggleSelected(noteId: Long) {
+        selectedIds = if (noteId in selectedIds) selectedIds - noteId else selectedIds + noteId
+        if (selectedIds.isEmpty() && beganByHold) exitSelection()
+    }
+
     val closeSearch = {
         focusManager.clearFocus()
         isSearchActive = false
@@ -275,19 +288,14 @@ fun MainBoardScreen(
     }
 
     val hideLockedTitles by FontStyleStore.hideLockedTitles.collectAsStateWithLifecycle()
-    val displayedNotes = remember(
-        uiState.notes,
-        uiState.folders,
-        activeFolderFilter,
-        sortMode,
-        filterType,
-        filterColorHex,
-        isSearchActive,
-        searchQuery,
-        hideLockedTitles
-    ) {
-        val now = System.currentTimeMillis()
-        var list = when (val f = activeFolderFilter) {
+    val now = if (filterType == BoardFilterType.OVERDUE) rememberNow() else 0L
+    val hits by viewModel.searchHits.collectAsStateWithLifecycle()
+    val query = if (isSearchActive && searchQuery.isNotBlank()) hits.query else ""
+    val chosenView = BoardView(activeFolderFilter, sortMode, filterType, filterColorHex)
+    val pages = rememberBoardPages(chosenView, gridState)
+    val view = pages.shown
+    val displayedNotes = remember(now, uiState.notes, uiState.folders, view, query, hits, hideLockedTitles, justEdited, placing) {
+        var list = when (val f = view.folder) {
             is FolderFilter.All -> uiState.notes
             is FolderFilter.Unfiled -> uiState.notes.filter { it.note.folderId == null }
             is FolderFilter.Folder -> {
@@ -296,7 +304,7 @@ fun MainBoardScreen(
                 uiState.notes.filter { it.note.folderId in validIds }
             }
         }
-        list = when (filterType) {
+        list = when (view.type) {
             BoardFilterType.ALL -> list
             BoardFilterType.CHECKLISTS -> list.filter { item ->
                 item.lines.any { it.isChecklist || it.lineType == NoteLineEntity.TYPE_CHECKBOX }
@@ -304,29 +312,33 @@ fun MainBoardScreen(
             BoardFilterType.REMINDERS -> list.filter { it.note.reminderAt != null }
             BoardFilterType.OVERDUE -> list.filter { it.note.isOverdue(now) }
         }
-        if (filterColorHex != null) {
-            list = list.filter { it.note.colorHex.equals(filterColorHex, ignoreCase = true) }
+        if (view.colorKey != null) {
+            list = list.filter { it.note.colorHex.equals(view.colorKey, ignoreCase = true) }
         }
-        val q = searchQuery.trim()
-        if (isSearchActive && q.isNotEmpty()) {
-            list = list.filter { item ->
-                (!(hideLockedTitles && item.note.isLocked) && item.note.title.contains(q, ignoreCase = true)) ||
-                    (!item.note.isLocked && item.lines.any { it.text.contains(q, ignoreCase = true) })
-            }
+        if (query.isNotEmpty()) {
+            list = list.filter { it.note.id in hits.noteIds }
         }
-        when (sortMode) {
-            BoardSortMode.MANUAL -> list
-            BoardSortMode.NEWEST -> list.sortedWith(compareByDescending<NoteWithLines> { it.note.isPinned }.thenByDescending { it.note.updatedAt })
-            BoardSortMode.OLDEST -> list.sortedWith(compareByDescending<NoteWithLines> { it.note.isPinned }.thenBy { it.note.updatedAt })
-            BoardSortMode.TITLE_AZ -> list.sortedWith(byTitle(hideLockedTitles))
-            BoardSortMode.COLOR -> list.sortedWith(compareByDescending<NoteWithLines> { it.note.isPinned }.thenBy { it.note.colorHex })
+        val order = placing?.takeIf { view.sort == BoardSortMode.NEWEST }?.withIndex()?.associate { it.value to it.index }
+        if (order == null) list.inOrderOf(view.sort, hideLockedTitles, justEdited) else list.sortedBy { order[it.note.id] ?: -1 }
+    }
+
+    val hasPinned = displayedNotes.any { it.note.isPinned }
+    val pinnedCount = if (hasPinned) displayedNotes.indexOfLast { it.note.isPinned } + 1 else 0
+    val isSplit = hasPinned && pinnedCount < displayedNotes.size
+    val placeOf = { index: Int -> index + (if (hasPinned) 1 else 0) + (if (isSplit && index >= pinnedCount) 1 else 0) }
+    SideEffect {
+        val noteId = viewModel.takeReturn() ?: return@SideEffect
+        val index = displayedNotes.indexOfFirst { it.note.id == noteId }
+        if (sortMode == BoardSortMode.NEWEST && index != -1 && placeOf(index) < gridState.firstVisibleItemIndex) {
+            gridState.requestScrollToItem(placeOf(index))
         }
     }
 
     val newNoteId by viewModel.newNoteId.collectAsStateWithLifecycle()
     LaunchedEffect(newNoteId, displayedNotes) {
-        val index = displayedNotes.indexOfFirst { it.note.id == newNoteId }
-        if (index == -1) return@LaunchedEffect
+        val place = displayedNotes.indexOfFirst { it.note.id == newNoteId }
+        if (place == -1) return@LaunchedEffect
+        val index = placeOf(place)
         snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > index }
         val row = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
         if (row == null || row.offset.y < 0) gridState.animateScrollToItem(index)
@@ -373,45 +385,41 @@ fun MainBoardScreen(
     val drawerContentBlock: @Composable () -> Unit = {
         FolderDrawerContent(
             folders = uiState.folders,
-            notes = uiState.notes,
+            noteCount = uiState.notes.size,
+            counts = uiState.counts,
             activeFilter = activeFolderFilter,
             onSelectFilter = { filter ->
                 activeFolderFilter = filter
                 if (!isWideScreen) scope.launch { drawerState.close() }
             },
-            onCreateFolder = { name, parentId -> viewModel.createFolder(name, parentId) },
-            onRenameFolder = { id, name -> viewModel.renameFolder(id, name) },
+            trashCount = uiState.trashedNotes.size,
+            onCreateFolder = { name, parentId, onFailed, onSaved -> viewModel.createFolder(name, parentId, onFailed) { onSaved() } },
+            onRenameFolder = viewModel::renameFolder,
+            onArrangeFolders = viewModel::arrangeFolders,
             onDeleteFolder = { id, notesGo ->
                 val delete = {
                     if ((activeFolderFilter as? FolderFilter.Folder)?.folderId == id) {
                         activeFolderFilter = FolderFilter.All
                     }
-                    val undo = viewModel.deleteFolder(id, notesGo)
-                    offerUndo(resources.getString(R.string.folder_deleted), undo)
+                    viewModel.trashFolder(id, notesGo)
                 }
                 if (notesGo != NotesGo.ToTrash || !folderHoldsLockedNote(id, uiState.folders, uiState.notes)) {
                     delete()
                 } else {
                     val activity = context as? FragmentActivity
-                    if (activity != null && BiometricHelper.canAuthenticate(context)) {
-                        BiometricHelper.authenticate(
-                            activity = activity,
-                            title = "Trash Locked Notes",
-                            subtitle = "Verify your identity to trash locked notes",
-                            onSuccess = delete
-                        )
-                    } else {
-                        PaperSonarController.show(
-                            message = "Set a device screen lock to trash locked notes",
-                            tone = SonarTone.WARNING
-                        )
-                    }
+                    BiometricHelper.authenticate(
+                        activity = activity,
+                        title = resources.getString(R.string.trash_locked),
+                        subtitle = resources.getString(R.string.verify_trash_locked),
+                        onSuccess = delete
+                    )
                 }
             },
             onOpenReminders = {
                 if (!isWideScreen) scope.launch { drawerState.close() }
                 showRemindersDialog = true
             },
+            onOpenTrash = onOpenTrash,
             onImportTextOrMarkdown = {
                 if (!isWideScreen) scope.launch { drawerState.close() }
                 AppLockSession.beginBriefExit()
@@ -424,24 +432,22 @@ fun MainBoardScreen(
         )
     }
 
-    val withLocked: (String, String, String, () -> Unit) -> Unit = { title, reason, refused, action ->
-        val activity = context as? FragmentActivity
-        when {
-            uiState.notes.none { it.note.id in selectedIds && it.note.isLocked } -> action()
-            activity != null && BiometricHelper.canAuthenticate(context) ->
-                BiometricHelper.authenticate(activity = activity, title = title, subtitle = reason, onSuccess = action)
-            else -> PaperSonarController.show(message = refused, tone = SonarTone.WARNING)
+    val withLocked: (String, String, () -> Unit) -> Unit = { title, reason, action ->
+        if (uiState.notes.none { it.note.id in selectedIds && it.note.isLocked }) {
+            action()
+        } else {
+            BiometricHelper.authenticate(context as? FragmentActivity, title = title, subtitle = reason, onSuccess = action)
         }
     }
     val pinsSelected = uiState.notes.any { it.note.id in selectedIds && !it.note.isPinned }
     val pinSelected: () -> Unit = {
         withLocked(
-            "Locked Notes Selected",
-            "Verify your identity to modify locked notes",
-            "Set a device screen lock to modify locked notes"
+            resources.getString(R.string.change_locked),
+            resources.getString(R.string.verify_change_locked)
         ) {
             val count = selectedIds.size
             offerUndo(
+                resources,
                 resources.getQuantityString(if (pinsSelected) R.plurals.pinned_notes else R.plurals.unpinned_notes, count, count),
                 viewModel.bulkSetPinned(selectedIds, pinsSelected),
                 if (pinsSelected) PaperIcons.MorphPinOn else PaperIcons.MorphPinOff
@@ -452,18 +458,10 @@ fun MainBoardScreen(
     val trashSelected: () -> Unit = {
         if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         withLocked(
-            "Trash Locked Notes",
-            "Verify your identity to trash locked notes",
-            "Set a device screen lock to trash locked notes"
+            resources.getString(R.string.trash_locked),
+            resources.getString(R.string.verify_trash_locked)
         ) {
-            val count = selectedIds.size
-            PaperSonarController.show(
-                message = "Moved $count note${if (count == 1) "" else "s"} to trash",
-                tone = SonarTone.DESTRUCTIVE,
-                morphIcon = PaperIcons.MorphTrashOpen,
-                actionLabel = resources.getString(R.string.undo),
-                onAction = viewModel.bulkMoveToTrash(selectedIds)
-            )
+            viewModel.trash(selectedIds)
             exitSelection()
         }
     }
@@ -471,12 +469,63 @@ fun MainBoardScreen(
         if (searchQuery.isBlank()) closeSearch()
         isMenuOpen = false
         isSelectionMode = true
+        beganByHold = false
         selectedIds = emptySet()
     }
     val openFolderName = (activeFolderFilter as? FolderFilter.Folder)?.let { open ->
         uiState.folders.firstOrNull { it.id == open.folderId }?.name
     }
-    val hasActiveFilter = sortMode != BoardSortMode.MANUAL || filterType != BoardFilterType.ALL || filterColorHex != null
+    val shownIds = displayedNotes.map { it.note.id }
+    val currentShownIds by rememberUpdatedState(shownIds)
+    val placeName = if (activeFolderFilter is FolderFilter.Unfiled) stringResource(R.string.without_folder) else openFolderName
+    fun newNote() {
+        if (filterType == BoardFilterType.REMINDERS || filterType == BoardFilterType.OVERDUE) {
+            filterType = BoardFilterType.ALL
+            PaperSonarController.show(resources.getString(R.string.filter_removed))
+        }
+        viewModel.createNewNote(
+            folderId = (activeFolderFilter as? FolderFilter.Folder)?.folderId,
+            colorHex = filterColorHex,
+            asChecklist = filterType == BoardFilterType.CHECKLISTS,
+            onCreated = { newId ->
+                NoteTransitionKeys.fabNoteId = newId
+                onOpenNote(newId)
+            }
+        )
+    }
+    KeyShortcuts.ForBoard(
+        onNewNote = ::newNote,
+        onSearch = {
+            if (uiState.notes.isNotEmpty() && !isSelectionMode && !isSearchActive) {
+                startsSearch = true
+                isSearchActive = true
+            }
+        }
+    )
+    val currentSort by rememberUpdatedState(sortMode)
+    fun dragOver(noteId: Long, targetId: Long) {
+        if (currentSort == BoardSortMode.NEWEST) viewModel.placeNoteInDrag(noteId, targetId, currentShownIds) else viewModel.moveNoteInDrag(noteId, targetId)
+    }
+    fun drop(noteId: Long) {
+        if (currentSort == BoardSortMode.NEWEST) viewModel.commitPlace(noteId) else viewModel.commitDragOrder(currentShownIds)
+    }
+    fun mover(note: NoteWithLines, by: Int): (() -> Unit)? {
+        val next = displayedNotes.getOrNull(displayedNotes.indexOf(note) + by)?.takeIf { it.note.isPinned == note.note.isPinned } ?: return null
+        return {
+            dragOver(note.note.id, next.note.id)
+            drop(note.note.id)
+        }
+    }
+
+    val offerManual = {
+        PaperSonarController.show(
+            message = resources.getString(R.string.reorder_needs_manual),
+            actionLabel = resources.getString(R.string.switch_order),
+            onAction = { FontStyleStore.setBoardSort(context, BoardSortMode.MANUAL.name) },
+            key = "reorder-needs-manual"
+        )
+    }
+    val hasActiveFilter = sortMode != BoardSortMode.NEWEST || filterType != BoardFilterType.ALL || filterColorHex != null
     val density = LocalDensity.current
     val navigationHeight = with(density) { screenInsets().getBottom(this).toDp() }
     val ime = WindowInsets.ime
@@ -502,11 +551,16 @@ fun MainBoardScreen(
                     activeFolderFilter is FolderFilter.Unfiled -> stringResource(R.string.unfiled)
                     else -> openFolderName ?: stringResource(R.string.board_title)
                 },
-                count = if (displayedNotes.isEmpty()) {
+                count = if (query.isNotEmpty() && hits.isStillLoading) {
+                    stringResource(R.string.still_loading)
+                } else if (query.isNotEmpty()) {
+                    pluralStringResource(R.plurals.matches, displayedNotes.size, displayedNotes.size)
+                } else if (displayedNotes.isEmpty()) {
                     stringResource(R.string.no_notes)
                 } else {
                     pluralStringResource(R.plurals.notes_count, displayedNotes.size, displayedNotes.size)
                 },
+                saysCount = query.isNotEmpty(),
                 start = if (isWideScreen && !isSelectionMode) {
                     null
                 } else {
@@ -552,20 +606,26 @@ fun MainBoardScreen(
                     if (isSelectionMode && isSearchActive && searchQuery.isNotBlank()) {
                         add(ActiveChip(stringResource(R.string.search_chip, searchQuery.trim()), stringResource(R.string.close_search), closeSearch))
                     }
-                    if (sortMode != BoardSortMode.MANUAL) {
-                        add(ActiveChip(stringResource(sortMode.label), remove) { FontStyleStore.setBoardSort(context, BoardSortMode.MANUAL.name) })
+                    if (sortMode != BoardSortMode.NEWEST) {
+                        add(ActiveChip(stringResource(sortMode.label), remove) { FontStyleStore.setBoardSort(context, BoardSortMode.NEWEST.name) })
                     }
                     if (filterType != BoardFilterType.ALL) {
                         add(ActiveChip(stringResource(filterType.label), remove) { filterType = BoardFilterType.ALL })
                     }
                     PaperPalette.PastelSwatches.firstOrNull { it.storedKey.equals(filterColorHex, ignoreCase = true) }?.let {
-                        add(ActiveChip(it.name, remove) { filterColorHex = null })
+                        add(ActiveChip(stringResource(it.label), remove) { filterColorHex = null })
                     }
                 }
             )
             }
 
-            if (!uiState.isLoaded) {
+            BoardOffer(
+                notes = uiState.notes,
+                isQuiet = isSelectionMode || isSearchActive || filterType != BoardFilterType.ALL || filterColorHex != null,
+                onBackUp = onBackUp
+            )
+
+            if (!uiState.isLoaded || (displayedNotes.isEmpty() && query.isNotEmpty() && hits.isStillLoading)) {
                 OpeningNotes()
             } else if (displayedNotes.isEmpty()) {
                 Box(
@@ -576,83 +636,30 @@ fun MainBoardScreen(
                         .padding(bottom = belowNotes),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                            .background(PaperPalette.CanvasWell)
-                            .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                            .padding(24.dp)
-                    ) {
-                        val isTrulyEmpty = uiState.notes.isEmpty() && !isSearchActive &&
-                            activeFolderFilter is FolderFilter.All &&
-                            filterType == BoardFilterType.ALL && filterColorHex == null
-                        Text(
-                            text = if (isTrulyEmpty) "Your PaperTabs Board" else "No matching notes",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = PaperPalette.PrimaryInk
-                            )
-                        )
-                        Text(
-                            text = if (isTrulyEmpty) {
-                                "Your notes stay on this device, with their text encrypted."
-                            } else {
-                                "Try clearing your search or filter, or create a new note here."
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 13.sp,
-                                color = PaperPalette.MutedOliveTaupe
-                            )
-                        )
-                        if (isTrulyEmpty) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .paperPress(pressScale = 0.94f) {
-                                            viewModel.createNewNote { newId -> onOpenNote(newId) }
-                                        }
-                                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                                        .background(PaperPalette.PastelSkyBlue)
-                                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = "New PaperTab",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = PaperPalette.PrimaryInk
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .paperPress(pressScale = 0.94f) {
-                                            AppLockSession.beginBriefExit()
-                                            importTextLauncher.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown"))
-                                        }
-                                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                                        .background(PaperPalette.BoardCanvas)
-                                        .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = "Import .txt / .md",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = PaperPalette.PrimaryInk
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    EmptyBoard(
+                        kind = when {
+                            query.isNotEmpty() -> EmptyKind.Search(query, placeName)
+                            filterType != BoardFilterType.ALL || filterColorHex != null -> EmptyKind.Filter
+                            activeFolderFilter is FolderFilter.Folder -> EmptyKind.Folder
+                            activeFolderFilter is FolderFilter.Unfiled -> EmptyKind.Unfiled
+                            else -> EmptyKind.Board
+                        },
+                        canSearchAll = activeFolderFilter !is FolderFilter.All || filterType != BoardFilterType.ALL || filterColorHex != null,
+                        onSearchAll = {
+                            activeFolderFilter = FolderFilter.All
+                            filterType = BoardFilterType.ALL
+                            filterColorHex = null
+                        },
+                        onNewNote = ::newNote,
+                        onImport = {
+                            AppLockSession.beginBriefExit()
+                            importTextLauncher.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown"))
+                        },
+                        onRestore = onBackUp
+                    )
                 }
             } else {
+                val cardHeight = if (isListView) null else CardHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
                 LazyVerticalStaggeredGrid(
                     state = gridState,
                     columns = if (isListView) StaggeredGridCells.Fixed(1) else StaggeredGridCells.Adaptive(150.dp),
@@ -663,17 +670,24 @@ fun MainBoardScreen(
                         bottom = belowNotes
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalItemSpacing = 12.dp,
+                    verticalItemSpacing = 0.dp,
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer { alpha = pages.alpha }
                         .then(if (isListView) Modifier.paperPageWidth(672.dp) else Modifier)
                         .then(dismissEmptySearchModifier)
                 ) {
-                    items(
-                        items = displayedNotes,
-                        key = { it.note.id },
-                        contentType = { "note_card" }
-                    ) { noteWithLines ->
+                    if (hasPinned) {
+                        item(key = "pinned", span = StaggeredGridItemSpan.FullLine, contentType = "label") {
+                            Text(
+                                text = stringResource(R.string.pinned),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = PaperPalette.MutedOliveTaupe,
+                                modifier = Modifier.animateItem().padding(start = 4.dp, top = 4.dp).semantics { heading() }
+                            )
+                        }
+                    }
+                    val card: @Composable LazyStaggeredGridItemScope.(NoteWithLines) -> Unit = { noteWithLines ->
                         val noteId = noteWithLines.note.id
                         val isDragging = draggingNoteId == noteId
                         val isSelected = isSelectionMode && noteId in selectedIds
@@ -686,7 +700,8 @@ fun MainBoardScreen(
                             label = "dragScale"
                         )
 
-                        val canDrag = !isSelectionMode && (!isSearchActive || searchQuery.isBlank()) && sortMode == BoardSortMode.MANUAL && filterType == BoardFilterType.ALL && filterColorHex == null && activeFolderFilter is FolderFilter.All
+                        val canDrag = !isSelectionMode && (!isSearchActive || searchQuery.isBlank()) && sortMode.canArrange && filterType == BoardFilterType.ALL && filterColorHex == null
+                        val offersManual = !isSelectionMode && !isSearchActive && !sortMode.canArrange && displayedNotes.size > 1
                         val dragHandle = if (canDrag) {
                             val coords = remember(noteId) { arrayOfNulls<LayoutCoordinates>(1) }
                             Modifier
@@ -731,7 +746,7 @@ fun MainBoardScreen(
                                                 val targetId = target?.key as? Long ?: continue
                                                 lastSwapAtMs = nowMs
                                                 if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                viewModel.moveNoteInDrag(noteId, targetId)
+                                                dragOver(noteId, targetId)
                                                 moved = true
                                             }
                                         } finally {
@@ -739,7 +754,7 @@ fun MainBoardScreen(
                                             if (draggingNoteId == noteId) {
                                                 draggingNoteId = null
                                                 dragTotal = Offset.Zero
-                                                if (moved) viewModel.commitDragOrder() else viewModel.cancelDragOrder()
+                                                if (moved) drop(noteId) else viewModel.cancelDragOrder()
                                             }
                                         }
                                     }
@@ -750,7 +765,7 @@ fun MainBoardScreen(
 
                         Box(
                             modifier = Modifier
-                                .then(if (!isDragging) Modifier.animateItem() else Modifier)
+                                .then(if (!isDragging && !pages.isTurning) Modifier.animateItem() else Modifier)
                                 .zIndex(if (isDragging) 1f else 0f)
                         ) {
                         PaperNoteCard(
@@ -759,46 +774,34 @@ fun MainBoardScreen(
                             isSelected = isSelected,
                             searchQuery = if (isSearchActive) searchQuery.trim() else "",
                             dragHandle = dragHandle,
+                            isSelecting = isSelectionMode,
+                            height = cardHeight,
+                            onHandleHold = if (offersManual) offerManual else null,
+                            onMoveUp = if (canDrag) mover(noteWithLines, -1) else null,
+                            onMoveDown = if (canDrag) mover(noteWithLines, 1) else null,
                             ignoreLongPress = { heldNoteId == noteId || draggingNoteId == noteId },
                             onLongClick = {
                                 if (!isSelectionMode) {
                                     isSelectionMode = true
+                                    beganByHold = true
                                     selectedIds = setOf(noteId)
                                 } else {
-                                    selectedIds = if (noteId in selectedIds) {
-                                        selectedIds - noteId
-                                    } else {
-                                        selectedIds + noteId
-                                    }
+                                    toggleSelected(noteId)
                                 }
                             },
                             onClick = {
                                 if (isSelectionMode) {
                                     if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedIds = if (noteId in selectedIds) {
-                                        selectedIds - noteId
-                                    } else {
-                                        selectedIds + noteId
-                                    }
+                                    toggleSelected(noteId)
                                 } else if (noteWithLines.note.isLocked) {
                                     val activity = context as? FragmentActivity
-                                    if (activity != null && BiometricHelper.canAuthenticate(context)) {
-                                        BiometricHelper.authenticate(
-                                            activity = activity,
-                                            title = "Unlock Note",
-                                            subtitle = "Verify your identity to open this note",
-                                            requireLockedKey = true,
-                                            onSuccess = { onOpenNote(noteId) }
-                                        )
-                                    } else {
-                                        PaperSonarController.show(
-                                            message = BiometricHelper.unavailableReason(
-                                                BiometricHelper.getAuthStatus(context)
-                                            ),
-                                            tone = SonarTone.WARNING,
-                                            morphIcon = PaperIcons.MorphLockClosed
-                                        )
-                                    }
+                                    BiometricHelper.authenticate(
+                                        activity = activity,
+                                        title = resources.getString(R.string.unlock_note),
+                                        subtitle = resources.getString(R.string.verify_open_note),
+                                        requireLockedKey = true,
+                                        onSuccess = { onOpenNote(noteId) }
+                                    )
                                 } else {
                                     onOpenNote(noteId)
                                 }
@@ -818,6 +821,18 @@ fun MainBoardScreen(
                         )
                         }
                     }
+                    items(displayedNotes.take(pinnedCount), key = { it.note.id }, contentType = { "note_card" }) { card(it) }
+                    if (isSplit) {
+                        item(key = "others", span = StaggeredGridItemSpan.FullLine, contentType = "label") {
+                            Text(
+                                text = stringResource(R.string.other_notes),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = PaperPalette.MutedOliveTaupe,
+                                modifier = Modifier.animateItem().padding(start = 4.dp, top = 16.dp).semantics { heading() }
+                            )
+                        }
+                    }
+                    items(displayedNotes.drop(pinnedCount), key = { it.note.id }, contentType = { "note_card" }) { card(it) }
                 }
             }
         }
@@ -843,6 +858,7 @@ fun MainBoardScreen(
                     onColor = { swatch ->
                         val count = selectedIds.size
                         offerUndo(
+                            resources,
                             resources.getQuantityString(R.plurals.recolored_notes, count, count),
                             viewModel.bulkUpdateColor(selectedIds, swatch.storedKey)
                         )
@@ -854,7 +870,7 @@ fun MainBoardScreen(
                 )
             } else {
                 SearchPill(
-                    hint = openFolderName?.let { stringResource(R.string.search_in, it) } ?: stringResource(R.string.search_notes),
+                    hint = placeName?.let { stringResource(R.string.search_in, it) } ?: stringResource(R.string.search_notes),
                     isOpen = isSearchActive,
                     query = searchQuery,
                     focus = searchFocus,
@@ -862,7 +878,7 @@ fun MainBoardScreen(
                         searchFocus.requestFocus()
                         keyboard?.show()
                     },
-                    onQuery = { viewModel.searchText.value = it },
+                    onQuery = { viewModel.searchText.value = it.replace('\n', ' ') },
                     onDone = { keyboard?.hide() },
                     onClose = closeSearch
                 )
@@ -876,15 +892,7 @@ fun MainBoardScreen(
                     Row {
                         Spacer(Modifier.width(12.dp))
                         NewNoteButton(
-                            onClick = {
-                                viewModel.createNewNote(
-                                    folderId = (activeFolderFilter as? FolderFilter.Folder)?.folderId,
-                                    onCreated = { newId ->
-                                        NoteTransitionKeys.fabNoteId = newId
-                                        onOpenNote(newId)
-                                    }
-                                )
-                            },
+                            onClick = ::newNote,
                             modifier = Modifier.sharedSource("fab")
                         )
                     }
@@ -898,11 +906,11 @@ fun MainBoardScreen(
                 .align(Alignment.TopEnd)
                 .windowInsetsPadding(screenInsets().only(WindowInsetsSides.Top + WindowInsetsSides.End))
                 .padding(top = 50.dp, end = 4.dp),
-            onBack = { showsSorting = false }.takeIf { showsSorting }
+            onBack = { showsSorting = false }.takeIf { showsSorting },
+            hasPages = true
         ) {
-            PaperMenuPages(showsSorting) { isSorting ->
+            PaperMenuPages(showsSorting, stringResource(R.string.sort_and_filter), PaperIcons.MorphSort, { showsSorting = false }) { isSorting ->
                 if (isSorting) {
-                    PaperMenuTitle(stringResource(R.string.sort_and_filter)) { showsSorting = false }
                     SortAndFilter(
                         sort = sortMode,
                         onSort = { FontStyleStore.setBoardSort(context, it.name) },
@@ -967,21 +975,13 @@ fun MainBoardScreen(
             onOpenNote = { item ->
                 if (item.note.isLocked) {
                     val activity = context as? FragmentActivity
-                    if (activity != null && BiometricHelper.canAuthenticate(context)) {
-                        BiometricHelper.authenticate(
-                            activity = activity,
-                            title = "Unlock PaperTabs",
-                            subtitle = "Verify your identity to open this note",
-                            requireLockedKey = true,
-                            onSuccess = { onOpenNote(item.note.id) },
-                            onError = { msg -> PaperSonarController.show(message = msg, tone = SonarTone.WARNING) }
-                        )
-                    } else {
-                        PaperSonarController.show(
-                            message = "Set a device screen lock to open locked notes",
-                            tone = SonarTone.WARNING
-                        )
-                    }
+                    BiometricHelper.authenticate(
+                        activity = activity,
+                        title = resources.getString(R.string.unlock_note),
+                        subtitle = resources.getString(R.string.verify_open_note),
+                        requireLockedKey = true,
+                        onSuccess = { onOpenNote(item.note.id) }
+                    )
                 } else {
                     onOpenNote(item.note.id)
                 }
@@ -996,18 +996,17 @@ fun MainBoardScreen(
     if (showExportMdWarning) {
         val lockedCount = uiState.notes.count { it.note.isLocked }
         PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = { showExportMdWarning = false },
             title = { Text(pluralStringResource(R.plurals.export_plain_title, uiState.notes.size, uiState.notes.size)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.export_plain_about), fontSize = 14.sp)
+                    Text(stringResource(R.string.export_plain_about), style = MaterialTheme.typography.bodyMedium)
                     if (lockedCount > 0) {
                         Text(
                             pluralStringResource(R.plurals.export_plain_locked, lockedCount, lockedCount),
-                            fontSize = 14.sp,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = PaperPalette.DeleteIconTint
                         )
                     }
@@ -1039,7 +1038,6 @@ fun MainBoardScreen(
 
     if (fileProblems.isNotEmpty()) {
         PaperAlertDialog(
-            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = { fileProblems = emptyList() },
@@ -1050,8 +1048,8 @@ fun MainBoardScreen(
                 ) {
                     fileProblems.forEach { problem ->
                         Column {
-                            Text(problem.name, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text(problem.reason, fontSize = 12.sp, color = PaperPalette.MutedOliveTaupe)
+                            Text(problem.name, style = MaterialTheme.typography.titleSmall)
+                            Text(problem.reason, style = MaterialTheme.typography.bodySmall, color = PaperPalette.MutedOliveTaupe)
                         }
                     }
                 }
@@ -1066,7 +1064,8 @@ fun MainBoardScreen(
         val moveTo: (Long?, String) -> Unit = { folderId, name ->
             val count = selectedIds.size
             offerUndo(
-                resources.getQuantityString(R.plurals.moved_notes, count, count, name),
+                resources,
+                movedMessage(resources, count, folderId, name),
                 viewModel.bulkSetNoteFolder(selectedIds, folderId)
             )
         }
@@ -1086,11 +1085,16 @@ fun MainBoardScreen(
     }
 }
 
-private fun offerUndo(message: String, undo: () -> Unit, icon: MorphIconData? = null) {
+private fun offerUndo(
+    resources: Resources,
+    message: String,
+    undo: () -> Unit,
+    icon: MorphIconData? = null
+) {
     PaperSonarController.show(
         message = message,
         morphIcon = icon,
-        actionLabel = "Undo",
+        actionLabel = resources.getString(R.string.undo),
         onAction = undo,
         key = "board-change"
     )
@@ -1137,24 +1141,13 @@ private fun OpeningNotes() {
             icon = PaperIcons.MorphLoader,
             contentDescription = null,
             tint = PaperPalette.MutedOliveTaupe,
-            modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = if (reducedMotion) 0f else spin }
+            modifier = Modifier.size(PaperTokens.IconLarge).graphicsLayer { rotationZ = if (reducedMotion) 0f else spin }
         )
         Text(
             text = stringResource(R.string.opening_notes),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 15.sp,
-                color = PaperPalette.MutedOliveTaupe
-            )
+            style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe)
         )
     }
-}
-
-internal fun byTitle(hideLockedTitles: Boolean): Comparator<NoteWithLines> {
-    fun isHidden(item: NoteWithLines) = hideLockedTitles && item.note.isLocked
-    return compareByDescending<NoteWithLines> { it.note.isPinned }
-        .thenBy(::isHidden)
-        .thenBy { if (isHidden(it)) "" else it.note.title.lowercase() }
-        .thenByDescending { if (isHidden(it)) it.note.updatedAt else 0L }
 }
 
 internal fun folderHoldsLockedNote(folderId: Long, folders: List<FolderEntity>, notes: List<NoteWithLines>): Boolean {

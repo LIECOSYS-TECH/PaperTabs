@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
+import xyz.liecosys.papertabs.reminder.NOTICE_BLUE
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -30,6 +31,7 @@ internal object UnsavedNoteNotice {
             0,
             Notification.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_note)
+                .setColor(NOTICE_BLUE)
                 .setContentTitle(context.getString(R.string.quick_not_saved_title))
                 .setContentText(context.getString(R.string.quick_not_saved_about))
                 .setStyle(Notification.BigTextStyle().bigText(context.getString(R.string.quick_not_saved_about)))

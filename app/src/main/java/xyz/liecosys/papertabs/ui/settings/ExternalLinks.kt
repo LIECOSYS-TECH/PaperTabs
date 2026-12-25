@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.settings
 
+import xyz.liecosys.papertabs.R
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -18,9 +19,13 @@ object ExternalLinks {
     const val LIECOSYS_URL = "https://liecosys.xyz"
     const val GITHUB_URL = "https://github.com/LIECOSYS-TECH"
     const val REPO_URL = "https://github.com/LIECOSYS-TECH/PaperTabs"
+    const val PROBLEM_URL = "$REPO_URL/issues"
     const val TERMS_URL = "$SITE_URL/legal/#terms"
     const val PRIVACY_URL = "$SITE_URL/legal/#privacy"
     const val AUP_URL = "$SITE_URL/legal/#aup"
+
+    fun versionName(context: Context): String =
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
 
     fun releasesUrl(context: Context): String {
         val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
@@ -31,7 +36,7 @@ object ExternalLinks {
 
     fun open(context: Context, url: String) {
         if (!url.startsWith("https://")) {
-            Toast.makeText(context, "This link isn't set up yet.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.link_missing), Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -39,8 +44,8 @@ object ExternalLinks {
         try {
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            copy(context, "PaperTabs link", url)
-            Toast.makeText(context, "No browser found. Link copied.", Toast.LENGTH_LONG).show()
+            copy(context, context.getString(R.string.app_name), url)
+            Toast.makeText(context, context.getString(R.string.no_browser), Toast.LENGTH_LONG).show()
         }
     }
 

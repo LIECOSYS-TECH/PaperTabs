@@ -1,6 +1,19 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import xyz.liecosys.papertabs.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -58,7 +71,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -110,6 +122,7 @@ internal class SheetEntry(val id: Long) {
     val growth = Growth()
     val panel = TapSource()
     val host = TapHost(panel, standsIn = false)
+    val main = MainButton()
     var leavesDown = false
     var speed = 0f
 }
@@ -126,6 +139,10 @@ internal object PaperSheetRegistry {
     }
 
     fun closeForLock() = open.forEach { it.closeForLock() }
+
+    fun hasOpenSheet(): Boolean = open.any { it.top() != null }
+
+    fun pressMain(): Boolean = open.firstNotNullOfOrNull { it.top()?.main?.press }?.let { it(); true } == true
 }
 
 private val sheetIds = AtomicLong(0)
@@ -190,6 +207,8 @@ internal class PaperSheetList {
 
     fun sourceOf(tap: Tap): TapSource? = if (takesOver(tap)) tap.host?.panel else tap.source
 
+    fun top(): SheetEntry? = entries.lastOrNull { it.attached }
+
     fun closeForLock() {
         entries.filter { it.attached && !it.keepOnLock }.forEach { it.onDismiss() }
     }
@@ -241,8 +260,8 @@ fun PaperSheetProvider(pill: Boolean = false, content: @Composable () -> Unit) {
     SideEffect { sheets.clearFocus = { focus.clearFocus() } }
     CompositionLocalProvider(LocalPaperSheets provides sheets) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize()) { content() }
             val top = sheets.entries.lastOrNull { it.attached }
+            Box(Modifier.fillMaxSize().then(if (top != null) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
             for (e in sheets.entries.toList()) key(e.id) { SheetLayer(e, isTop = e === top, sheets) }
             if (pill) PaperSonarHost(Modifier.fillMaxSize())
         }
@@ -430,13 +449,20 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
     val container = if (entry.container == Color.Unspecified) PaperPalette.BoardCanvas else entry.container
     val borderColor = PaperPalette.SheetEdge
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val close = stringResource(R.string.close)
+    val pane = stringResource(R.string.sheet_pane)
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (isTop) Modifier else Modifier.clearAndSetSemantics {})) {
         val maxPanel = maxHeight * 0.9f
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = if (reduced) fade.value else progress() }
                 .background(PaperPalette.Scrim)
+                .semantics {
+                    contentDescription = close
+                    role = Role.Button
+                    onClick { requestClose(SheetExit.TapOutside); true }
+                }
                 .then(
                     if (entry.attached) Modifier.pointerInput(Unit) { detectTapGestures { requestClose(SheetExit.TapOutside) } } else Modifier
                 )
@@ -444,6 +470,12 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
+                .semantics {
+                    paneTitle = pane
+                    isTraversalGroup = true
+                    traversalIndex = -1f
+                    dismiss { requestClose(SheetExit.Back); true }
+                }
                 .widthIn(max = 640.dp)
                 .fillMaxWidth()
                 .onFocusChanged { if (it.hasFocus) isTyping = true }
@@ -477,7 +509,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
                         .background(PaperPalette.SheetHandle, RoundedCornerShape(50))
                 )
                 Column(Modifier.weight(1f, fill = false)) {
-                    CompositionLocalProvider(LocalContentColor provides ink, LocalTapHost provides entry.host) {
+                    CompositionLocalProvider(LocalContentColor provides ink, LocalTapHost provides entry.host, LocalMainButton provides entry.main) {
                         entry.content.invoke(this)
                     }
                 }
@@ -495,7 +527,6 @@ fun PaperAlertDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(PaperTokens.CornerLarge),
     containerColor: Color = Color.Unspecified,
     iconContentColor: Color = Color.Unspecified,
     titleContentColor: Color = Color.Unspecified,
@@ -514,7 +545,7 @@ fun PaperAlertDialog(
             icon = icon,
             title = title,
             text = text,
-            shape = shape,
+            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             containerColor = if (containerColor == Color.Unspecified) AlertDialogDefaults.containerColor else containerColor,
             iconContentColor = if (iconContentColor == Color.Unspecified) AlertDialogDefaults.iconContentColor else iconContentColor,
             titleContentColor = if (titleContentColor == Color.Unspecified) AlertDialogDefaults.titleContentColor else titleContentColor,
@@ -542,7 +573,9 @@ fun PaperAlertDialog(
                 CompositionLocalProvider(
                     LocalContentColor provides (if (titleContentColor == Color.Unspecified) ink else titleContentColor)
                 ) {
-                    ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
+                    ProvideTextStyle(MaterialTheme.typography.titleLarge) {
+                        Box(Modifier.semantics(mergeDescendants = true) { heading() }) { title() }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -566,7 +599,6 @@ fun PaperDatePickerDialog(
     confirmButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(PaperTokens.CornerLarge),
     containerColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -576,7 +608,7 @@ fun PaperDatePickerDialog(
             confirmButton = confirmButton,
             modifier = modifier,
             dismissButton = dismissButton,
-            shape = shape,
+            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             content = content
         )
         return
@@ -597,7 +629,6 @@ fun PaperDatePickerDialog(
 fun PaperMenuSheet(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
-    shape: Shape = RoundedCornerShape(PaperTokens.CornerLarge),
     containerColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit
 ) {

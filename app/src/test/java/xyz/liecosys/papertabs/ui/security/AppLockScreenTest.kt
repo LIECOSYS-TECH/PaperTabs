@@ -1,8 +1,10 @@
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -31,11 +33,11 @@ class AppLockScreenTest {
         fun keyStore() = FakeAndroidKeyStore.install()
     }
 
-    private fun waitFor(text: String) = rule.waitUntil(20_000) {
+    private fun waitFor(text: String) = rule.waitFor(20_000) {
         rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
-    private fun waitGone(text: String) = rule.waitUntil(20_000) {
+    private fun waitGone(text: String) = rule.waitFor(20_000) {
         rule.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()
     }
 
@@ -43,23 +45,23 @@ class AppLockScreenTest {
     fun lockCoversEverythingAndUnlockKeepsThePlace() {
         FontStyleStore.setAppLockEnabled(ApplicationProvider.getApplicationContext(), true)
         ActivityScenario.launch(MainActivity::class.java).use {
-            waitFor("PaperTabs is Locked")
-            waitGone("New PaperTab")
+            waitFor("PaperTabs is locked")
+            waitGone("No notes yet")
 
             rule.runOnUiThread { AppLockSession.unlock() }
-            waitFor("New PaperTab")
-            waitGone("PaperTabs is Locked")
-            rule.onNodeWithText("New PaperTab").performClick()
-            waitFor("+ line")
+            waitFor("No notes yet")
+            waitGone("PaperTabs is locked")
+            rule.onNodeWithContentDescription("New note").performClick()
+            waitFor("Add line")
 
             rule.runOnUiThread { AppLockSession.hide() }
-            waitFor("PaperTabs is Locked")
-            rule.onNodeWithText("PaperTabs is Locked").assertIsDisplayed()
-            waitGone("+ line")
+            waitFor("PaperTabs is locked")
+            rule.onNodeWithText("PaperTabs is locked").assertIsDisplayed()
+            waitGone("Add line")
 
             rule.runOnUiThread { AppLockSession.unlock() }
-            waitFor("+ line")
-            waitGone("PaperTabs is Locked")
+            waitFor("Add line")
+            waitGone("PaperTabs is locked")
         }
     }
 }

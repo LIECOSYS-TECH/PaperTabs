@@ -1,6 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalContext
+import android.view.accessibility.AccessibilityManager
+import android.content.Context
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
@@ -41,7 +48,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,7 +75,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -80,7 +85,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.concurrent.atomic.AtomicLong
@@ -97,6 +101,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import xyz.liecosys.papertabs.ui.theme.LocalWritingScale
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 enum class SonarTone {
@@ -123,6 +128,11 @@ data class SonarToast(
 }
 
 private val RESTING_LIFT = 8.dp
+private const val WITH_BUTTON_MS = 8000L
+
+internal fun timeToTap(context: Context, usualMs: Long): Long =
+    context.getSystemService(AccessibilityManager::class.java)
+        .getRecommendedTimeoutMillis(usualMs.toInt(), AccessibilityManager.FLAG_CONTENT_CONTROLS).toLong()
 
 object PaperSonarController {
     private const val MAX_LIVE = 3
@@ -180,7 +190,7 @@ object PaperSonarController {
             SonarTone.LOADING -> PaperIcons.MorphLoader
             SonarTone.NEUTRAL -> null
         }
-        val duration = durationMs ?: when (tone) {
+        val duration = durationMs ?: if (onAction != null) WITH_BUTTON_MS else when (tone) {
             SonarTone.NEUTRAL, SonarTone.SUCCESS -> 4000L
             SonarTone.WARNING, SonarTone.DESTRUCTIVE -> 6000L
             SonarTone.LOADING -> 0L
@@ -282,10 +292,11 @@ private fun textWidth(
     measurer: TextMeasurer,
     text: String,
     style: TextStyle,
-    maxWidth: Float
+    maxWidth: Float,
+    writingScale: Float
 ): Float {
     val r = measurer.measure(
-        AnnotatedString(text),
+        AnnotatedString(text).branded(PaperPalette.isDarkMode, writingScale),
         style,
         constraints = Constraints(maxWidth = maxWidth.toInt().coerceAtLeast(1))
     )
@@ -300,15 +311,16 @@ private fun measureToast(
     textStyle: TextStyle,
     actionStyle: TextStyle,
     density: Density,
-    maxCardW: Float
+    maxCardW: Float,
+    writingScale: Float
 ): Sizing = with(density) {
     val iconW = if (t.morphIcon != null) 28.dp.toPx() else 0f
     val actionW = if (t.actionLabel != null && t.onAction != null) {
-        10.dp.toPx() + textWidth(measurer, t.actionLabel, actionStyle, maxCardW)
+        10.dp.toPx() + textWidth(measurer, t.actionLabel, actionStyle, maxCardW, writingScale)
     } else 0f
     val maxText = (maxCardW - 34.dp.toPx() - iconW - actionW).coerceAtLeast(80.dp.toPx())
     val r = measurer.measure(
-        AnnotatedString(t.text),
+        AnnotatedString(t.text).branded(PaperPalette.isDarkMode, writingScale),
         textStyle,
         constraints = Constraints(maxWidth = maxText.toInt())
     )
@@ -334,6 +346,7 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
     val colors = remember(night) { SonarColors(night) }
     val reduced = rememberReducedMotion()
     val measurer = rememberTextMeasurer()
+    val writingScale = LocalWritingScale.current
     var fanned by remember { mutableStateOf(false) }
     var hostW by remember { mutableFloatStateOf(0f) }
     var hostH by remember { mutableFloatStateOf(0f) }
@@ -350,13 +363,8 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
         }
     }
 
-    val textStyle = MaterialTheme.typography.labelMedium.copy(
-        fontSize = 13.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.Medium,
-        color = colors.ink
-    )
-    val actionStyle = textStyle.copy(fontWeight = FontWeight.SemiBold, color = colors.action)
+    val textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.ink)
+    val actionStyle = textStyle.copy(fontWeight = FontWeight.Bold, color = colors.action)
 
     Box(
         modifier = modifier.onGloballyPositioned {
@@ -367,7 +375,7 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
         if (hostW > 0f && toasts.isNotEmpty()) {
             val maxCardW = min(hostW - 32.dp.value * density.density, 420.dp.value * density.density)
             val sizes = remember(toasts, maxCardW, textStyle, actionStyle) {
-                toasts.associate { it.uid to measureToast(it, measurer, textStyle, actionStyle, density, maxCardW) }
+                toasts.associate { it.uid to measureToast(it, measurer, textStyle, actionStyle, density, maxCardW, writingScale) }
             }
             val gap = with(density) { 8.dp.toPx() }
             val front = sizes[toasts.first().uid]!!
@@ -400,7 +408,7 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
                         isFront = i == 0,
                         canFan = liveCount > 1,
                         onFan = { fanned = it },
-                        textWidthOf = { msg -> textWidth(measurer, msg, textStyle, sizes[t.uid]!!.maxTextW) }
+                        textWidthOf = { msg -> textWidth(measurer, msg, textStyle, sizes[t.uid]!!.maxTextW, writingScale) }
                     )
                 }
             }
@@ -411,6 +419,7 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
 private class TextEdges(val prefix: String, val middle: String, val suffix: String)
 
 private fun textEdges(from: String, to: String): TextEdges {
+    if (hasBrand(to)) return TextEdges("", to, "")
     val shorter = minOf(from.length, to.length)
     var head = 0
     while (head < shorter && from[head] == to[head]) head++
@@ -445,6 +454,7 @@ private fun SonarCard(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val textHolder = remember(toast.uid) { arrayOf(toast.text) }
     val edges = remember(toast.text) {
         val computed = textEdges(textHolder[0], toast.text)
@@ -494,7 +504,7 @@ private fun SonarCard(
 
     LaunchedEffect(toast.version, fanned, toast.leaving) {
         if (!toast.leaving && !fanned && toast.durationMs > 0L) {
-            delay(toast.durationMs)
+            delay(if (toast.onAction == null) toast.durationMs else timeToTap(context, toast.durationMs))
             PaperSonarController.dismiss(toast.uid)
         }
     }
@@ -569,10 +579,6 @@ private fun SonarCard(
                     style = Stroke(borderW)
                 )
             }
-            .then(
-                if (isFront) Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                else Modifier
-            )
             .pointerInput(canFan) {
                 detectTapGestures(onTap = { if (canFan) onFan(!fanned) })
             }
@@ -624,15 +630,20 @@ private fun SonarCard(
                     icon = shownIcon,
                     contentDescription = null,
                     tint = tint,
-                    strokeWidth = 1.5.dp,
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(PaperTokens.IconMedium)
                         .graphicsLayer { rotationZ = spin?.value ?: 0f }
                 )
                 Box(Modifier.width(10.dp))
             }
             Row(
-                modifier = Modifier.requiredWidth(with(density) { textWidthOf(toast.text).toDp() + 2.dp }),
+                modifier = Modifier
+                    .requiredWidth(with(density) { textWidthOf(toast.text).toDp() + 2.dp })
+                    .clearAndSetSemantics {
+                        contentDescription = toast.text
+                        text = AnnotatedString(toast.text)
+                        if (isFront) liveRegion = LiveRegionMode.Polite
+                    },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (sizing.wraps) {
@@ -673,8 +684,8 @@ private fun SonarCard(
                     modifier = Modifier
                         .requiredHeight(40.dp)
                         .paperPress(pressScale = 0.94f, hapticOnPress = false) {
-                            onAction()
                             PaperSonarController.dismiss(toast.uid)
+                            onAction()
                         },
                     contentAlignment = Alignment.Center
                 ) {

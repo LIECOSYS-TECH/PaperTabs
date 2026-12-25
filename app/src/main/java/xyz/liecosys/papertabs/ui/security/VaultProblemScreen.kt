@@ -1,7 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
-import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,11 +32,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.security.VaultInitState
@@ -45,6 +43,7 @@ import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperFieldShape
 import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
@@ -52,12 +51,6 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 @Composable
 fun VaultProblemScreen(activity: ComponentActivity, state: VaultInitState, onTryAgain: () -> Unit) {
     val busyOnly = state is VaultInitState.TransientError
-    val detail = when (state) {
-        is VaultInitState.TransientError -> state.message
-        is VaultInitState.KeystoreMismatch -> state.message
-        is VaultInitState.CorruptCanary -> state.message
-        VaultInitState.Ready -> ""
-    }
     var askErase by remember { mutableStateOf(false) }
 
     Box(
@@ -87,32 +80,17 @@ fun VaultProblemScreen(activity: ComponentActivity, state: VaultInitState, onTry
                     icon = PaperIcons.MorphLockClosed,
                     contentDescription = null,
                     tint = PaperPalette.DeleteIconTint,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(PaperTokens.IconLarge)
                 )
             }
             Text(
                 text = stringResource(if (busyOnly) R.string.vault_busy_title else R.string.vault_failed_title),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PaperPalette.PrimaryInk
-                ),
+                style = MaterialTheme.typography.titleLarge.copy(color = PaperPalette.PrimaryInk),
                 textAlign = TextAlign.Center
             )
             Text(
                 text = stringResource(if (busyOnly) R.string.vault_busy_body else R.string.vault_failed_body),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    color = PaperPalette.MutedOliveTaupe
-                ),
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 12.sp,
-                    color = PaperPalette.MutedOliveTaupe
-                ),
+                style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe),
                 textAlign = TextAlign.Center
             )
             PaperButton(onClick = onTryAgain, primary = true, modifier = Modifier.fillMaxWidth()) {
@@ -122,8 +100,8 @@ fun VaultProblemScreen(activity: ComponentActivity, state: VaultInitState, onTry
                 Text(stringResource(R.string.close_papertabs))
             }
             if (!busyOnly) {
-                PaperButton(onClick = { askErase = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.erase_everything), color = PaperPalette.DeleteIconTint)
+                PaperButton(destructive = true, onClick = { askErase = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.erase_everything))
                 }
             }
         }
@@ -169,6 +147,7 @@ private fun EraseByWordDialog(activity: ComponentActivity, onDismiss: () -> Unit
         },
         confirmButton = {
             PaperButton(
+                destructive = true,
                 modifier = Modifier.ignoreCoveredTouches(),
                 enabled = !erasing && typed.trim() == word,
                 onClick = {
@@ -176,7 +155,7 @@ private fun EraseByWordDialog(activity: ComponentActivity, onDismiss: () -> Unit
                     scope.launch { eraseEverythingAndQuit(activity) }
                 }
             ) {
-                Text(stringResource(R.string.erase_everything), color = PaperPalette.DeleteIconTint)
+                Text(stringResource(R.string.erase_everything))
             }
         },
         dismissButton = {
