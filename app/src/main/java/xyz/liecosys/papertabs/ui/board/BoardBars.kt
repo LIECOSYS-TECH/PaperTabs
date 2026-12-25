@@ -1,6 +1,17 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.ui.graphics.CompositingStrategy
+import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import xyz.liecosys.papertabs.ui.components.brandTyping
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -191,20 +202,80 @@ private fun MenuHeading(@StringRes text: Int) = Text(
 internal fun addButtonSource() = PageSource(PaperPalette.AddButtonFill, BarHeight / 2)
 
 @Composable
-internal fun RowScope.BoardBar(isSelecting: Boolean, onSearch: (() -> Unit)?, content: @Composable (Boolean) -> Unit) {
+internal fun RowScope.BoardBar(
+    isSelecting: Boolean,
+    onSearch: (() -> Unit)?,
+    button: BarButton? = null,
+    hasBar: Boolean = true,
+    content: @Composable (Boolean) -> Unit
+) {
+    val joined = animateFloatAsState(if (button == null || button.isInBar) 1f else 0f, PaperMotion.move(), label = "joined")
+    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.BottomEnd) {
+        if (hasBar) BarBody(isSelecting, onSearch, joined, content)
+        if (button != null) JoiningButton(button, joined, isSelecting)
+    }
+}
+
+internal class BarButton(val isInBar: Boolean, val isClosing: Boolean, val onClick: () -> Unit, val modifier: Modifier)
+
+private val ButtonGap = 12.dp
+
+@Composable
+private fun JoiningButton(button: BarButton, joined: State<Float>, isSelecting: Boolean) {
+    val shown by animateFloatAsState(if (isSelecting) 0f else 1f, PaperMotion.fade(), label = "buttonIcon")
+    if (isSelecting && shown == 0f) return
     Box(
         modifier = Modifier
-            .weight(1f)
-            .then(if (onSearch != null && !isSelecting) Modifier.paperPress(pressScale = 0.98f, onClick = onSearch) else Modifier)
+            .size(BarHeight)
+            .paperPress(enabled = !isSelecting, onClick = button.onClick)
+            .then(button.modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            alpha = 1f - joined.value.coerceIn(0f, 1f)
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }.paperBarSurface(CircleShape))
+        MorphIcon(
+            icon = if (button.isClosing) PaperIcons.MorphCloseX else PaperIcons.MorphPlus,
+            contentDescription = stringResource(if (button.isClosing) R.string.close_search else R.string.new_note),
+            tint = PaperPalette.PrimaryInk,
+            modifier = Modifier
+                .size(PaperTokens.IconLarge)
+                .graphicsLayer {
+                    alpha = shown
+                    val scale = if (button.isClosing) 1f - 0.25f * joined.value else 1f
+                    scaleX = scale
+                    scaleY = scale
+                }
+        )
+    }
+}
+
+@Composable
+private fun BarBody(isSelecting: Boolean, onSearch: (() -> Unit)?, joined: State<Float>, content: @Composable (Boolean) -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val apart = ((BarHeight + ButtonGap).toPx() * (1f - joined.value)).roundToInt().coerceAtLeast(0)
+                val body = measurable.measure(constraints.copy(minWidth = 0, maxWidth = (constraints.maxWidth - apart).coerceAtLeast(0)))
+                layout(constraints.maxWidth, body.height) { body.placeRelative(0, 0) }
+            }
+            .then(if (onSearch != null && !isSelecting) Modifier.paperPress(onClick = onSearch) else Modifier)
             .paperBarSurface(RoundedCornerShape(BarHeight / 2))
     ) {
         AnimatedContent(
             targetState = isSelecting,
             transitionSpec = {
-                fadeIn(PaperMotion.move()) togetherWith fadeOut(PaperMotion.fade()) using SizeTransform(clip = false) { _, _ -> PaperMotion.move() }
+                fadeIn(tween(160, delayMillis = 90)) togetherWith fadeOut(PaperMotion.fade()) using SizeTransform(clip = false) { _, _ -> PaperMotion.move() }
             },
             contentAlignment = Alignment.BottomStart,
-            label = "boardBar"
+            label = "boardBar",
+            modifier = Modifier.layout { measurable, constraints ->
+                val whole = constraints.maxWidth + ((BarHeight + ButtonGap).toPx() * (1f - joined.value)).roundToInt().coerceAtLeast(0)
+                val inside = measurable.measure(constraints.copy(minWidth = whole, maxWidth = whole))
+                layout(constraints.maxWidth, inside.height) { inside.placeRelative(0, 0) }
+            }
         ) { content(it) }
     }
 }
@@ -218,21 +289,32 @@ internal fun SearchPill(
     onFocus: () -> Unit,
     onQuery: (String) -> Unit,
     onDone: () -> Unit,
-    onClose: () -> Unit
+    onClose: (() -> Unit)?
 ) {
+    val open by animateFloatAsState(if (isOpen) 1f else 0f, PaperMotion.move(), label = "searchOpen")
+    val last = remember { arrayOf("") }
+    if (isOpen) last[0] = query
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = BarHeight)
             .then(if (isOpen) Modifier.pointerInput(onFocus) { detectTapGestures { onFocus() } } else Modifier)
-            .padding(start = 20.dp, end = if (isOpen) 4.dp else 20.dp),
+            .padding(start = 20.dp, end = if (onClose == null) BarHeight + ButtonGap else if (isOpen) 4.dp else 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         MorphIcon(PaperIcons.MorphSearch, contentDescription = null, tint = PaperPalette.MutedOliveTaupe, modifier = Modifier.size(PaperTokens.IconMedium))
         Spacer(Modifier.width(10.dp))
         Box(modifier = Modifier.weight(1f)) {
+            if (!isOpen && open > 0.01f && last[0].isNotEmpty()) {
+                Text(
+                    text = last[0],
+                    style = MaterialTheme.typography.bodyMedium.written(),
+                    maxLines = 1,
+                    modifier = Modifier.graphicsLayer { alpha = open.coerceIn(0f, 1f) }.clearAndSetSemantics { }
+                )
+            }
             if (query.isEmpty() || !isOpen) {
-                Text(hint, style = MaterialTheme.typography.bodyMedium.written(), color = PaperPalette.MutedOliveTaupe, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(hint, modifier = Modifier.graphicsLayer { alpha = if (isOpen || last[0].isEmpty()) 1f else (1f - open).coerceIn(0f, 1f) }, style = MaterialTheme.typography.bodyMedium.written(), color = PaperPalette.MutedOliveTaupe, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (isOpen) {
                 PaperKeyboard {
@@ -251,8 +333,8 @@ internal fun SearchPill(
                 }
             }
         }
-        if (isOpen) {
-            PaperTapSurface(onClick = onClose, pressScale = 0.88f) {
+        if (isOpen && onClose != null) {
+            PaperTapSurface(onClick = onClose) {
                 MorphIcon(
                     PaperIcons.MorphCloseX,
                     contentDescription = stringResource(R.string.close_search),
@@ -298,27 +380,8 @@ internal fun SelectionBar(
 }
 
 @Composable
-internal fun NewNoteButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier = Modifier
-            .size(BarHeight)
-            .paperPress(pressScale = 0.90f, onClick = onClick)
-            .then(modifier)
-            .paperBarSurface(CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        MorphIcon(
-            icon = PaperIcons.MorphPlus,
-            contentDescription = stringResource(R.string.new_note),
-            tint = PaperPalette.PrimaryInk,
-            modifier = Modifier.size(PaperTokens.IconLarge)
-        )
-    }
-}
-
-@Composable
 internal fun SelectAllButton(allSelected: Boolean, onClick: () -> Unit) {
-    PaperTapSurface(onClick = onClick, pressScale = 0.94f, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+    PaperTapSurface(onClick = onClick, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
         Text(
             text = stringResource(if (allSelected) R.string.select_none else R.string.select_all),
             style = MaterialTheme.typography.titleSmall,

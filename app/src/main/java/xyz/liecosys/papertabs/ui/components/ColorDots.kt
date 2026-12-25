@@ -87,7 +87,7 @@ internal fun RowScope.ColorDot(
             .weight(1f)
             .height(PaperTokens.Touch)
             .then(modifier)
-            .paperPress(pressScale = 1f, role = role, onLongClick = onLongClick, onClick = onChoose)
+            .paperPress(role = role, onLongClick = onLongClick, onClick = onChoose)
             .drawBehind {
                 val dot = 16.dp.toPx()
                 val line = 2.dp.toPx()

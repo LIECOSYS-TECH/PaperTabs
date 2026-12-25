@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs
 
+import kotlinx.coroutines.coroutineScope
 import xyz.liecosys.papertabs.widget.PhoneTheme
 import xyz.liecosys.papertabs.widget.WidgetPreviews
 import xyz.liecosys.papertabs.widget.WidgetTextRenderer
@@ -115,10 +116,11 @@ class PaperTabsApp : Application() {
     }
 
     private suspend fun openVault() {
-        val state = NoteCryptoVault.checkVaultState(applicationContext)
-        if (state == VaultInitState.Ready) {
-            repository.makeReadable()
-            repository.tidyUp()
+        val state = coroutineScope {
+            launch { repository.tidyUp() }
+            NoteCryptoVault.checkVaultState(applicationContext).also {
+                if (it == VaultInitState.Ready) repository.makeReadable()
+            }
         }
         _vaultState.value = state
         if (state != VaultInitState.Ready) return

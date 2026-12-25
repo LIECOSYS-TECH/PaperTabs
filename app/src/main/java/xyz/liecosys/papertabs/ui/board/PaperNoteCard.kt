@@ -1,6 +1,38 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.theme.fadingColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import xyz.liecosys.papertabs.ui.components.rememberStrike
+import xyz.liecosys.papertabs.ui.components.rememberFeel
+import xyz.liecosys.papertabs.ui.components.PartShape
+import androidx.compose.ui.graphics.Shape
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.AnimatedVisibility
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.rememberCoroutineScope
+import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
+import xyz.liecosys.papertabs.ui.components.pressTint
+import xyz.liecosys.papertabs.ui.components.pressDown
 import androidx.compose.ui.res.pluralStringResource
 import xyz.liecosys.papertabs.data.foldedContains
 import xyz.liecosys.papertabs.data.foldForSearch
@@ -13,13 +45,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import android.content.Context
 import android.text.format.DateUtils
-import android.view.HapticFeedbackConstants
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -50,12 +77,10 @@ import androidx.compose.foundation.shape.CircleShape
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -64,7 +89,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,7 +107,6 @@ import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.TapeStrip
 import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.components.keepItsLayout
-import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.sharedCard
 import xyz.liecosys.papertabs.ui.components.timeText
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
@@ -102,6 +125,35 @@ private fun restingTilt(noteId: Long): Float = when ((noteId % 4L).toInt()) {
 
 internal fun cardSource(noteId: Long, colorHex: String) =
     PageSource(PaperPalette.colorFromHex(colorHex), PaperTokens.CornerMedium, TAPE_ABOVE, restingTilt(noteId))
+
+private val AtRest = RoundedCornerShape(PaperTokens.CornerMedium)
+
+private class CardSize { var last: Size? = null }
+
+@Stable
+private class CardTurn(private val before: Size?, private val share: Animatable<Float, AnimationVector1D>, private val seen: CardSize) {
+    fun shapeIn(size: Size, corner: Float): Shape =
+        if (before == null || share.value >= 1f) AtRest else PartShape(Rect(Offset.Zero, sizeIn(size)), corner)
+
+    val contentAlpha get() = ((share.value - 0.3f) / 0.7f).coerceIn(0f, 1f)
+
+    fun sizeIn(size: Size): Size = if (before == null || share.value >= 1f) size else lerp(before, size, share.value)
+
+    val middleShift: Float
+        get() = seen.last?.let { (sizeIn(it).width - it.width) / 2f } ?: 0f
+
+    fun keep(size: IntSize) {
+        seen.last = size.toSize()
+    }
+}
+
+@Composable
+private fun rememberCardTurn(isRow: Boolean): CardTurn {
+    val seen = remember { CardSize() }
+    val share = remember(isRow) { Animatable(if (seen.last == null) 1f else 0f) }
+    LaunchedEffect(share) { share.animateTo(1f, PaperMotion.list()) }
+    return remember(isRow) { CardTurn(seen.last, share, seen) }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -122,8 +174,10 @@ fun PaperNoteCard(
     modifier: Modifier = Modifier
 ) {
     val note = noteWithLines.note
-    val view = LocalView.current
+    val feel = rememberFeel()
     var isPressed by remember { mutableStateOf(false) }
+    val isReduced = rememberReducedMotion()
+    val scope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val currentIgnoreLongPress by rememberUpdatedState(ignoreLongPress)
@@ -149,47 +203,38 @@ fun PaperNoteCard(
     val hasTopRow = hasTitle || note.isPinned
     val besideHandle = if (hasTopRow || dragHandle == null) Modifier else Modifier.padding(end = 28.dp)
 
-    val cardColor by animateColorAsState(
-        targetValue = PaperPalette.colorFromHex(note.colorHex),
-        animationSpec = tween(durationMillis = 200),
+    val paper = PaperPalette.colorFromHex(note.colorHex)
+    val cardColor = fadingColor(
+        targetValue = paper,
+        animationSpec = PaperMotion.fade(),
         label = "cardColor"
     )
-    val borderColor by animateColorAsState(
+    val borderColor = fadingColor(
         targetValue = if (isSelected) PaperPalette.AccentTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(note.colorHex)),
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = PaperMotion.fade(),
         label = "cardBorder"
     )
-    val borderWidth by animateDpAsState(
+    val borderWidth = animateDpAsState(
         targetValue = if (isSelected) 2.5.dp else 1.dp,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = PaperMotion.fade(),
         label = "cardBorderWidth"
     )
-    val cardShape = RoundedCornerShape(PaperTokens.CornerMedium)
+    val turn = rememberCardTurn(isRow = height == null)
 
     val restingTiltDegrees = restingTilt(note.id)
     val tiltDegrees by animateFloatAsState(
-        targetValue = if (isDragging || isSelected || isPressed) 0f else restingTiltDegrees,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        targetValue = if (isDragging || isSelected || (isPressed && !isReduced)) 0f else restingTiltDegrees,
+        animationSpec = PaperMotion.move(),
         label = "cardTilt"
     )
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && !isDragging) 0.965f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "pressScale"
-    )
-    val cardElevation by animateDpAsState(
+    val pressed by animateFloatAsState(if (isPressed && !isDragging) 1f else 0f, PaperMotion.press(), label = "cardPress")
+    val cardElevation = animateDpAsState(
         targetValue = when {
             isDragging -> 12.dp
             isPressed -> 1.dp
             else -> 3.dp
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = PaperMotion.move(),
         label = "cardElevation"
     )
 
@@ -206,8 +251,7 @@ fun PaperNoteCard(
             .then(shared.modifier)
             .graphicsLayer {
                 rotationZ = tiltDegrees * shared.rest.value
-                scaleX = pressScale
-                scaleY = pressScale
+                if (!isReduced) pressDown(pressed)
             }
     ) {
         Box(
@@ -215,36 +259,51 @@ fun PaperNoteCard(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .padding(top = TAPE_ABOVE)
-                .shadow(
-                    elevation = cardElevation,
-                    shape = cardShape,
-                    clip = false
-                )
-                .clip(cardShape)
-                .background(cardColor)
-                .paperBorder(
-                    width = borderWidth,
-                    color = borderColor,
-                    shape = cardShape
-                )
+                .onSizeChanged(turn::keep)
+                .graphicsLayer {
+                    shadowElevation = cardElevation.value.toPx()
+                    shape = turn.shapeIn(size, PaperTokens.CornerMedium.toPx())
+                    clip = true
+                }
+                .drawBehind {
+                    val now = turn.sizeIn(size)
+                    val line = borderWidth.value.toPx().roundToInt().coerceAtLeast(1).toFloat()
+                    drawRect(cardColor.value, size = now)
+                    drawRoundRect(
+                        color = borderColor.value,
+                        topLeft = Offset(line / 2f, line / 2f),
+                        size = Size(now.width - line, now.height - line),
+                        cornerRadius = CornerRadius(PaperTokens.CornerMedium.toPx() - line / 2f),
+                        style = Stroke(line)
+                    )
+                }
+                .then(if (isReduced) Modifier.pressTint { pressed } else Modifier)
                 .pointerInput(onLongClick != null) {
                     detectTapGestures(
                         onPress = {
-                            isPressed = true
+                            val showing = scope.launch {
+                                delay(PRESS_WAIT_MS)
+                                isPressed = true
+                            }
+                            var isTap = false
                             try {
-                                tryAwaitRelease()
+                                isTap = tryAwaitRelease() && !isPressed
                             } finally {
+                                showing.cancel()
+                                isPressed = isTap
+                            }
+                            if (isTap) scope.launch {
+                                delay(PRESS_WAIT_MS)
                                 isPressed = false
                             }
                         },
                         onTap = {
-                            if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             currentOnClick()
                         },
                         onLongPress = if (onLongClick != null) {
                             {
                                 if (!currentIgnoreLongPress()) {
-                                    if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    feel(HapticFeedbackType.LongPress)
                                     currentOnLongClick?.invoke()
                                 }
                             }
@@ -261,10 +320,10 @@ fun PaperNoteCard(
                     if (onLongClick != null) onLongClick { currentOnLongClick?.invoke(); true }
                 }
         ) {
-            Column(modifier = Modifier.then(if (height != null) Modifier.height(height) else Modifier).keepItsLayout().fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 13.dp)) {
+            Column(modifier = Modifier.then(if (height != null) Modifier.height(height) else Modifier).graphicsLayer { alpha = turn.contentAlpha }.keepItsLayout().fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 13.dp)) {
             val cut = remember { CutOff() }
             Column(
-                modifier = Modifier.then(if (height != null) Modifier.weight(1f) else Modifier).fillMaxWidth().fadeWhenCut(252.dp, cardColor, cut),
+                modifier = Modifier.then(if (height != null) Modifier.weight(1f) else Modifier).fillMaxWidth().fadeWhenCut(252.dp, paper, cut),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (hasTopRow) {
@@ -285,14 +344,17 @@ fun PaperNoteCard(
                         } else {
                             Spacer(modifier = Modifier.weight(1f))
                         }
-                        if (note.isPinned) {
-                            Spacer(modifier = Modifier.width(4.dp))
+                        AnimatedVisibility(
+                            visible = note.isPinned,
+                            enter = scaleIn(PaperMotion.press()) + fadeIn(PaperMotion.fade()),
+                            exit = scaleOut(PaperMotion.press()) + fadeOut(PaperMotion.fade())
+                        ) {
                             MorphIcon(
                                 icon = PaperIcons.MorphPinOn,
                                 contentDescription = stringResource(R.string.pinned),
                                 tint = PaperPalette.MutedOliveTaupe,
                                 modifier = Modifier
-                                    .padding(top = 2.dp)
+                                    .padding(start = 4.dp, top = 2.dp)
                                     .size(PaperTokens.IconSmall)
                             )
                         }
@@ -354,6 +416,7 @@ fun PaperNoteCard(
                             Box(modifier = Modifier.fillMaxWidth()) {
                             when (effectiveType) {
                                 NoteLineEntity.TYPE_CHECKBOX -> {
+                                    val strike = rememberStrike(line.isChecked)
                                     val spoken = stringResource(if (line.isChecked) R.string.line_checked else R.string.line_not_checked, line.text)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -368,21 +431,11 @@ fun PaperNoteCard(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = highlightMatches(line.text, query, highlightBg),
-                                            style = lineStyle.copy(
-                                                color = if (line.isChecked) {
-                                                    PaperPalette.CheckedTextInk
-                                                } else {
-                                                    PaperPalette.PrimaryInk
-                                                },
-                                                textDecoration = if (line.isChecked) {
-                                                    TextDecoration.LineThrough
-                                                } else {
-                                                    TextDecoration.None
-                                                }
-                                            ),
+                                            style = lineStyle.copy(color = strike.color),
+                                            onTextLayout = strike.onLayout,
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.semantics { contentDescription = spoken }
+                                            modifier = strike.line.semantics { contentDescription = spoken }
                                         )
                                     }
                                 }
@@ -475,6 +528,7 @@ fun PaperNoteCard(
                     .align(Alignment.TopEnd)
                     .padding(top = 7.dp)
                     .size(width = 48.dp, height = 44.dp)
+                    .graphicsLayer { alpha = turn.contentAlpha }
                     .clip(RoundedCornerShape(topEnd = PaperTokens.CornerMedium, bottomStart = PaperTokens.CornerMedium))
                     .then(dragHandle),
                 contentAlignment = Alignment.TopEnd
@@ -506,7 +560,10 @@ fun PaperNoteCard(
         TapeStrip(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .graphicsLayer { rotationZ = -tiltDegrees * 0.6f },
+                .graphicsLayer {
+                    rotationZ = -tiltDegrees * 0.6f
+                    translationX = turn.middleShift
+                },
             word = if (note.isPinned) stringResource(R.string.tape_word) else null
         )
 
@@ -534,13 +591,20 @@ fun PaperNoteCard(
     }
 }
 
-private fun highlightMatches(
+@Composable
+private fun highlightMatches(text: String, query: String, highlightBg: Color): AnnotatedString {
+    val ink = PaperPalette.SearchHighlightInk
+    return remember(text, query, highlightBg, ink) { markMatches(text, query, highlightBg, ink) }
+}
+
+private fun markMatches(
     text: String,
     query: String,
-    highlightBg: Color
+    highlightBg: Color,
+    ink: Color
 ): AnnotatedString {
     if (query.isEmpty()) return AnnotatedString(text)
-    val style = SpanStyle(background = highlightBg, color = PaperPalette.SearchHighlightInk, fontWeight = FontWeight.SemiBold)
+    val style = SpanStyle(background = highlightBg, color = ink, fontWeight = FontWeight.SemiBold)
     return buildAnnotatedString {
         append(text)
         foldForSearch(text).ranges(query).forEach { addStyle(style, it.first, it.last + 1) }
@@ -548,6 +612,7 @@ private fun highlightMatches(
 }
 
 private const val PREVIEW_LINES = 8
+private const val PRESS_WAIT_MS = 100L
 private const val LINES_IN_GRID = 4
 private const val LINES_ALWAYS_SEEN = 3
 

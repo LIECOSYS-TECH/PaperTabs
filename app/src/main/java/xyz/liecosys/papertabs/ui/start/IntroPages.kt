@@ -1,9 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.start
 
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -148,7 +148,7 @@ internal fun IntroPages(isFirst: Boolean, onRestore: () -> Unit) {
             repeat(PAGES) { page ->
                 val isHere = page == pager.currentPage
                 val width by animateDpAsState(if (isHere) 22.dp else 8.dp, PaperMotion.move(), label = "introDot")
-                val fill by animateColorAsState(if (isHere) PaperPalette.PrimaryInk else PaperPalette.ControlBorder, PaperMotion.fade(), label = "introDotFill")
+                val fill by fadingColor(if (isHere) PaperPalette.PrimaryInk else PaperPalette.ControlBorder, PaperMotion.fade(), label = "introDotFill")
                 Box(Modifier.width(width).height(8.dp).clip(CircleShape).background(fill))
             }
         }

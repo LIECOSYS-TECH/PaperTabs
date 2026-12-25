@@ -1,5 +1,7 @@
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.onRoot
@@ -88,7 +90,7 @@ class BoardFindTest {
     private fun openFolder(name: String) {
         rule.onNodeWithContentDescription("Open menu").performClick()
         rule.waitForIdle()
-        rule.onAllNodesWithText(name).onFirst().performClick()
+        rule.onAllNodesWithText(name).filter(hasClickAction()).onFirst().performClick()
         rule.waitForIdle()
     }
 

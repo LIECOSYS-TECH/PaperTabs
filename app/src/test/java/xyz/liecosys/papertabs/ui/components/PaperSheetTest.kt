@@ -1,5 +1,16 @@
 package xyz.liecosys.papertabs.ui.components
 
+import org.robolectric.Shadows.shadowOf
+import org.junit.Assert.assertFalse
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.BackEventCompat
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -64,6 +75,64 @@ abstract class PaperSheetCases {
         rule.onNodeWithText("Open me").performClick()
         rule.mainClock.advanceTimeBy(2000)
         rule.onNodeWithText("Sheet body").assertIsDisplayed()
+    }
+
+    private var isOpen by mutableStateOf(true)
+    private lateinit var list: PaperSheetList
+    private lateinit var back: OnBackPressedDispatcher
+
+    private fun openSheet(isReduced: Boolean = false) {
+        rule.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            CompositionLocalProvider(LocalReducedMotion provides isReduced) {
+                PaperSheetProvider {
+                    list = checkNotNull(LocalPaperSheets.current)
+                    if (isOpen) PaperSheet({ isOpen = false }) { Box(Modifier.fillMaxWidth().height(300.dp)) { Text("Sheet body") } }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.waitForIdle()
+    }
+
+    private fun top() = rule.onNodeWithText("Sheet body").fetchSemanticsNode().positionInRoot.y
+
+    private fun swipe(step: (OnBackPressedDispatcher) -> Unit) {
+        rule.runOnUiThread { step(back) }
+        repeat(20) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    @Test
+    fun aSheetGivesWayToABackSwipeAndComesBackWhenCancelled() {
+        openSheet()
+        val rest = top()
+        swipe { it.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT)) }
+        swipe { it.dispatchOnBackProgressed(BackEventCompat(90f, 300f, 0.5f, BackEventCompat.EDGE_LEFT)) }
+        assertTrue("${top()} from $rest", top() > rest + 5f && top() < rest + 60f)
+        swipe { it.dispatchOnBackCancelled() }
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(rest, top(), 0.5f)
+        assertTrue(isOpen)
+    }
+
+    private fun drag(share: Float) = rule.onNodeWithText("Sheet body").performTouchInput {
+        down(center)
+        repeat(20) { moveBy(Offset(0f, 300.dp.toPx() * share / 20), delayMillis = 60) }
+        up()
+    }
+
+    @Test
+    fun aSheetCanBePulledDownWithoutAnimationsToo() {
+        openSheet(isReduced = true)
+        drag(0.15f)
+        rule.mainClock.advanceTimeBy(1_000)
+        assertTrue(isOpen)
+        drag(0.6f)
+        rule.mainClock.advanceTimeBy(1_000)
+        assertFalse(isOpen)
     }
 }
 

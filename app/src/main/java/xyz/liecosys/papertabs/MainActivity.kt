@@ -3,6 +3,16 @@
 
 package xyz.liecosys.papertabs
 
+import xyz.liecosys.papertabs.ui.components.PaperFolds
+import kotlinx.coroutines.Job
+import xyz.liecosys.papertabs.ui.components.swipeSpec
+import xyz.liecosys.papertabs.ui.security.UnlockReveal
+import xyz.liecosys.papertabs.ui.security.PadlockPlace
+import xyz.liecosys.papertabs.ui.components.PageOriginSaver
+import xyz.liecosys.papertabs.ui.components.PageOrigin
+import xyz.liecosys.papertabs.ui.components.LocalIsCurrentPage
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.EnterExitState
 import xyz.liecosys.papertabs.ui.start.splashThemeOf
 import xyz.liecosys.papertabs.ui.start.foldSplash
 import xyz.liecosys.papertabs.ui.start.SplashGoes
@@ -140,6 +150,7 @@ class MainActivity : FragmentActivity() {
     private var pendingKeepNoteId by mutableStateOf<Long?>(null)
     private var pendingKeepTime: Long? = null
     private var pendingViewUri by mutableStateOf<Uri?>(null)
+    private var readingAhead: Job? = null
     private var isVeiled = false
     private var isCovered by mutableStateOf(false)
     private val contentView: View get() = findViewById(android.R.id.content)
@@ -177,6 +188,11 @@ class MainActivity : FragmentActivity() {
         val app = application as PaperTabsApp
         val repository = app.repository
         val firstFrame = FirstFrameHold(contentView)
+        if (AppLockSession.isUnlocked.value) {
+            readingAhead = lifecycleScope.launch(Dispatchers.Default) {
+                if (app.awaitVault() == VaultInitState.Ready) runCatching { repository.readBoardAhead() }
+            }
+        }
 
         setContent {
             val fontStyle by FontStyleStore.currentStyle.collectAsStateWithLifecycle()
@@ -217,7 +233,7 @@ if (isCovered) {
 }
 Box(Modifier.fillMaxSize()) {
 Box(Modifier.fillMaxSize().then(if (locked) Modifier.clearAndSetSemantics { } else Modifier)) {
-PaperSheetProvider(pill = true) {
+PaperSheetProvider(pill = true, isLocked = locked) {
 
                 val currentVaultState = vaultState
                 if (currentVaultState == null) {
@@ -449,10 +465,12 @@ PaperSheetProvider(pill = true) {
                             enterTransition = { EnterTransition.None },
                             exitTransition = { veilOut(targetColor = BehindPage) },
                             popEnterTransition = { unveilIn(initialColor = BehindPage) },
-                            popExitTransition = { ExitTransition.None }
+                            popExitTransition = { ExitTransition.None },
+                            predictivePopEnterTransition = { unveilIn(swipeSpec(), initialColor = BehindPage) },
+                            predictivePopExitTransition = { ExitTransition.None }
                         ) {
                             composable(ROUTE_BOARD) { boardEntry ->
-                                CompositionLocalProvider(LocalNavVisibilityScope provides this) {
+                                CompositionLocalProvider(LocalNavVisibilityScope provides this, LocalIsCurrentPage provides { navController.currentBackStackEntry?.id == boardEntry.id }) {
     MainBoardScreen(
                                     viewModel = boardViewModel,
                                     onOpenNote = { noteId ->
@@ -468,7 +486,7 @@ PaperSheetProvider(pill = true) {
                             }
     
                             composable(ROUTE_SETTINGS) { settingsEntry ->
-                                CompositionLocalProvider(LocalNavVisibilityScope provides this) {
+                                CompositionLocalProvider(LocalNavVisibilityScope provides this, LocalIsCurrentPage provides { navController.currentBackStackEntry?.id == settingsEntry.id }) {
                                     SharedPage("settings", PaperPalette.BoardCanvas, PageSource(PaperPalette.AddButtonFill, 20.dp)) {
                                         SettingsScreen(
                                             viewModel = boardViewModel,
@@ -482,7 +500,7 @@ PaperSheetProvider(pill = true) {
                             }
 
                             composable(ROUTE_TRASH) { trashEntry ->
-                                CompositionLocalProvider(LocalNavVisibilityScope provides this) {
+                                CompositionLocalProvider(LocalNavVisibilityScope provides this, LocalIsCurrentPage provides { navController.currentBackStackEntry?.id == trashEntry.id }) {
                                     SharedPage("trash", PaperPalette.BoardCanvas, PageSource(PaperPalette.CanvasWell, PaperTokens.CornerSmall)) {
                                         TrashScreen(
                                             viewModel = boardViewModel,
@@ -507,15 +525,35 @@ PaperSheetProvider(pill = true) {
                                     }
                                 )
     
-                                val sharedKey = remember(noteId) { NoteTransitionKeys.consume(noteId) }
-    CompositionLocalProvider(LocalNavVisibilityScope provides this) {
+                                var origin by rememberSaveable(noteId, stateSaver = PageOriginSaver) { mutableStateOf(NoteTransitionKeys.take(noteId)) }
+                                val isStaying = transition.targetState != EnterExitState.PostExit
+                                LaunchedEffect(isStaying) {
+                                    if (isStaying) {
+                                        boardViewModel.noteIsOpen()
+                                        return@LaunchedEffect
+                                    }
+                                    editorViewModel.keep()
+                                    boardViewModel.noteWasLeft(noteId, editorViewModel.lastEdit())
+                                }
+                                LaunchedEffect(noteId) {
+                                    snapshotFlow { transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible }.first { it }
+                                    editorViewModel.uiState.first { !it.isBlank }
+                                    origin = PageOrigin(NoteTransitionKeys.cardKey(noteId))
+                                }
+    CompositionLocalProvider(LocalNavVisibilityScope provides this, LocalIsCurrentPage provides { navController.currentBackStackEntry?.id == backStackEntry.id }) {
     val pageColor by remember(editorViewModel) { editorViewModel.uiState.map { it.colorHex }.distinctUntilChanged() }
         .collectAsStateWithLifecycle(remember(editorViewModel) { editorViewModel.uiState.value.colorHex })
-    SharedPage(sharedKey, PaperPalette.colorFromHex(pageColor), if (sharedKey == "fab") addButtonSource() else cardSource(noteId, pageColor)) {
+    val source = when (origin.key) {
+        NoteTransitionKeys.ADD_BUTTON -> addButtonSource()
+        NoteTransitionKeys.cardKey(noteId) -> cardSource(noteId, pageColor)
+        else -> PageSource(PaperPalette.NoteWell, PaperTokens.Touch / 2)
+    }
+    var isTrashed by remember { mutableStateOf(false) }
+    SharedPage(origin.key, PaperPalette.colorFromHex(pageColor), source, origin.from, { PaperFolds.message.takeIf { isTrashed } }) {
     NoteEditorScreen(
                                     viewModel = editorViewModel,
                                     onNavigateBack = {
-                                        editorViewModel.lastEdit()?.let { boardViewModel.noteWasEdited(noteId, it) }
+                                        boardViewModel.noteWasLeft(noteId, editorViewModel.lastEdit())
                                         leave(backStackEntry)
                                     },
                                     onBackUp = { showBackup = true },
@@ -534,11 +572,13 @@ PaperSheetProvider(pill = true) {
                                             icon = PaperIcons.Duplicate
                                         )
                                         boardViewModel.showWhenReady(copyId)
+                                        NoteTransitionKeys.opensFrom(copyId, NoteTransitionKeys.copyKey(noteId))
                                         navController.navigate("editor/$copyId") {
                                             popUpTo("editor/$noteId") { inclusive = true }
                                         }
                                     },
                                     onDeleted = { left ->
+                                        isTrashed = true
                                         boardViewModel.trashFromEditor(left)
                                         leave(backStackEntry)
                                     },
@@ -578,8 +618,10 @@ PaperSheetProvider(pill = true) {
                 }
             }
 }
+val padlock = remember { PadlockPlace() }
+UnlockReveal(locked, padlock)
 if (locked) {
-    AppLockScreen(this@MainActivity)
+    AppLockScreen(this@MainActivity, padlock)
     LaunchedEffect(Unit) { firstFrame.release() }
 }
 }
@@ -650,6 +692,7 @@ if (locked) {
 
     override fun onStop() {
         super.onStop()
+        readingAhead?.cancel()
         if (!isChangingConfigurations) AppLockSession.onBackground()
     }
 

@@ -1,5 +1,6 @@
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.local.FolderEntity
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,5 +41,30 @@ class BoardOrderTest {
     @Test
     fun dateCreatedDoesNotCareAboutEdits() {
         assertEquals(listOf(2L, 1L), listOf(note(1, edited = 99, made = 1), note(2, edited = 2, made = 2)).ids(BoardSortMode.CREATED))
+    }
+
+    private val work = FolderEntity(id = 1, name = "Work")
+    private val home = FolderEntity(id = 2, name = "Home")
+    private val inWork = FolderEntity(id = 3, name = "Ideas", parentId = 1)
+
+    private fun inFolder(id: Long, folder: Long?, pinned: Boolean = false) =
+        NoteWithLines(NoteEntity(id = id, title = "", folderId = folder, isPinned = pinned), emptyList())
+
+    @Test
+    fun everyFolderHasASectionBetweenPinnedAndOthers() {
+        val notes = listOf(inFolder(1, 2, pinned = true), inFolder(2, null), inFolder(3, 2), inFolder(4, 3), inFolder(5, 1), inFolder(6, 2), inFolder(7, 99))
+        val sections = sectionsOf(notes, listOf(work, home, inWork))
+        assertEquals(listOf("pinned", "folder-1", "folder-3", "folder-2", "others"), sections.map { it.key })
+        assertEquals(listOf(listOf(1L), listOf(5L), listOf(4L), listOf(3L, 6L), listOf(2L, 7L)), sections.map { part -> part.notes.map { it.note.id } })
+        assertEquals(listOf(1, 3, 5, 7, 8, 10, 11), (0..6).map(sections::placeOf))
+    }
+
+    @Test
+    fun oneSectionNeedsALabelOnlyIfItSaysSomething() {
+        assertEquals(listOf(false), sectionsOf(listOf(inFolder(1, null)), listOf(work)).map { it.hasLabel })
+        assertEquals(listOf(true), sectionsOf(listOf(inFolder(1, 1)), listOf(work)).map { it.hasLabel })
+        assertEquals(listOf(false), sectionsOf(listOf(inFolder(1, 1)), listOf(work), openFolderId = 1).map { it.hasLabel })
+        assertEquals(listOf(true, true), sectionsOf(listOf(inFolder(1, 1), inFolder(2, 3)), listOf(work, inWork), openFolderId = 1).map { it.hasLabel })
+        assertEquals(listOf(0, 1), (0..1).map(sectionsOf(listOf(inFolder(1, null), inFolder(2, null)), emptyList())::placeOf))
     }
 }

@@ -485,7 +485,6 @@
     <string name="selected_count">%1$d selected</string>
     <string name="no_notes">No notes</string>
     <string name="cancel_selection">Cancel selection</string>
-    <string name="close_menu">Close menu</string>
     <string name="folders_and_menu">Open menu</string>
     <string name="more_options">More options</string>
     <string name="remove">Remove</string>
@@ -730,7 +729,7 @@
     <string name="screenshots_blocked">Screenshots are blocked</string>
     <string name="screenshots_allowed">Screenshots are allowed</string>
     <string name="vibration">Vibration</string>
-    <string name="vibration_about">Vibrates lightly when you tap</string>
+    <string name="vibration_about">Vibrates lightly when you tick, move or save something</string>
     <string name="vibration_on">Vibration is on</string>
     <string name="vibration_off">Vibration is off</string>
     <string name="backup_row_about">Save your notes to a file only your passphrase opens</string>

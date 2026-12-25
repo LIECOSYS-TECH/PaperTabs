@@ -1,12 +1,20 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.rememberFeel
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -28,7 +36,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
@@ -37,7 +44,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.ui.components.awaitHold
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 
 private const val STORED_WITHIN_MS = 2_500L
@@ -118,6 +124,30 @@ private class RowOrder(
     }
 }
 
+private class ShownRow(val folder: FolderEntity, val isThere: MutableTransitionState<Boolean>)
+
+@Composable
+private fun rememberRows(folders: List<FolderEntity>): List<ShownRow> {
+    val states = remember { HashMap<Long, MutableTransitionState<Boolean>>() }
+    val before = remember { arrayOf(emptyList<FolderEntity>()) }
+    val isFirst = remember { booleanArrayOf(true) }
+    val there = folders.mapTo(HashSet()) { it.id }
+    val shown = folders.toMutableList()
+    before[0].forEachIndexed { index, old ->
+        if (old.id in there) return@forEachIndexed
+        val state = states[old.id] ?: return@forEachIndexed
+        if (state.isIdle && !state.currentState) states.remove(old.id) else shown.add(index.coerceAtMost(shown.size), old)
+    }
+    val rows = shown.map { folder ->
+        val state = states.getOrPut(folder.id) { MutableTransitionState(isFirst[0]) }
+        state.targetState = folder.id in there
+        ShownRow(folder, state)
+    }
+    before[0] = shown
+    isFirst[0] = false
+    return rows
+}
+
 @Composable
 internal fun FolderRows(
     folders: List<FolderEntity>,
@@ -126,17 +156,26 @@ internal fun FolderRows(
     onHeldStill: (Long) -> Unit,
     row: @Composable (FolderEntity, RowMoves) -> Unit
 ) {
-    if (folders.isEmpty()) return
     val ids = folders.map { it.id }
+    val rows = rememberRows(folders)
+    if (rows.isEmpty()) return
     val heights = remember { HashMap<Long, Int>() }
     val scope = rememberCoroutineScope()
     val arranged by rememberUpdatedState(onArranged)
     val heldStill by rememberUpdatedState(onHeldStill)
     val gapPx = with(LocalDensity.current) { gap.toPx() }
     val order = remember(ids, gapPx) { RowOrder(ids, heights, gapPx, scope) { arranged(it) } }
-    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-        folders.forEachIndexed { index, folder ->
+    Column {
+        rows.forEach { entry ->
+            val folder = entry.folder
+            val index = ids.indexOf(folder.id)
             key(folder.id) {
+            AnimatedVisibility(
+                visibleState = entry.isThere,
+                modifier = Modifier.zIndex(if (order.movingId == folder.id) 1f else 0f),
+                enter = expandVertically(PaperMotion.list()) + fadeIn(PaperMotion.fade()),
+                exit = shrinkVertically(PaperMotion.list()) + fadeOut(PaperMotion.fade())
+            ) {
                 val isMoving = order.movingId == folder.id
                 val shift by animateFloatAsState(
                     targetValue = order.shiftOf(folder.id),
@@ -146,7 +185,7 @@ internal fun FolderRows(
                 val scale by animateFloatAsState(if (isMoving && order.isHeld) 1.03f else 1f, PaperMotion.move(), label = "rowScale")
                 Box(
                     modifier = Modifier
-                        .zIndex(if (isMoving) 1f else 0f)
+                        .padding(top = if (folder.id == rows.first().folder.id) 0.dp else gap)
                         .onSizeChanged { heights[folder.id] = it.height }
                         .graphicsLayer {
                             translationY = if (isMoving) order.offset else if (order.movingId != null) shift else 0f
@@ -159,10 +198,11 @@ internal fun FolderRows(
                         RowMoves(
                             hold = Modifier.holdToMove(folder.id, order) { heldStill(folder.id) },
                             up = { order.step(folder.id, -1) }.takeIf { index > 0 },
-                            down = { order.step(folder.id, 1) }.takeIf { index < folders.lastIndex }
+                            down = { order.step(folder.id, 1) }.takeIf { index in 0 until folders.lastIndex }
                         )
                     )
                 }
+            }
             }
         }
     }
@@ -170,11 +210,11 @@ internal fun FolderRows(
 
 @Composable
 private fun Modifier.holdToMove(id: Long, order: RowOrder, onHeldStill: () -> Unit): Modifier {
-    val haptics = LocalHapticFeedback.current
+    val feel = rememberFeel()
     val heldStill by rememberUpdatedState(onHeldStill)
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun tick(type: HapticFeedbackType) {
-        if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(type)
+        feel(type)
     }
     return onGloballyPositioned { place[0] = it }.pointerInput(id, order) {
         awaitEachGesture {
@@ -196,11 +236,12 @@ private fun Modifier.holdToMove(id: Long, order: RowOrder, onHeldStill: () -> Un
                         break
                     }
                     way += abs(now - last)
-                    if (canMove && order.dragBy(now - last)) tick(HapticFeedbackType.TextHandleMove)
+                    if (canMove && order.dragBy(now - last)) tick(HapticFeedbackType.SegmentFrequentTick)
                     last = now
                 }
             } finally {
                 if (canMove) order.drop()
+                if (canMove && way >= viewConfiguration.touchSlop) tick(HapticFeedbackType.GestureEnd)
                 if (isOver && way < viewConfiguration.touchSlop) heldStill()
             }
         }

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,9 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
@@ -29,14 +26,14 @@ fun PaperSwitchRow(
     about: String? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    val view = LocalView.current
+    val feel = rememberFeel()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = PaperTokens.Touch)
             .toggleable(value = checked, role = Role.Switch) {
                 onCheckedChange(it)
-                if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                feel.toggle(it)
             },
         horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space3),
         verticalAlignment = Alignment.CenterVertically

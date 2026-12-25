@@ -1,6 +1,27 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.theme.fadingColor
+import xyz.liecosys.papertabs.ui.components.fadingFill
+import xyz.liecosys.papertabs.ui.components.rememberFeel
+import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
+import xyz.liecosys.papertabs.ui.components.PaperSteps
+import kotlin.math.sin
+import kotlin.math.PI
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.components.plainError
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -10,12 +31,7 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -97,6 +113,8 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 private const val NAME_CHARS = 60
+private const val SHAKE_MS = 240
+private val SWING = 6.dp
 
 private enum class BackupMode { MENU, LOCKED_WARNING, EXPORT, IMPORT, CHOOSE, LOCKED_IN_BACKUP }
 
@@ -133,6 +151,9 @@ fun BackupRestoreDialog(
     var pendingImportUri by rememberSaveable { mutableStateOf(startWith) }
     var isPicking by rememberSaveable { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<BackupPreview?>(null) }
+    val shake = remember { Animatable(0f) }
+    val feel = rememberFeel()
     var choice by remember { mutableStateOf(RestoreChoice(withSettings = boardState.isLoaded && boardState.notes.isEmpty())) }
     var tooLong by remember { mutableStateOf<TooLongForBackup?>(null) }
     val resources = LocalResources.current
@@ -150,10 +171,10 @@ fun BackupRestoreDialog(
     }
     val strengthProgress by animateFloatAsState(
         targetValue = strength.score,
-        animationSpec = tween(durationMillis = 240),
+        animationSpec = PaperMotion.move(),
         label = "backup_strength_progress"
     )
-    val strengthColor by animateColorAsState(
+    val strengthColor by fadingColor(
         targetValue = when (strength.tier) {
             PassphraseTier.EMPTY -> PaperPalette.CanvasWell
             PassphraseTier.WEAK -> PaperPalette.DeleteIconTint
@@ -161,7 +182,7 @@ fun BackupRestoreDialog(
             PassphraseTier.GOOD -> if (PaperPalette.isDarkMode) Color(0xFF6CC98A) else Color(0xFF2F6E41)
             PassphraseTier.STRONG -> PaperPalette.ChecklistActiveTint
         },
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = PaperMotion.fade(),
         label = "backup_strength_color"
     )
 
@@ -272,7 +293,14 @@ fun BackupRestoreDialog(
                         tooLong = problem
                         errorText = tooLongText(resources, problem)
                     }
-                    else -> errorText = plainError(resources, problem)
+                    else -> {
+                        errorText = plainError(resources, problem)
+                        if (mode == BackupMode.IMPORT) {
+                            feel(HapticFeedbackType.Reject)
+                            shake.snapTo(0f)
+                            shake.animateTo(1f, tween(SHAKE_MS, easing = LinearEasing))
+                        }
+                    }
                 }
             }
             BackupStage.Done -> {
@@ -326,13 +354,9 @@ fun BackupRestoreDialog(
             )
         },
         text = {
-            Column(
-                modifier = Modifier.animateContentSize(
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                when (mode) {
+            PaperSteps(mode, PaperPalette.BoardCanvas) { step ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (step) {
                     BackupMode.MENU -> {
                         Text(
                             text = stringResource(R.string.backup_about),
@@ -342,7 +366,7 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .paperPress(pressScale = 0.96f) {
+                                .paperPress {
                                     if (!hasAnythingToBackup) {
                                         errorText = resources.getString(R.string.nothing_to_back_up)
                                         return@paperPress
@@ -385,7 +409,7 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .paperPress(pressScale = 0.96f) {
+                                .paperPress {
                                     showImportPassphrase = false
                                     AppLockSession.beginBriefExit()
                                     isPicking = true
@@ -601,12 +625,13 @@ fun BackupRestoreDialog(
                             )
                         }
                         PaperButton(enabled = !isBusy, onClick = { restore(true) }) {
-                            Text(if (isBusy) busyLabel else stringResource(R.string.restore_without_locked))
+                            Text(stringResource(R.string.restore_without_locked))
                         }
                     }
 
                     BackupMode.CHOOSE -> {
-                        (stage as? BackupStage.Opened)?.let { RestoreChoices(it.preview, choice) { changed -> choice = changed } }
+                        (stage as? BackupStage.Opened)?.let { preview = it.preview }
+                        preview?.let { RestoreChoices(it, choice) { changed -> choice = changed } }
                         errorText?.let { err -> Text(text = err, color = PaperPalette.DeleteIconTint, style = MaterialTheme.typography.bodySmall) }
                     }
 
@@ -633,7 +658,9 @@ fun BackupRestoreDialog(
                             contentType = ContentType.Password,
                             imeAction = ImeAction.Done,
                             onAction = openBackup,
-                            modifier = Modifier.focusRequester(firstBox)
+                            modifier = Modifier
+                                .graphicsLayer { translationX = SWING.toPx() * sin(shake.value * 6 * PI.toFloat()) }
+                                .focusRequester(firstBox)
                         )
                         OuterSpaceNote(importPassphrase)
                         errorText?.let { err ->
@@ -646,6 +673,8 @@ fun BackupRestoreDialog(
                     }
                 }
             }
+            }
+            if (busyLabel.isNotEmpty()) BusyBar(busyLabel, (stage as? BackupStage.Restoring)?.let { it.done / it.total.coerceAtLeast(1).toFloat() })
         },
         confirmButton = {
             when (mode) {
@@ -676,12 +705,12 @@ fun BackupRestoreDialog(
                 }
                 BackupMode.EXPORT -> {
                     PaperButton(primary = true, enabled = !isBusy, onClick = saveBackup) {
-                        Text(if (isBusy) busyLabel else stringResource(R.string.save_backup))
+                        Text(stringResource(R.string.save_backup))
                     }
                 }
                 BackupMode.IMPORT -> {
                     PaperButton(primary = true, enabled = !isBusy, onClick = openBackup) {
-                        Text(if (isBusy) busyLabel else stringResource(R.string.next))
+                        Text(stringResource(R.string.next))
                     }
                 }
                 BackupMode.CHOOSE -> {
@@ -689,7 +718,7 @@ fun BackupRestoreDialog(
                     val hasWork = preview == null || !choice.onlyMissing || preview.missing > 0 ||
                         preview.folders > 0 || (preview.hasSettings && choice.withSettings)
                     PaperButton(primary = true, enabled = !isBusy && hasWork, onClick = { restore(false) }) {
-                        Text(if (isBusy) busyLabel else stringResource(R.string.restore))
+                        Text(stringResource(R.string.restore))
                     }
                 }
             }
@@ -709,6 +738,27 @@ fun BackupRestoreDialog(
             }
         }
     )
+}
+
+@Composable
+internal fun BusyBar(words: String, share: Float?) {
+    val isReduced = rememberReducedMotion()
+    val way by rememberInfiniteTransition(label = "busy").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_000, easing = LinearEasing)),
+        label = "busyWay"
+    )
+    val done by animateFloatAsState(share ?: 0f, PaperMotion.move(), label = "busyShare")
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(words, style = MaterialTheme.typography.bodySmall, color = PaperPalette.MutedOliveTaupe)
+        Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
+            drawRect(PaperPalette.CanvasWell)
+            val width = if (share == null) size.width * 0.35f else size.width * done
+            val left = if (share != null || isReduced) 0f else (size.width + width) * way - width
+            drawRoundRect(PaperPalette.AccentTint, Offset(left, 0f), Size(width, size.height), CornerRadius(size.height / 2))
+        }
+    }
 }
 
 @Composable
@@ -766,9 +816,9 @@ private fun ChoiceRow(label: String, about: String?, isSelected: Boolean, onClic
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .paperPress(pressScale = 0.97f, role = Role.RadioButton, onClick = onClick)
+            .paperPress(role = Role.RadioButton, onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-            .background(if (isSelected) PaperPalette.ChosenFill else PaperPalette.CanvasWell)
+            .background(fadingFill(if (isSelected) PaperPalette.ChosenFill else PaperPalette.CanvasWell))
             .paperBorder(1.dp, if (isSelected) PaperPalette.AccentTint else PaperPalette.ControlBorder, RoundedCornerShape(PaperTokens.CornerMedium))
             .paperSelected(isSelected)
             .padding(horizontal = 14.dp, vertical = 12.dp)

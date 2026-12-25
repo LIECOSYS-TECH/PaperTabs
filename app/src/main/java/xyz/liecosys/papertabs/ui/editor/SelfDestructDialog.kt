@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.components.fadingFill
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
@@ -132,9 +133,9 @@ internal fun SelfDestructDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .paperPress(pressScale = 0.97f) { showPicker = true }
+                        .paperPress { showPicker = true }
                         .clip(RoundedCornerShape(PaperTokens.CornerSmall))
-                        .background(if (picked != null) PaperPalette.ChosenFill else PaperPalette.CanvasWell)
+                        .background(fadingFill(if (picked != null) PaperPalette.ChosenFill else PaperPalette.CanvasWell))
                         .paperSelected(picked != null)
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {

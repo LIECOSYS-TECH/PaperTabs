@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
+import android.view.HapticFeedbackConstants
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -60,7 +61,10 @@ class QuickCaptureActivity : FragmentActivity() {
                         isAppLocked = { FontStyleStore.appLockEnabled.value && !AppLockSession.isUnlocked.value },
                         readFile = { readTextFile(app, it) },
                         onSaveFailed = { UnsavedNoteNotice.show(app) },
-                        onSaved = { Toast.makeText(app, R.string.saved_to_app, Toast.LENGTH_SHORT).show() },
+                        onSaved = {
+                            if (FontStyleStore.hapticsEnabled.value) window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            Toast.makeText(app, R.string.saved_to_app, Toast.LENGTH_SHORT).show()
+                        },
                         rememberFolder = { FontStyleStore.setQuickFolder(app, it) }
                     )
                 }

@@ -1,13 +1,15 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.theme.fadingColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.platform.LocalContext
 import xyz.liecosys.papertabs.ui.components.momentText
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,6 +73,7 @@ internal val LOW_WINDOW = 480.dp
 internal fun EditorTopRow(
     onBack: () -> Unit,
     onMore: (() -> Unit)?,
+    moreButton: Modifier = Modifier,
     status: @Composable RowScope.() -> Unit
 ) {
     Row(
@@ -87,7 +90,7 @@ internal fun EditorTopRow(
         if (onMore == null) {
             Box(Modifier.size(PaperTokens.Touch))
         } else {
-            PaperRoundButton(PaperIcons.MorphMore, stringResource(R.string.more_options), onMore, well = PaperPalette.NoteWell)
+            PaperRoundButton(PaperIcons.MorphMore, stringResource(R.string.more_options), onMore, moreButton, well = PaperPalette.NoteWell)
         }
     }
 }
@@ -101,7 +104,7 @@ internal fun RowScope.EditedLabel(text: String, onClick: () -> Unit) {
         textAlign = TextAlign.Center,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f, fill = false).paperPress(pressScale = 0.95f, onClick = onClick).padding(PaperTokens.Space2)
+        modifier = Modifier.weight(1f, fill = false).paperPress(onClick = onClick).padding(PaperTokens.Space2)
     )
 }
 
@@ -214,18 +217,18 @@ private fun RowScope.Tool(
     state: String? = null,
     clickLabel: String? = null
 ) {
-    val fill by animateColorAsState(
+    val fill by fadingColor(
         if (isOn) PaperPalette.ChosenFill else PaperPalette.ChosenFill.copy(alpha = 0f), PaperMotion.fade(), label = "toolFill"
     )
+    val seen = animateFloatAsState(if (enabled) 1f else PALE, PaperMotion.fade(), label = "toolSeen")
     PaperTapSurface(
         onClick = onClick,
         enabled = enabled,
-        pressScale = 0.88f,
         onClickLabel = clickLabel,
         shape = RoundedCornerShape(50),
         color = fill,
         outer = Modifier.semantics { if (state != null) stateDescription = state }.weight(1f).height(PaperTokens.Touch).padding(vertical = 5.dp),
-        modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 2.dp).alpha(if (enabled) 1f else PALE)
+        modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 2.dp).graphicsLayer { alpha = seen.value }
     ) {
         MorphIcon(
             icon,

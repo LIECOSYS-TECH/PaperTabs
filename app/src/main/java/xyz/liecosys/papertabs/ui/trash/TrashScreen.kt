@@ -1,13 +1,16 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
+import androidx.compose.animation.core.tween
+import xyz.liecosys.papertabs.ui.theme.fadingColor
+import xyz.liecosys.papertabs.ui.components.foldable
+import xyz.liecosys.papertabs.ui.components.PaperFolds
 import xyz.liecosys.papertabs.ui.components.MorphIconData
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -98,6 +101,8 @@ import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.written
 
 private const val SEARCH_ABOVE = 10
+private const val EMPTY_MS = 200
+private const val EMPTY_AFTER_MS = 180
 
 internal sealed interface TrashLeaves {
     data class SelfDestructs(val at: Long) : TrashLeaves
@@ -181,6 +186,7 @@ fun TrashScreen(
 
     fun restore(noteIds: Set<Long>) {
         val restoreNow = {
+            PaperFolds.fold(noteIds)
             viewModel.restoreFromTrash(noteIds, onOpenNote)
             stopSelecting()
         }
@@ -194,7 +200,7 @@ fun TrashScreen(
     LaunchedEffect(trashed) {
         val there = trashed.mapTo(HashSet()) { it.note.id }
         selected = selected.filterTo(HashSet()) { it in there }
-        if (uiState.isLoaded && there.isEmpty()) {
+        if (uiState.isTrashLoaded && there.isEmpty()) {
             stopSelecting()
             stopSearching()
         }
@@ -247,7 +253,7 @@ fun TrashScreen(
             }
             Row(
                 modifier = Modifier
-                    .paperPress(pressScale = 0.92f, onClick = onNavigateBack)
+                    .paperPress(onClick = onNavigateBack)
                     .clip(CircleShape)
                     .background(PaperPalette.CanvasWell)
                     .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -266,7 +272,7 @@ fun TrashScreen(
                     modifier = Modifier.semantics { heading() }
                 )
             }
-            if (trashed.isNotEmpty()) {
+            AnimatedVisibility(trashed.isNotEmpty(), enter = fadeIn(PaperMotion.fade()), exit = fadeOut(PaperMotion.fade())) {
                 PaperButton(destructive = true, onClick = { emptiesTrash = true }) {
                     Text(text = stringResource(R.string.empty_trash))
                 }
@@ -274,28 +280,7 @@ fun TrashScreen(
         }
         }
 
-        if (shown.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = if (query.isEmpty()) stringResource(R.string.trash_is_empty) else stringResource(R.string.no_match_in_trash, searchText.trim()),
-                        style = MaterialTheme.typography.titleMedium.copy(color = PaperPalette.MutedOliveTaupe)
-                    )
-                    if (query.isEmpty()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = pluralStringResource(R.plurals.trash_kept_about, retentionDays, retentionDays),
-                            style = MaterialTheme.typography.labelMedium.copy(color = PaperPalette.EmptyNoteInk)
-                        )
-                    }
-                }
-            }
-        } else {
+        Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 contentPadding = PaddingValues(
                     start = 16.dp,
@@ -333,8 +318,34 @@ fun TrashScreen(
                         },
                         onRestore = { restore(setOf(noteId)) },
                         onDelete = { toDelete = setOf(noteId) },
-                        modifier = Modifier.animateItem()
+                        modifier = Modifier.animateItem(PaperMotion.fade(), PaperMotion.list(), PaperMotion.fade()).foldable(noteId)
                     )
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = shown.isEmpty() && uiState.isTrashLoaded,
+                enter = fadeIn(tween(EMPTY_MS, delayMillis = EMPTY_AFTER_MS)),
+                exit = fadeOut(PaperMotion.fade())
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = if (query.isEmpty()) stringResource(R.string.trash_is_empty) else stringResource(R.string.no_match_in_trash, searchText.trim()),
+                            style = MaterialTheme.typography.titleMedium.copy(color = PaperPalette.MutedOliveTaupe)
+                        )
+                        if (query.isEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = pluralStringResource(R.plurals.trash_kept_about, retentionDays, retentionDays),
+                                style = MaterialTheme.typography.labelMedium.copy(color = PaperPalette.EmptyNoteInk)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -386,6 +397,7 @@ fun TrashScreen(
             leaves = leavesText(trashLeaves(note.note, retentionDays, now)),
             folder = note.goneFolder ?: uiState.folders.firstOrNull { it.id == note.note.folderId }?.name,
             onRestore = {
+                PaperFolds.fold(setOf(noteId))
                 viewModel.restoreFromTrash(setOf(noteId), onOpenNote)
                 viewModel.stopReading()
             },
@@ -402,7 +414,10 @@ fun TrashScreen(
             onDismiss = { emptiesTrash = false }
         ) {
             emptiesTrash = false
-            afterVerifying(trashed.mapTo(HashSet()) { it.note.id }, R.string.empty_trash, R.string.verify_delete_many) { viewModel.emptyTrash() }
+            afterVerifying(trashed.mapTo(HashSet()) { it.note.id }, R.string.empty_trash, R.string.verify_delete_many) {
+                PaperFolds.fold(trashed.map { it.note.id })
+                viewModel.emptyTrash()
+            }
         }
     }
 
@@ -455,14 +470,13 @@ private fun TrashRow(
     }
     val spokenTitle = title.ifEmpty { stringResource(R.string.untitled_note) }
     val shape = RoundedCornerShape(PaperTokens.CornerMedium)
-    val edge by animateColorAsState(if (isSelected) PaperPalette.AccentTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(item.note.colorHex)).copy(alpha = 0.6f), PaperMotion.move(), label = "edge")
+    val edge by fadingColor(if (isSelected) PaperPalette.AccentTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(item.note.colorHex)).copy(alpha = 0.6f), PaperMotion.move(), label = "edge")
     val edgeWidth by animateDpAsState(if (isSelected) 2.5.dp else 1.dp, PaperMotion.move(), label = "edgeWidth")
     Row(
         modifier = modifier
             .fillMaxWidth()
             .then(if (isSelecting) Modifier.paperSelected(isSelected) else Modifier)
             .paperPress(
-                pressScale = 0.98f,
                 onClickLabel = stringResource(if (isSelecting) R.string.select else R.string.open_trashed),
                 onLongClickLabel = stringResource(R.string.select),
                 onLongClick = onSelect,
@@ -527,7 +541,7 @@ private fun RoundAction(icon: MorphIconData, label: String, well: Color, tint: C
     Box(
         modifier = Modifier
             .size(44.dp)
-            .paperPress(pressScale = 0.88f, onClick = onClick)
+            .paperPress(onClick = onClick)
             .clip(CircleShape)
             .background(well),
         contentAlignment = Alignment.Center

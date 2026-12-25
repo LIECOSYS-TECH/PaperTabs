@@ -13,7 +13,7 @@ import xyz.liecosys.papertabs.ui.components.isReducedMotion
 import xyz.liecosys.papertabs.ui.theme.AppIconColor
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
-private const val FOLD_MS = 250L
+private const val FOLD_MS = 180L
 
 internal enum class SplashGoes { ToName, ToPadlock, Nowhere }
 

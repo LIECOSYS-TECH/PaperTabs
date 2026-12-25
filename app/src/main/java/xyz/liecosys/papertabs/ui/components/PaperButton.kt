@@ -70,7 +70,7 @@ fun PaperButton(
     Row(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.4f)
-            .paperPress(enabled = enabled, pressScale = 0.96f, onClick = onClick)
+            .paperPress(enabled = enabled, onClick = onClick)
             .clip(shape)
             .background(fill)
             .paperBorder(if (primary) 1.5.dp else 1.dp, border, shape)

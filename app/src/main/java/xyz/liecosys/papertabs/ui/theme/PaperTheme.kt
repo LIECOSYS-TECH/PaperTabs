@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.theme
 
+import xyz.liecosys.papertabs.ui.components.observeReducedMotion
+import xyz.liecosys.papertabs.ui.components.LocalReducedMotion
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.annotation.StringRes
@@ -509,7 +511,7 @@ fun PaperTabsTheme(
 
     val colorScheme = if (useDark) DarkPaperColorScheme else LightPaperColorScheme
     val typography = remember(fontStyle, useDark) { paperTypographyFor(fontStyle) }
-    CompositionLocalProvider(LocalWritingScale provides PaperTypefaces.scaleOf(fontStyle)) {
+    CompositionLocalProvider(LocalWritingScale provides PaperTypefaces.scaleOf(fontStyle), LocalReducedMotion provides observeReducedMotion()) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,

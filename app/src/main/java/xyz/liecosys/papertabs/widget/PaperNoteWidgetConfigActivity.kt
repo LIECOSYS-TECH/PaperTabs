@@ -1,8 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import xyz.liecosys.papertabs.ui.components.brandTyping
 import android.appwidget.AppWidgetManager
@@ -213,7 +213,7 @@ internal fun WidgetSetup(
             }
         }
     }
-    val shown by animateFloatAsState(if (notes != null) 1f else 0f, tween(150), label = "loaded")
+    val shown by animateFloatAsState(if (notes != null) 1f else 0f, PaperMotion.fade(), label = "loaded")
     val found = notes.orEmpty().filter { row ->
         query.isBlank() || row.note.title.contains(query.trim(), ignoreCase = true) ||
             row.line?.text.orEmpty().contains(query.trim(), ignoreCase = true)
@@ -375,7 +375,7 @@ private fun ChoiceCard(color: Color, isChosen: Boolean, onChoose: () -> Unit, co
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .paperPress(pressScale = 0.97f, role = Role.RadioButton, onClick = onChoose)
+            .paperPress(role = Role.RadioButton, onClick = onChoose)
             .clip(RoundedCornerShape(PaperTokens.CornerMedium))
             .background(color)
             .paperBorder(

@@ -1,19 +1,23 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.awaitCancellation
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import android.text.TextDirectionHeuristics
-import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,15 +50,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 fun Modifier.paperPress(
     enabled: Boolean = true,
-    pressScale: Float = 0.92f,
-    hapticOnPress: Boolean = true,
     role: Role? = Role.Button,
     onClickLabel: String? = null,
     interactionSource: MutableInteractionSource? = null,
@@ -66,20 +67,24 @@ fun Modifier.paperPress(
     val source = tapSource ?: remember { TapSource() }
     val host = LocalTapHost.current
     val view = LocalView.current
+    val feel = rememberFeel()
     val sonarSource = remember { PaperSonarController.newSource() }
     val interactions = interactionSource ?: remember { MutableInteractionSource() }
-    val isPressed by interactions.collectIsPressedAsState()
     val isFocused by interactions.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) pressScale else 1f,
-        animationSpec = PaperMotion.press(),
-        label = "paperPressScale"
-    )
-    LaunchedEffect(interactions, hapticOnPress) {
-        if (!hapticOnPress) return@LaunchedEffect
-        interactions.interactions.collect {
-            if (it is PressInteraction.Press && FontStyleStore.hapticsEnabled.value) {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    val isReduced = rememberReducedMotion()
+    val pressed = remember { Animatable(0f) }
+    LaunchedEffect(interactions) {
+        interactions.interactions.filterIsInstance<PressInteraction>().collectLatest {
+            when (it) {
+                is PressInteraction.Press -> pressed.animateTo(1f, PaperMotion.press())
+                is PressInteraction.Release -> {
+                    withTimeoutOrNull(SHORTEST_PRESS_MS) {
+                        pressed.animateTo(1f, PaperMotion.press())
+                        if (isReducedMotion(view.context)) awaitCancellation()
+                    }
+                    pressed.animateTo(0f, PaperMotion.press())
+                }
+                else -> pressed.animateTo(0f, PaperMotion.press())
             }
         }
     }
@@ -99,7 +104,7 @@ fun Modifier.paperPress(
             role = role,
             onLongClickLabel = onLongClickLabel,
             onLongClick = {
-                if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                feel(HapticFeedbackType.LongPress)
                 onLongClick()
             },
             hapticFeedbackEnabled = false,
@@ -109,11 +114,30 @@ fun Modifier.paperPress(
     press
         .onPlaced { source.place = it }
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            if (!isReduced) pressDown(pressed.value)
             alpha = source.seen
         }
+        .then(if (isReduced) Modifier.pressTint { pressed.value } else Modifier)
         .focusRing(isFocused)
+}
+
+private const val SHORTEST_PRESS_MS = 100L
+private val PressDepth = 4.dp
+
+internal fun GraphicsLayerScope.pressDown(share: Float) {
+    val scale = 1f - (1f - pressedScale(size.width, PressDepth.toPx())) * share
+    scaleX = scale
+    scaleY = scale
+}
+
+internal fun pressedScale(width: Float, depth: Float): Float = if (width <= 0f) 1f else (1f - depth / width).coerceIn(0.90f, 0.985f)
+
+internal fun Modifier.pressTint(share: () -> Float): Modifier = drawWithContent {
+    drawContent()
+    val alpha = 0.06f * share()
+    if (alpha <= 0f) return@drawWithContent
+    val corner = if (size.minDimension <= 64.dp.toPx()) size.minDimension / 2 else PaperTokens.CornerMedium.toPx()
+    drawRoundRect(PaperPalette.PrimaryInk, cornerRadius = CornerRadius(corner), alpha = alpha)
 }
 
 private fun Modifier.focusRing(isFocused: Boolean): Modifier = if (!isFocused) this else drawWithContent {
@@ -137,7 +161,6 @@ fun PaperTapSurface(
     shape: Shape = RectangleShape,
     color: Color = Color.Transparent,
     borderColor: Color? = null,
-    pressScale: Float = 0.92f,
     role: Role? = Role.Button,
     onClickLabel: String? = null,
     interactionSource: MutableInteractionSource? = null,
@@ -148,7 +171,7 @@ fun PaperTapSurface(
     Box(
         modifier = outer
             .minimumInteractiveComponentSize()
-            .paperPress(enabled, pressScale, role = role, onClickLabel = onClickLabel, interactionSource = interactionSource, onClick = onClick)
+            .paperPress(enabled, role = role, onClickLabel = onClickLabel, interactionSource = interactionSource, onClick = onClick)
             .onPlaced(onPlaced)
             .then(modifier)
             .clip(shape)

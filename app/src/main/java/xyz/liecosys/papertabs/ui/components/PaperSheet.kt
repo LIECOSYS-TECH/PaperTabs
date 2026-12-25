@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import kotlinx.coroutines.CancellationException
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.animateContentSize
 import xyz.liecosys.papertabs.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -81,7 +85,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -96,17 +99,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
+private const val RISE_MS = 160
 private const val FLICK_DP_PER_MS = 0.4f
 private const val CLOSE_SHARE = 0.25f
 
 enum class SheetExit { TapOutside, Swipe, Back }
 
 private const val HELD_GIVE_DP = 24f
+private const val BACK_PULL = 0.1f
+private val BackPull = CubicBezierEasing(0f, 0f, 0f, 1f)
 
 @Stable
 internal class SheetEntry(val id: Long) {
@@ -124,6 +129,7 @@ internal class SheetEntry(val id: Long) {
     val host = TapHost(panel, standsIn = false)
     val main = MainButton()
     var leavesDown = false
+    var fadesOut = false
     var speed = 0f
 }
 
@@ -209,6 +215,10 @@ internal class PaperSheetList {
 
     fun top(): SheetEntry? = entries.lastOrNull { it.attached }
 
+    fun fadeOutNext() {
+        top()?.fadesOut = true
+    }
+
     fun closeForLock() {
         entries.filter { it.attached && !it.keepOnLock }.forEach { it.onDismiss() }
     }
@@ -248,7 +258,7 @@ fun PaperSheet(
 }
 
 @Composable
-fun PaperSheetProvider(pill: Boolean = false, content: @Composable () -> Unit) {
+fun PaperSheetProvider(pill: Boolean = false, isLocked: Boolean = false, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val topInset = WindowInsets.statusBars.getTop(density)
     val sheets = remember { PaperSheetList() }
@@ -258,8 +268,9 @@ fun PaperSheetProvider(pill: Boolean = false, content: @Composable () -> Unit) {
     }
     val focus = LocalFocusManager.current
     SideEffect { sheets.clearFocus = { focus.clearFocus() } }
-    CompositionLocalProvider(LocalPaperSheets provides sheets) {
-        Box(Modifier.fillMaxSize()) {
+    val look = if (pill) rememberNewLook(isLocked) else null
+    CompositionLocalProvider(LocalPaperSheets provides sheets, LocalNewLook provides look) {
+        Box(Modifier.fillMaxSize().then(look?.modifier ?: Modifier)) {
             val top = sheets.entries.lastOrNull { it.attached }
             Box(Modifier.fillMaxSize().then(if (top != null) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
             for (e in sheets.entries.toList()) key(e.id) { SheetLayer(e, isTop = e === top, sheets) }
@@ -274,20 +285,23 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
     val dp = density.density
     val reduced = rememberReducedMotion()
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
+    val feel = rememberFeel()
     var panelH by remember { mutableIntStateOf(0) }
     var shown by remember { mutableStateOf(false) }
     var isTyping by remember { mutableStateOf(entry.isForTyping) }
     val y = remember { Animatable(0f) }
     val fade = remember { Animatable(0f) }
+    val gone = remember { Animatable(0f) }
+    val rise = remember { Animatable(if (entry.isForTyping) 1f else 0f) }
     val raw = remember { floatArrayOf(0f) }
     val flags = remember { booleanArrayOf(false, false) }
     val isHeld = remember { booleanArrayOf(false) }
+    var willClose by remember { mutableStateOf(false) }
 
     fun progress(): Float {
         if (!shown || panelH <= 0) return 0f
         val open = if (entry.growth.isSolid) 1f else entry.growth.share.value.coerceIn(0f, 1f)
-        return open * (1f - y.value.coerceIn(0f, panelH.toFloat()) / panelH)
+        return open * (1f - rise.value) * (1f - y.value.coerceIn(0f, panelH.toFloat()) / panelH)
     }
 
     fun display(r: Float): Float =
@@ -296,6 +310,9 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
 
     fun applyRaw(r: Float) {
         raw[0] = r
+        val closes = !isHeld[0] && r > panelH * CLOSE_SHARE
+        if (closes && !willClose) feel(HapticFeedbackType.GestureThresholdActivate)
+        willClose = closes
         scope.launch(start = CoroutineStart.UNDISPATCHED) { y.snapTo(display(r)) }
     }
 
@@ -313,7 +330,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
     fun requestClose(exit: SheetExit, speed: Float = 0f) {
         if (flags[1] || !entry.attached) return
         if (!entry.canDismiss()) {
-            if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            feel(HapticFeedbackType.Reject)
             springBack()
             entry.onHeld(exit)
             return
@@ -335,6 +352,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
         flags[0] = false
         val r = raw[0]
         raw[0] = 0f
+        willClose = false
         val flick = velocityY / 1000f / dp > FLICK_DP_PER_MS
         if (r > 0f && (flick || r > panelH * CLOSE_SHARE)) {
             requestClose(SheetExit.Swipe, max(velocityY, 0f))
@@ -343,9 +361,29 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
         }
     }
 
-    PredictiveBackHandler(enabled = isTop) { progress ->
-        progress.collect { }
-        requestClose(SheetExit.Back)
+    PredictiveBackHandler(enabled = isTop) { swipe ->
+        val growth = entry.growth
+        val end = entry.panel.place?.takeIf { it.isAttached }?.let { entry.panel.home?.boundsIn(it) }
+        val canFollow = !reduced && shown && entry.canDismiss()
+        try {
+            swipe.collect {
+                if (!canFollow) return@collect
+                val pulled = BACK_PULL * BackPull.transform(it.progress)
+                if (end == null) {
+                    y.snapTo(panelH * pulled)
+                } else {
+                    growth.from = end
+                    growth.share.snapTo(1f - pulled)
+                }
+            }
+            requestClose(SheetExit.Back)
+        } catch (e: CancellationException) {
+            scope.launch {
+                if (y.value != 0f) y.animateTo(0f, PaperMotion.move())
+                if (growth.share.value < 1f) growth.finish(PaperMotion.move())
+            }
+            throw e
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -368,7 +406,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
                     growth.isShown = true
                     shown = true
                 }
-                if (fade.value < 1f && !flags[1]) fade.animateTo(1f, tween(150))
+                if (fade.value < 1f && !flags[1]) fadeAnyway { fade.animateTo(1f, tween(150)) }
                 return@LaunchedEffect
             }
             if (!shown) {
@@ -380,6 +418,9 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
                     growth.share.snapTo(0f)
                     shown = true
                     growth.open(from, PaperMotion.sheetIn())
+                } else if (entry.isForTyping) {
+                    growth.isShown = true
+                    shown = true
                 } else {
                     y.snapTo(panelH.toFloat())
                     growth.isShown = true
@@ -387,6 +428,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
                 }
             }
             if (growth.share.value < 1f) growth.finish(PaperMotion.sheetIn())
+            if (rise.value > 0f) rise.animateTo(0f, tween(RISE_MS))
             if (y.value != 0f && !flags[0] && !flags[1]) y.animateTo(0f, PaperMotion.sheetIn())
         } else {
             val heir = entry.panel.heir?.takeIf { !it.isShown }
@@ -394,7 +436,8 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
             when {
                 heir != null -> withTimeoutOrNull(300) { snapshotFlow { heir.isShown }.first { it } }
                 !shown -> Unit
-                reduced -> fade.animateTo(0f, tween(150))
+                reduced -> fadeAnyway { fade.animateTo(0f, tween(150)) }
+                entry.fadesOut -> gone.animateTo(1f, tween(90))
                 end != null && !entry.leavesDown -> growth.fold(end, PaperMotion.sheetOut())
                 else -> y.animateTo(panelH + 1f, PaperMotion.sheetOut(), initialVelocity = entry.speed)
             }
@@ -407,10 +450,10 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
         onDispose { entry.panel.home?.let { if (it.panel === entry.growth) it.panel = null } }
     }
 
-    val connection = remember(reduced) {
+    val connection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (reduced || flags[1] || !flags[0]) return Offset.Zero
+                if (flags[1] || !flags[0]) return Offset.Zero
                 val dy = available.y
                 val r = raw[0]
                 if ((dy < 0f && r > 0f) || (dy > 0f && r < 0f)) {
@@ -422,7 +465,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (reduced || flags[1] || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (flags[1] || source != NestedScrollSource.UserInput) return Offset.Zero
                 val dy = available.y
                 if (dy == 0f) return Offset.Zero
                 if (!flags[0]) beginDrag()
@@ -432,6 +475,10 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (!flags[0]) return Velocity.Zero
+                if (raw[0] == 0f) {
+                    flags[0] = false
+                    return Velocity.Zero
+                }
                 release(available.y)
                 return available
             }
@@ -439,7 +486,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
     }
 
     val dragState = rememberDraggableState { d ->
-        if (!reduced && !flags[1]) {
+        if (!flags[1]) {
             if (!flags[0]) beginDrag()
             applyRaw(raw[0] + d)
         }
@@ -456,7 +503,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = if (reduced) fade.value else progress() }
+                .graphicsLayer { alpha = (if (reduced) fade.value else progress()) * (1f - gone.value) }
                 .background(PaperPalette.Scrim)
                 .semantics {
                     contentDescription = close
@@ -481,15 +528,14 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
                 .onFocusChanged { if (it.hasFocus) isTyping = true }
                 .then(if (isTyping) Modifier.imePadding() else Modifier)
                 .graphicsLayer {
-                    translationY = if (reduced) 0f else y.value
-                    alpha = if (!shown) 0f else if (reduced) fade.value else 1f
+                    translationY = y.value + if (reduced) 0f else 16.dp.toPx() * rise.value
+                    alpha = if (!shown) 0f else if (reduced) fade.value else (1f - gone.value) * (1f - rise.value)
                 }
                 .onSizeChanged { panelH = it.height }
                 .nestedScroll(connection)
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Vertical,
-                    enabled = !reduced,
                     onDragStopped = { v -> if (flags[0]) release(v) }
                 )
         ) {
@@ -501,14 +547,16 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
                     .growing(entry.growth, container, borderColor, PaperTokens.CornerLarge, bottomCorner = 0.dp, below = 48.dp)
                     .navigationBarsPadding()
             ) {
+                val handle by animateDpAsState(if (willClose) 32.dp else 40.dp, PaperMotion.press(), label = "handle")
                 Box(
                     Modifier
                         .align(Alignment.CenterHorizontally)
-                        .padding(top = 10.dp, bottom = 4.dp)
-                        .size(40.dp, 6.dp)
+                        .pointerInput(Unit) { detectTapGestures { requestClose(SheetExit.Back) } }
+                        .padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 4.dp)
+                        .size(handle, 6.dp)
                         .background(PaperPalette.SheetHandle, RoundedCornerShape(50))
                 )
-                Column(Modifier.weight(1f, fill = false)) {
+                Column(Modifier.weight(1f, fill = false).animateContentSize(PaperMotion.move())) {
                     CompositionLocalProvider(LocalContentColor provides ink, LocalTapHost provides entry.host, LocalMainButton provides entry.main) {
                         entry.content.invoke(this)
                     }
@@ -600,6 +648,8 @@ fun PaperDatePickerDialog(
     modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null,
     containerColor: Color = Color.Unspecified,
+    canDismiss: () -> Boolean = { true },
+    onHeld: (SheetExit) -> Unit = { onDismissRequest() },
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (LocalPaperSheets.current == null) {
@@ -613,7 +663,7 @@ fun PaperDatePickerDialog(
         )
         return
     }
-    PaperSheet(onDismissRequest, containerColor) {
+    PaperSheet(onDismissRequest, containerColor, canDismiss = canDismiss, onHeld = onHeld) {
         Column(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Column(
                 modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),

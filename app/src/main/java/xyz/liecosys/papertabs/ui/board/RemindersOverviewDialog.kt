@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
+import xyz.liecosys.papertabs.ui.components.LastTap
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
 import xyz.liecosys.papertabs.ui.components.rememberNow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -65,12 +69,13 @@ internal fun groupReminders(notes: List<NoteWithLines>, now: Long): Map<Reminder
 @Composable
 fun RemindersOverviewDialog(
     notes: List<NoteWithLines>,
-    onOpenNote: (NoteWithLines) -> Unit,
+    onOpenNote: (NoteWithLines, Rect?) -> Unit,
     onDone: (NoteEntity) -> Unit,
     onSnooze: (NoteEntity) -> Unit,
     onCancelSnooze: (NoteEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val sheets = LocalPaperSheets.current
     val now = rememberNow()
     val hideLocked by FontStyleStore.hideLockedTitles.collectAsStateWithLifecycle()
     val groups = groupReminders(notes, now)
@@ -112,8 +117,10 @@ fun RemindersOverviewDialog(
                                 now = now,
                                 hideLocked = hideLocked,
                                 onClick = {
+                                    val row = LastTap.take()?.source?.place?.takeIf { it.isAttached }?.boundsInRoot()
+                                    sheets?.fadeOutNext()
                                     onDismiss()
-                                    onOpenNote(item)
+                                    onOpenNote(item, row)
                                 },
                                 onDone = { onDone(item.note) },
                                 onSnooze = { onSnooze(item.note) },
@@ -159,7 +166,7 @@ private fun ReminderRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .paperPress(pressScale = 0.97f, onClick = onClick)
+            .paperPress(onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerMedium))
             .background(PaperPalette.colorFromHex(note.colorHex))
             .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))

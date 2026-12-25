@@ -134,11 +134,13 @@ data class NoteEditorUiState(
     val shownChange: ShownChange? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false
-)
+) {
+    val isBlank: Boolean get() = title.isBlank() && lines.all { it.text.isBlank() }
+}
 
 @OptIn(FlowPreview::class)
 class NoteEditorViewModel(
-    private val noteId: Long,
+    val noteId: Long,
     private val repository: NoteRepository,
     onBoard: NoteWithLines? = null
 ) : ViewModel(), LineEditor {
@@ -1105,7 +1107,13 @@ class NoteEditorViewModel(
     }
 
     private val isBlank: Boolean
-        get() = _uiState.value.let { state -> state.title.isBlank() && state.lines.all { it.text.isBlank() } }
+        get() = _uiState.value.isBlank
+
+    fun keep() {
+        if (isBlank) return
+        sortTicked()
+        flushSave()
+    }
 
     fun lastEdit(): Long? {
         val state = _uiState.value

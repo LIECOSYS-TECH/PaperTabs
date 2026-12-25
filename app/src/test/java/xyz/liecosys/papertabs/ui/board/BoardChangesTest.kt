@@ -1,5 +1,6 @@
 package xyz.liecosys.papertabs.ui.board
 
+import kotlinx.coroutines.flow.onStart
 import android.database.sqlite.SQLiteFullException
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -74,6 +75,23 @@ class BoardChangesTest {
 
     private fun shown(id: Long): NoteEntity? = board.uiState.value.notes.firstOrNull { it.note.id == id }?.note
     private fun stored(id: Long): NoteEntity = offMain { app.database.noteDao().getNote(id) }!!
+
+    @Test
+    fun theBoardDoesNotWaitForTheTrash() {
+        note("a")
+        val old = note("old")
+        offMain { app.repository.moveToTrash(old) }
+        val gate = CompletableDeferred<Unit>()
+        val dao = app.database.noteDao()
+        open(1, object : NoteDao by dao {
+            override fun observeTrashedNotesWithLines() = dao.observeTrashedNotesWithLines().onStart { gate.await() }
+        })
+        assertTrue(board.uiState.value.isLoaded)
+        assertFalse(board.uiState.value.isTrashLoaded)
+        gate.complete(Unit)
+        waitUntil("trash") { board.uiState.value.isTrashLoaded }
+        assertEquals(listOf(old), board.uiState.value.trashedNotes.map { it.note.id })
+    }
 
     @Test
     fun twoQuickChangesDoNotUndoEachOther() {

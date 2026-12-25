@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInRoot
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -45,7 +47,7 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 @Composable
-fun AppLockScreen(activity: FragmentActivity) {
+fun AppLockScreen(activity: FragmentActivity, padlock: PadlockPlace? = null) {
     var lockError by remember { mutableStateOf<String?>(null) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val hasScreenLock = remember(lifecycleState) { BiometricHelper.canAuthenticate(activity) }
@@ -103,6 +105,7 @@ fun AppLockScreen(activity: FragmentActivity) {
             Box(
                 modifier = Modifier
                     .size(72.dp)
+                    .onPlaced { padlock?.bounds = it.boundsInRoot() }
                     .clip(CircleShape)
                     .background(PaperPalette.PastelSkyBlue)
                     .paperBorder(1.dp, PaperPalette.CardBorder, CircleShape),

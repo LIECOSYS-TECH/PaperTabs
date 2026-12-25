@@ -109,7 +109,6 @@ private fun FolderChoiceRow(
 ) {
     PaperTapSurface(
         onClick = onClick,
-        pressScale = 0.98f,
         role = role,
         shape = RoundedCornerShape(PaperTokens.CornerMedium),
         color = if (isCurrent) PaperPalette.AccentBg else Color.Transparent,

@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,11 +86,16 @@ fun RowScope.PaperBarAction(
     enabled: Boolean = true,
     tint: Color = PaperPalette.PrimaryInk
 ) {
+    val lid = rememberLid(icon)
+    val seen = animateFloatAsState(if (enabled) 1f else PALE, PaperMotion.fade(), label = "actionSeen")
     PaperTapSurface(
-        onClick = onClick,
+        onClick = {
+            lid.tapped()
+            onClick()
+        },
         enabled = enabled,
         shape = RoundedCornerShape(BarHeight / 2),
-        modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else PALE),
+        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = seen.value },
         outer = Modifier.weight(1f)
     ) {
         Column(
@@ -95,7 +103,7 @@ fun RowScope.PaperBarAction(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
         ) {
-            MorphIcon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PaperTokens.IconMedium))
+            MorphIcon(lid.icon, contentDescription = null, tint = tint, modifier = Modifier.size(PaperTokens.IconMedium))
             Text(text, style = MaterialTheme.typography.bodySmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -116,7 +124,6 @@ fun PaperRoundButton(
     PaperTapSurface(
         onClick = onClick,
         enabled = enabled,
-        pressScale = 0.88f,
         onClickLabel = null,
         outer = outer,
         modifier = modifier.size(40.dp).alpha(if (enabled) 1f else PALE),

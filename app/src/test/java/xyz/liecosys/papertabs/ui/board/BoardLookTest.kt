@@ -1,5 +1,8 @@
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.hasText
+import kotlinx.coroutines.flow.first
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -108,6 +111,35 @@ class BoardLookTest {
         val label = rule.onNodeWithText("Others").fetchSemanticsNode().boundsInRoot
         listOf("Note 0", "Note 1").forEach { assertTrue(it, cardOf(it).bottom <= label.top) }
         listOf("Note 2", "Note 3").forEach { assertTrue(it, cardOf(it).top >= label.bottom) }
+    }
+
+    @Test
+    fun notesInAFolderStandUnderItsNameAndDraggingStaysThere() {
+        val (inside, alsoInside, outside) = offMain {
+            val work = app.repository.createFolder("Work")
+            listOf("In A" to work, "In B" to work, "Free" to null).map { (title, folder) ->
+                app.repository.createNewNote(folder).also { app.repository.saveNote(it, title, "#F6F2B8", listOf(NoteLineEntity(noteId = it, text = "milk"))) }
+            }
+        }
+        board(1, pinned = 1, others = 3)
+        val work = rule.onNode(hasText("Work") and isHeading()).fetchSemanticsNode().boundsInRoot
+        val others = rule.onNodeWithText("Others").fetchSemanticsNode().boundsInRoot
+        assertTrue(cardOf("Note 0").bottom <= work.top)
+        listOf("In A", "In B").forEach { assertTrue(it, cardOf(it).top >= work.bottom && cardOf(it).bottom <= others.top) }
+        assertTrue(cardOf("Free").top >= others.bottom)
+
+        val shown = listOf(alsoInside, inside, outside)
+        rule.runOnIdle { model.placeNoteInDrag(inside, outside, shown) }
+        assertEquals(null, model.placing.value)
+        rule.runOnIdle { model.placeNoteInDrag(inside, alsoInside, shown); model.commitPlace(inside) }
+        rule.waitFor { model.placing.value == null }
+        val stored = offMain { app.repository.observeAllNotes().first() }.map { it.note }.associateBy { it.id }
+        fun place(id: Long) = stored.getValue(id).let { it.placedAt ?: it.updatedAt }
+        assertTrue(place(inside) > place(alsoInside))
+        assertEquals(null, stored.getValue(outside).placedAt)
+        rule.runOnIdle { model.moveNoteInDrag(inside, outside) }
+        rule.waitForIdle()
+        assertTrue(cardOf("In A").bottom <= rule.onNodeWithText("Others").fetchSemanticsNode().boundsInRoot.top)
     }
 
     @Test

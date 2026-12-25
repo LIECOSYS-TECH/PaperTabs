@@ -1,5 +1,11 @@
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.components.PaperSheetList
+import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertFalse
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -81,6 +87,31 @@ class ReminderDialogTest {
         tap("In 1 hour")
         assertEquals("EVERY:8:HOURS", set.single().repeat)
         assertTrue(set.single().at - System.currentTimeMillis() in 59 * 60_000L..61 * 60_000L)
+    }
+
+    @Test
+    fun dateAndTimeAreOneSheetAndBackLeadsToTheDate() {
+        var picked: Long? = null
+        var isGone = false
+        lateinit var back: OnBackPressedDispatcher
+        var sheets: PaperSheetList? = null
+        show {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            sheets = LocalPaperSheets.current
+            MomentPicker(System.currentTimeMillis() + 172_800_000L, "Use", { picked = it }, { isGone = true })
+        }
+        val sheet = checkNotNull(sheets).entries.single()
+        tap("Next")
+        rule.onNodeWithText("Pick a time").assertExists()
+        assertSame(sheet, checkNotNull(sheets).entries.single())
+        rule.runOnIdle { back.onBackPressed() }
+        settle()
+        rule.onNodeWithText("Pick a time").assertDoesNotExist()
+        rule.onNodeWithText("Next").assertExists()
+        assertFalse(isGone)
+        tap("Next")
+        tap("Use")
+        assertTrue(checkNotNull(picked) > System.currentTimeMillis())
     }
 
     @Test

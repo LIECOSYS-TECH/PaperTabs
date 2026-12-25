@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import xyz.liecosys.papertabs.ui.theme.fadingColor
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -42,9 +44,9 @@ fun PaperIconButton(
                 this.contentDescription = contentDescription
                 if (stateDescription != null) this.stateDescription = stateDescription
             }
-            .paperPress(enabled = enabled, pressScale = 0.88f, onClick = onClick)
+            .paperPress(enabled = enabled, onClick = onClick)
             .clip(CircleShape)
-            .background(if (selected) PaperPalette.AccentBg else PaperPalette.CanvasWell)
+            .background(fadingFill(if (selected) PaperPalette.AccentBg else PaperPalette.CanvasWell))
             .paperBorder(
                 1.dp,
                 if (selected) PaperPalette.AccentTint.copy(alpha = 0.55f) else PaperPalette.CardBorder,
@@ -54,6 +56,9 @@ fun PaperIconButton(
         content = content
     )
 }
+
+@Composable
+fun fadingFill(color: Color): Color = fadingColor(color, PaperMotion.fade(), label = "fill").value
 
 @Composable
 fun paperTextFieldColors(): TextFieldColors =

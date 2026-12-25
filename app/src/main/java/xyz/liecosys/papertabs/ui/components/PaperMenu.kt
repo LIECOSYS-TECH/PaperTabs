@@ -151,10 +151,13 @@ fun PaperMenuRow(
     val turn = LocalPageTurn.current?.takeIf { it.title == text }
     val interactions = remember { MutableInteractionSource() }
     val isPressed by interactions.collectIsPressedAsState()
+    val lid = icon?.let { rememberLid(it) }
     PaperTapSurface(
-        onClick = onClick,
+        onClick = {
+            lid?.tapped?.invoke()
+            onClick()
+        },
         enabled = enabled,
-        pressScale = 0.98f,
         color = if (isPressed) PaperPalette.PrimaryInk.copy(alpha = 0.06f) else Color.Transparent,
         interactionSource = interactions,
         onClickLabel = clickLabel,
@@ -171,7 +174,7 @@ fun PaperMenuRow(
             horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space3),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (icon != null) MorphIcon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PaperTokens.IconMedium))
+            if (lid != null) MorphIcon(lid.icon, contentDescription = null, tint = tint, modifier = Modifier.size(PaperTokens.IconMedium))
             Text(
                 text,
                 style = MaterialTheme.typography.bodyMedium,

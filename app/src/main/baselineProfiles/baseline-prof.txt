@@ -27,3 +27,15 @@ Lxyz/liecosys/papertabs/ui/trash/TrashScreenKt;
 Lxyz/liecosys/papertabs/widget/PaperNoteWidget;
 Lxyz/liecosys/papertabs/reminder/NoteReminderScheduler;
 Lxyz/liecosys/papertabs/reminder/NoteReminderReceiver;
+HSPLxyz/liecosys/papertabs/**->**(**)**
+HSPLorg/bouncycastle/crypto/engines/Serpent**->**(**)**
+HSPLorg/bouncycastle/crypto/engines/XChaCha20Engine;->**(**)**
+HSPLorg/bouncycastle/crypto/engines/ChaCha**->**(**)**
+HSPLorg/bouncycastle/crypto/engines/Salsa20Engine;->**(**)**
+HSPLorg/bouncycastle/crypto/macs/Poly1305;->**(**)**
+HSPLorg/bouncycastle/crypto/modes/GCMBlockCipher;->**(**)**
+HSPLorg/bouncycastle/crypto/modes/ChaCha20Poly1305;->**(**)**
+HSPLorg/bouncycastle/crypto/modes/XChaCha20Poly1305;->**(**)**
+HSPLorg/bouncycastle/crypto/modes/gcm/**->**(**)**
+HSPLorg/bouncycastle/util/Pack;->**(**)**
+HSPLorg/bouncycastle/util/Arrays;->**(**)**

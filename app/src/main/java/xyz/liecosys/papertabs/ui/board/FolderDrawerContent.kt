@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.theme.fadingColor
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.State
 import xyz.liecosys.papertabs.ui.components.paperSelected
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
@@ -12,9 +15,6 @@ import xyz.liecosys.papertabs.ui.components.sharedSource
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -137,7 +137,7 @@ fun FolderDrawerContent(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .paperPress(pressScale = 0.88f) {
+                    .paperPress {
                         createParentId = null
                         showCreateDialog = true
                     }
@@ -240,7 +240,7 @@ fun FolderDrawerContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .paperPress(pressScale = 0.96f, onClick = onImportTextOrMarkdown)
+                .paperPress(onClick = onImportTextOrMarkdown)
                 .clip(RoundedCornerShape(PaperTokens.CornerSmall))
                 .background(PaperPalette.CanvasWell)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -263,7 +263,7 @@ fun FolderDrawerContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .paperPress(pressScale = 0.96f, onClick = onExportMarkdownZip)
+                .paperPress(onClick = onExportMarkdownZip)
                 .clip(RoundedCornerShape(PaperTokens.CornerSmall))
                 .background(PaperPalette.CanvasWell)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -318,9 +318,6 @@ fun FolderDrawerContent(
             title = { Text(stringResource(R.string.delete_folder_question, target.name), color = PaperPalette.PrimaryInk) },
             text = {
                 Column(
-                modifier = Modifier.animateContentSize(
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
-                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                     Text(
@@ -383,6 +380,9 @@ fun FolderDrawerContent(
 }
 
 @Composable
+private fun rowFill(color: Color): State<Color> = fadingColor(color, PaperMotion.fade(), label = "rowFill")
+
+@Composable
 private fun DrawerNavItem(
     label: String,
     icon: MorphIconData,
@@ -392,13 +392,14 @@ private fun DrawerNavItem(
     modifier: Modifier = Modifier
 ) {
     val spokenCount = pluralStringResource(R.plurals.notes_count, count, count)
+    val fill = rowFill(if (selected) PaperPalette.AccentBg else PaperPalette.AccentBg.copy(alpha = 0f))
     Row(
         modifier = modifier
             .fillMaxWidth()
             .paperSelected(selected)
-            .paperPress(pressScale = 0.97f, onClick = onClick)
+            .paperPress(onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerSmall))
-            .background(if (selected) PaperPalette.AccentBg else Color.Transparent)
+            .drawBehind { drawRect(fill.value) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(IconGap)
@@ -441,6 +442,13 @@ private fun FolderTreeRow(
     val shape = RoundedCornerShape(PaperTokens.CornerSmall)
     val more = stringResource(R.string.folder_options, folder.name)
     val spokenCount = pluralStringResource(R.plurals.notes_count, noteCount, noteCount)
+    val fill = rowFill(
+        when {
+            selected -> PaperPalette.AccentBg
+            showsMenu -> PaperPalette.CanvasWell
+            else -> PaperPalette.CanvasWell.copy(alpha = 0f)
+        }
+    )
     val moveUp = stringResource(R.string.move_up)
     val moveDown = stringResource(R.string.move_down)
     Column(
@@ -448,13 +456,7 @@ private fun FolderTreeRow(
             .fillMaxWidth()
             .padding(start = if (isChild) 18.dp else 0.dp)
             .clip(shape)
-            .background(
-                when {
-                    selected -> PaperPalette.AccentBg
-                    showsMenu -> PaperPalette.CanvasWell
-                    else -> Color.Transparent
-                }
-            )
+            .drawBehind { drawRect(fill.value) }
     ) {
         Row(
             modifier = Modifier
@@ -467,7 +469,7 @@ private fun FolderTreeRow(
                         moves.down?.let { CustomAccessibilityAction(moveDown) { it(); true } }
                     )
                 }
-                .paperPress(pressScale = 0.97f, onClick = onSelect),
+                .paperPress(onClick = onSelect),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -496,7 +498,7 @@ private fun FolderTreeRow(
                 modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = spokenCount }
             )
             }
-            PaperTapSurface(onClick = onMenu, pressScale = 0.85f) {
+            PaperTapSurface(onClick = onMenu) {
                 MorphIcon(
                     icon = if (showsMenu) PaperIcons.MorphCloseX else PaperIcons.MorphMore,
                     contentDescription = more,
@@ -532,7 +534,7 @@ private fun DeleteFolderOptionButton(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .paperPress(pressScale = 0.96f, onClick = onClick)
+            .paperPress(onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerSmall))
             .background(PaperPalette.CanvasWell)
             .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerSmall))

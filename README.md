@@ -20,18 +20,21 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Note info:** words, characters, created and last edited.
 - **Hard keyboards:** arrows and Tab run through the whole note, `Ctrl+N` starts a note, `Ctrl+F` searches and `Ctrl+Enter` saves.
 - **Duplicate** a note with one tap.
+- **Move a note** by tapping the folder under its title.
 
 ### Organize
 
-- **Folders in two levels,** with encrypted names.
-- **Pin** what matters. Pinned notes always come first, under their own label.
+- **Folders in two levels,** with encrypted names, in the order you drag them to.
+- **A section for every folder on the board:** pinned notes first, then each folder under its own name, then the notes without a folder. All cards in the grid have the same size.
+- **Pin** what matters. Pinned notes always come first, in their own section, with a word on their tape.
 - **Six note colors:** blue, yellow, pink, mint, peach and lavender, with a default for new notes.
 - **Search and new note at the bottom of the board,** within reach of your thumb.
-- **Grid or list,** with the note you edited last on top, or sorted by date created, oldest edit, title or color. Hold and drag a note to move it, also inside a folder. Manual keeps an order of your own.
+- **Grid or list,** with the note you edited last on top of its section, or sorted by date created, oldest edit, title or color. Hold and drag a note to move it within its section. Manual keeps an order of your own.
 - **Search** in titles and text, with matches highlighted. Accents and vowel marks don't matter, and Urdu typed on an Arabic keyboard is found, too. The text of locked notes is never searched.
 - **Filters** for checklists, reminders, overdue notes and color.
 - **Select several notes** to pin, color, move or delete them together, also in search results.
-- **Trash** keeps deleted notes for 7, 14, 30, 60 or 90 days, and deleting, moving, pinning and coloring can be undone right away.
+- **Undo** deleting, moving, pinning and coloring right away. Several deleted notes come back one by one.
+- **Trash** keeps deleted notes for 7, 14, 30, 60 or 90 days. Read them, search them, or select several before you restore or delete them. A restored note goes back to its folder.
 
 ### Capture
 
@@ -57,7 +60,7 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 ### Lock and hide
 
-- **App lock** with fingerprint, face, or your phone's PIN, pattern or password. You choose how soon it locks again.
+- **App lock** with fingerprint, face, or your phone's PIN, pattern or password. It locks again immediately, after 1 or 5 minutes, or when the screen turns off, as you choose.
 - **Lock single notes.** A locked note has its own second key and closes when you leave the app or the screen turns off.
 - **Hidden titles:** by default, the title of a locked note stays out of the board, search and notifications.
 - **Screenshots and screen recording are blocked** by default, and other apps can't draw over PaperTabs.
@@ -79,7 +82,9 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Warm light and warm dark themes,** or follow the system. All text keeps enough contrast on every note color.
 - **Three fonts:** Comic Neue, Plus Jakarta Sans and Caveat, with a matching font for Urdu and Arabic.
 - **Six app icon colors.**
-- **Vibration** on taps, which you can turn off.
+- **Vibration** when you tick, move or save something, which you can turn off.
+- **Easy to reach and read:** TalkBack names every button and moves notes, lines and folders without dragging. Layouts follow your font size, and "Remove animations" in Android is respected.
+- **Three short pages at the first start** explain your notes, app lock and backups.
 
 ## Security & Privacy
 
@@ -96,7 +101,7 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 ## Known Limitations
 
 - The interface is English only; strings are not yet translatable.
-- Note metadata (colors, pin and lock flags, which folder a note is in, timestamps, reminder times) is stored unencrypted. Folder names themselves are encrypted. See [SECURITY.md](SECURITY.md).
+- Note metadata (colors, pin and lock flags, which folder a note is in, order, timestamps, reminder and self-destruct times) is stored unencrypted. Folder names themselves are encrypted. See [SECURITY.md](SECURITY.md).
 - Markdown .zip exports and PNG shares are not encrypted; only .ptabs backups are.
 
 ## Permissions

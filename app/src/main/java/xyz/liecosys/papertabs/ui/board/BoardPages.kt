@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.fadeAnyway
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.paperBorder
-import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
@@ -47,13 +47,13 @@ internal class BoardPages(first: BoardView) {
     private val fade = Animatable(1f)
     val alpha get() = fade.value
 
-    suspend fun turnTo(next: BoardView, grid: LazyStaggeredGridState, isReduced: Boolean) {
+    suspend fun turnTo(next: BoardView, grid: LazyStaggeredGridState) {
         if (next == shown && fade.value == 1f) return
         isTurning = true
-        if (!isReduced && next != shown) fade.animateTo(0f, tween(90))
+        if (next != shown) fadeAnyway { fade.animateTo(0f, tween(90)) }
         shown = next
         grid.requestScrollToItem(0)
-        if (isReduced) fade.snapTo(1f) else fade.animateTo(1f, tween(150))
+        fadeAnyway { fade.animateTo(1f, tween(150)) }
         isTurning = false
     }
 }
@@ -61,8 +61,7 @@ internal class BoardPages(first: BoardView) {
 @Composable
 internal fun rememberBoardPages(chosen: BoardView, grid: LazyStaggeredGridState): BoardPages {
     val pages = remember { BoardPages(chosen) }
-    val isReduced = rememberReducedMotion()
-    LaunchedEffect(chosen) { pages.turnTo(chosen, grid, isReduced) }
+    LaunchedEffect(chosen) { pages.turnTo(chosen, grid) }
     return pages
 }
 

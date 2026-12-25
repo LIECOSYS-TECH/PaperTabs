@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.settings
 
+import xyz.liecosys.papertabs.ui.components.LocalNewLook
 import xyz.liecosys.papertabs.ui.components.ColorDot
 import xyz.liecosys.papertabs.ui.components.paperSelected
 import androidx.compose.ui.semantics.stateDescription
@@ -108,7 +109,6 @@ import xyz.liecosys.papertabs.ui.security.switchAppLock
 import xyz.liecosys.papertabs.ui.start.BackupReminderChips
 import xyz.liecosys.papertabs.ui.start.FirstStart
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
-import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 
 @Composable
 fun SettingsScreen(
@@ -133,6 +133,8 @@ fun SettingsScreen(
     val backupReminder by FirstStart.backupReminder.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val settingsScope = rememberCoroutineScope()
+    val newLook = LocalNewLook.current
+    fun changeLook(spreads: Boolean, apply: () -> Unit) = newLook?.change(spreads, apply) ?: apply()
     var showBackupDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showBackupDialog) {
@@ -237,7 +239,7 @@ fun SettingsScreen(
             ) {
                 Row(
                     modifier = Modifier
-                        .paperPress(pressScale = 0.94f, onClick = onNavigateBack)
+                        .paperPress(onClick = onNavigateBack)
                     .clip(CircleShape)
                     .background(PaperPalette.CanvasWell)
                         .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -272,8 +274,7 @@ fun SettingsScreen(
                     PaperChips {
                         ThemeMode.entries.forEach { mode ->
                             PaperChip(stringResource(mode.label), mode == currentThemeMode, {
-                                FontStyleStore.setThemeMode(context, mode)
-                                settingsScope.launch { PaperNoteWidgetUpdater.updateAll(context) }
+                                if (mode != currentThemeMode) changeLook(true) { FontStyleStore.setThemeMode(context, mode) }
                             })
                         }
                     }
@@ -286,7 +287,7 @@ fun SettingsScreen(
                                 isSelected = style == currentFontStyle,
                                 font = style,
                                 onClick = {
-                                    FontStyleStore.setStyle(context, style)
+                                    if (style != currentFontStyle) changeLook(false) { FontStyleStore.setStyle(context, style) }
                                 }
                             )
                         }
@@ -536,7 +537,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .paperPress(pressScale = 0.98f) {
+                                .paperPress {
                                     ExternalLinks.copy(context, "PaperTabs signing key", cert)
                                     Toast.makeText(context, resources.getString(R.string.signing_key_copied), Toast.LENGTH_SHORT).show()
                                 }
@@ -651,7 +652,7 @@ private fun SettingsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .paperPress(pressScale = 0.98f, onClick = onClick)
+            .paperPress(onClick = onClick)
             .heightIn(min = PaperTokens.Touch),
         horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space3),
         verticalAlignment = Alignment.CenterVertically
@@ -764,7 +765,7 @@ internal fun inFours(key: String): String = key.chunked(4).joinToString(" ")
 @Composable
 private fun FooterLink(text: String, url: String) {
     val context = LocalContext.current
-    PaperTapSurface(onClick = { ExternalLinks.open(context, url) }, pressScale = 0.96f) {
+    PaperTapSurface(onClick = { ExternalLinks.open(context, url) }) {
         Text(text, style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe))
     }
 }

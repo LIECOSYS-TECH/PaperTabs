@@ -1,6 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import xyz.liecosys.papertabs.ui.components.LocalPageOpening
+import xyz.liecosys.papertabs.ui.theme.fadingColor
+import xyz.liecosys.papertabs.ui.components.rememberFeel
+import xyz.liecosys.papertabs.ui.components.sharedSource
+import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
 import xyz.liecosys.papertabs.ui.components.brandTyping
 import xyz.liecosys.papertabs.ui.components.daysUntil
 import xyz.liecosys.papertabs.ui.components.rememberNow
@@ -28,11 +35,6 @@ import xyz.liecosys.papertabs.ui.components.MorphIconData
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +90,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -158,6 +159,8 @@ import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.written
 
 
+private const val CURSOR_AT = 0.6f
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NoteEditorScreen(
@@ -175,10 +178,11 @@ fun NoteEditorScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnClosed by rememberUpdatedState(onClosed)
     LaunchedEffect(uiState.closed) { uiState.closed?.let { currentOnClosed(it) } }
-    val haptics = LocalHapticFeedback.current
+    val feel = rememberFeel()
     val context = LocalContext.current
     val linesController = rememberEditorLinesController(viewModel)
     var didAutoFocusNewNote by rememberSaveable { mutableStateOf(false) }
+    val opening = LocalPageOpening.current
     LaunchedEffect(uiState.isLoaded) {
         val loaded = fullState.value
         if (!didAutoFocusNewNote && loaded.isLoaded &&
@@ -186,6 +190,7 @@ fun NoteEditorScreen(
             loaded.lines.size == 1 &&
             loaded.lines[0].text.isEmpty()
         ) {
+            if (opening != null) snapshotFlow { opening.value }.first { it >= CURSOR_AT }
             didAutoFocusNewNote = true
             viewModel.focusFirstLine()
         }
@@ -196,9 +201,9 @@ fun NoteEditorScreen(
             onDispose { AppLockSession.lockedNoteClosed() }
         }
     }
-    val backgroundColor by animateColorAsState(
+    val backgroundColor by fadingColor(
         targetValue = PaperPalette.colorFromHex(uiState.colorHex),
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = PaperMotion.fade(),
         label = "noteBackgroundColor"
     )
 
@@ -291,6 +296,7 @@ fun NoteEditorScreen(
     }
 
     val didNotWork: (Int) -> Unit = { message ->
+        feel(HapticFeedbackType.Reject)
         PaperSonarController.show(resources.getString(message), tone = SonarTone.DESTRUCTIVE)
     }
 
@@ -304,6 +310,7 @@ fun NoteEditorScreen(
                 onSuccess = {
                     viewModel.setLocked(true) { worked ->
                         if (worked) {
+                            feel.toggle(true)
                             PaperSonarController.show(
                                 message = resources.getString(R.string.note_locked),
                                 tone = SonarTone.SUCCESS,
@@ -366,7 +373,8 @@ fun NoteEditorScreen(
     val hasNote = uiState.closed == null && !uiState.decryptionError && !uiState.notFoundError
 
     val isStaying = LocalNavVisibilityScope.current?.transition?.targetState != EnterExitState.PostExit
-    BackHandler(enabled = isStaying, onBack = handleBack)
+    val isBlank by remember(fullState) { derivedStateOf { fullState.value.isBlank } }
+    BackHandler(enabled = isStaying && (uiState.isLocked || isBlank), onBack = handleBack)
 
     val toggleLock: () -> Unit = {
         val activity = context as? FragmentActivity
@@ -379,6 +387,7 @@ fun NoteEditorScreen(
                 onSuccess = {
                     viewModel.setLocked(false) { worked ->
                         if (worked) {
+                            feel.toggle(false)
                             PaperSonarController.show(
                                 message = resources.getString(R.string.note_unlocked),
                                 tone = SonarTone.NEUTRAL,
@@ -401,6 +410,7 @@ fun NoteEditorScreen(
     val togglePin: () -> Unit = {
         viewModel.togglePin { worked, nowPinned ->
             if (worked) {
+                feel.toggle(nowPinned)
                 PaperSonarController.show(
                     message = if (nowPinned) resources.getString(R.string.note_pinned) else resources.getString(R.string.note_unpinned),
                     tone = if (nowPinned) SonarTone.SUCCESS else SonarTone.NEUTRAL,
@@ -455,6 +465,7 @@ fun NoteEditorScreen(
 
     val topRow: @Composable () -> Unit = {
         EditorTopRow(
+            moreButton = Modifier.sharedSource(NoteTransitionKeys.copyKey(viewModel.noteId)),
             onBack = {
                 leaveKeyboard()
                 handleBack()
@@ -478,7 +489,7 @@ fun NoteEditorScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(backgroundColor)) {
+    Box(modifier = Modifier.fillMaxSize().spreadingColor(PaperPalette.colorFromHex(uiState.colorHex), uiState.isLoaded)) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -623,7 +634,7 @@ fun NoteEditorScreen(
                             style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe),
                             modifier = Modifier
                                 .semantics { contentDescription = addLine }
-                                .paperPress(pressScale = 0.93f) { viewModel.appendLineAtEnd() }
+                                .paperPress { viewModel.appendLineAtEnd() }
                                 .clip(CircleShape)
                                 .paperButtonSurface(well = PaperPalette.NoteWell)
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -634,7 +645,7 @@ fun NoteEditorScreen(
                                 text = stringResource(R.string.done_items),
                                 style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe),
                                 modifier = Modifier
-                                    .paperPress(pressScale = 0.93f) { showDoneItems = true }
+                                    .paperPress { showDoneItems = true }
                                     .clip(CircleShape)
                                     .paperButtonSurface(well = PaperPalette.NoteWell)
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -826,7 +837,7 @@ fun NoteEditorScreen(
                         duplicate = choose { viewModel.duplicateNote(onDuplicated) { didNotWork(R.string.duplicate_failed) } },
                         info = choose { showInfoDialog = true },
                         delete = choose {
-                            if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            feel(HapticFeedbackType.LongPress)
                             leaveKeyboard()
                             finish(viewModel.deleteNote())
                         }
@@ -961,7 +972,12 @@ fun NoteEditorScreen(
             onSet = { plan ->
                 showReminderDialog = false
                 viewModel.setReminder(plan) { worked ->
-                    if (worked) sayReminderSet(context, plan) else didNotWork(R.string.reminder_failed)
+                    if (worked) {
+                        feel(HapticFeedbackType.Confirm)
+                        sayReminderSet(context, plan)
+                    } else {
+                        didNotWork(R.string.reminder_failed)
+                    }
                 }
             },
             onClear = {
@@ -1070,7 +1086,7 @@ private fun PageNotice(moment: Long?, content: @Composable (Long) -> Unit) {
 private fun NoticeRow(icon: MorphIconData, text: String, ink: Color, fill: Color, onClick: () -> Unit) {
     Row(
         modifier = Modifier
-            .paperPress(pressScale = 0.95f, onClick = onClick)
+            .paperPress(onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerSmall))
             .background(fill)
             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1089,7 +1105,7 @@ internal fun FolderChip(modifier: Modifier, name: String?, onClick: () -> Unit) 
         modifier = modifier
             .padding(top = 8.dp)
             .semantics { contentDescription = spoken }
-            .paperPress(pressScale = 0.95f, onClickLabel = stringResource(R.string.move_to_folder), onClick = onClick)
+            .paperPress(onClickLabel = stringResource(R.string.move_to_folder), onClick = onClick)
             .clip(CircleShape)
             .paperButtonSurface(well = PaperPalette.NoteWell)
             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1185,9 +1201,6 @@ private fun NoteInfoDialog(
         },
         text = {
             Column(
-                modifier = Modifier.animateContentSize(
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
-                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 NoteInfoRow(
@@ -1244,7 +1257,7 @@ private fun DoneItemsRow(label: String, color: Color, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .paperPress(pressScale = 0.97f, onClick = onClick)
+            .paperPress(onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerMedium))
             .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp),

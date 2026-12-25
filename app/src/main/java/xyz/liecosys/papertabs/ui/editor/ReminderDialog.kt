@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.components.fadingFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -269,9 +270,9 @@ private fun PresetRow(label: String, about: String? = null, isActive: Boolean = 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .paperPress(pressScale = 0.97f, onClick = onClick)
+            .paperPress(onClick = onClick)
             .clip(RoundedCornerShape(PaperTokens.CornerSmall))
-            .background(if (isActive) PaperPalette.ChosenFill else PaperPalette.CanvasWell)
+            .background(fadingFill(if (isActive) PaperPalette.ChosenFill else PaperPalette.CanvasWell))
             .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
         Text(

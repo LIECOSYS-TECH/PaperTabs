@@ -92,6 +92,19 @@ class ReadyNotesTest {
     }
 
     @Test
+    fun whatWasReadAheadIsNotReadAgain() {
+        LockedNoteVault.unseal(app)
+        val id = note("a", 3)
+        val secret = note("secret", 3)
+        offMain { repo.setLocked(secret, true) }
+        DecryptCache.clear()
+        offMain { repo.readBoardAhead() }
+        val ready = DecryptCache.board.now().notes
+        assertTrue(ready.getValue(secret).shown.lines.all { it.text.isEmpty() })
+        assertSame(ready.getValue(id).shown, board().single { it.note.id == id })
+    }
+
+    @Test
     fun theBoardNeverReadsTheLinesOfALockedNote() {
         LockedNoteVault.unseal(app)
         val id = note("secret", 3)

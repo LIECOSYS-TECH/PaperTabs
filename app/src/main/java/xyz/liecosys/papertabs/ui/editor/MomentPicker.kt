@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.components.SheetExit
+import xyz.liecosys.papertabs.ui.components.PaperSteps
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.layout.padding
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +41,6 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperDatePickerDialog
 import xyz.liecosys.papertabs.ui.components.dateText
@@ -91,37 +95,45 @@ internal fun MomentPicker(
     var pickingTime by remember { mutableStateOf(false) }
     var isPast by remember { mutableStateOf(false) }
 
-    if (!pickingTime) {
-        PaperDatePickerDialog(
-            onDismissRequest = onDismiss,
-            confirmButton = {
+    val date = dateState.selectedDateMillis
+    PaperDatePickerDialog(
+        onDismissRequest = onDismiss,
+        canDismiss = { !pickingTime },
+        onHeld = { exit -> if (exit == SheetExit.Back) pickingTime = false else onDismiss() },
+        confirmButton = {
+            if (pickingTime) {
                 PaperButton(
                     primary = true,
-                    enabled = dateState.selectedDateMillis != null,
-                    onClick = { pickingTime = true }
-                ) { Text(stringResource(R.string.next)) }
-            },
-            dismissButton = {
-                PaperButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+                    onClick = {
+                        val moment = pickedMoment(checkNotNull(date), timeState.hour, timeState.minute, zone)
+                        isPast = moment <= System.currentTimeMillis()
+                        if (!isPast) onPick(moment)
+                    }
+                ) { Text(confirmLabel) }
+            } else {
+                PaperButton(primary = true, enabled = date != null, onClick = { pickingTime = true }) { Text(stringResource(R.string.next)) }
             }
-        ) {
-            DatePicker(state = dateState, colors = DatePickerDefaults.colors(containerColor = Color.Transparent))
+        },
+        dismissButton = {
+            PaperButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
         }
-        return
-    }
-
-    val date = dateState.selectedDateMillis ?: return
-    PaperAlertDialog(
-        titleContentColor = PaperPalette.PrimaryInk,
-        textContentColor = PaperPalette.PrimaryInk,
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.pick_time)) },
-        text = {
+    ) {
+        PaperSteps(pickingTime, PaperPalette.BoardCanvas) { isTime ->
+            if (!isTime || date == null) {
+                DatePicker(state = dateState, colors = DatePickerDefaults.colors(containerColor = Color.Transparent))
+                return@PaperSteps
+            }
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Text(
+                    text = stringResource(R.string.pick_time),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = PaperPalette.PrimaryInk,
+                    modifier = Modifier.fillMaxWidth().semantics { heading() }
+                )
                 PaperButton(onClick = { pickingTime = false }) {
                     Text(
                         dateText(
@@ -139,19 +151,6 @@ internal fun MomentPicker(
                     )
                 }
             }
-        },
-        confirmButton = {
-            PaperButton(
-                primary = true,
-                onClick = {
-                    val moment = pickedMoment(date, timeState.hour, timeState.minute, zone)
-                    isPast = moment <= System.currentTimeMillis()
-                    if (!isPast) onPick(moment)
-                }
-            ) { Text(confirmLabel) }
-        },
-        dismissButton = {
-            PaperButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
         }
-    )
+    }
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
+import xyz.liecosys.papertabs.ui.components.rememberStrike
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -19,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
@@ -95,7 +95,7 @@ internal fun TrashedNoteSheet(
 @Composable
 private fun TrashedLine(line: NoteLineEntity, number: Int) {
     val isTask = line.isChecklist || line.lineType == NoteLineEntity.TYPE_CHECKBOX
-    val isDone = isTask && line.isChecked
+    val strike = rememberStrike(isTask && line.isChecked)
     LineDirection(line.text) {
         Row(
             modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
@@ -112,11 +112,9 @@ private fun TrashedLine(line: NoteLineEntity, number: Int) {
             }
             Text(
                 text = line.text,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = if (isDone) PaperPalette.CheckedTextInk else PaperPalette.PrimaryInk,
-                    textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
-                ).written(),
-                modifier = Modifier.weight(1f)
+                style = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
+                onTextLayout = strike.onLayout,
+                modifier = Modifier.weight(1f).then(strike.line)
             )
         }
     }

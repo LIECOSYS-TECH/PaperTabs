@@ -1,5 +1,13 @@
 package xyz.liecosys.papertabs
 
+import android.os.Looper
+import androidx.compose.ui.test.hasSetTextAction
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performTextInput
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.BackEventCompat
 import xyz.liecosys.papertabs.support.waitFor
 import android.content.Intent
 import android.net.Uri
@@ -161,6 +169,73 @@ class ScreenChangeTest {
             rule.waitForIdle()
             rule.onNodeWithText("Duplicate").assertExists()
             assertFalse(has("Share as text"))
+        }
+    }
+
+    private fun openAndSwipe(staysOpen: Boolean, finish: (OnBackPressedDispatcher) -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { screen ->
+        rule.waitFor(20_000) { has("Note 0") }
+        rule.onNodeWithText("Note 0").performClick()
+        rule.waitFor(20_000) { isNoteOpen() }
+        rule.waitForIdle()
+        fun width() = rule.onNodeWithContentDescription("Back").fetchSemanticsNode().boundsInRoot.width
+        val full = width()
+        rule.mainClock.autoAdvance = false
+        lateinit var back: OnBackPressedDispatcher
+        screen.onActivity { back = it.onBackPressedDispatcher }
+        fun swipe(step: (OnBackPressedDispatcher) -> Unit, arrived: () -> Boolean = { true }) {
+            rule.runOnUiThread { step(back) }
+            var frames = 0
+            while (frames < 20 || (!arrived() && frames < 600)) {
+                shadowOf(Looper.getMainLooper()).idle()
+                rule.mainClock.advanceTimeByFrame()
+                rule.waitForIdle()
+                if (frames++ >= 20) Thread.sleep(5)
+            }
+        }
+        swipe({ it.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT)) }) { has("Search notes") }
+        swipe({ it.dispatchOnBackProgressed(BackEventCompat(30f, 300f, 0.1f, BackEventCompat.EDGE_LEFT)) }) { width() < full * 0.97f }
+        val early = width()
+        swipe({ it.dispatchOnBackProgressed(BackEventCompat(200f, 300f, 0.6f, BackEventCompat.EDGE_LEFT)) }) { width() < early * 0.85f }
+        assertTrue("$early of $full", early > full * 0.92f && early < full * 0.97f)
+        assertTrue("${width()} after $early", width() < early * 0.85f)
+        swipe(finish)
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(staysOpen, isNoteOpen())
+    }
+
+    @Test
+    fun theNoteFollowsABackSwipeAndLeaves() {
+        fill(1)
+        openAndSwipe(staysOpen = false) { it.onBackPressed() }
+    }
+
+    @Test
+    fun aCancelledBackSwipeKeepsTheNoteOpenAndStored() {
+        fill(1)
+        openAndSwipe(staysOpen = true) { it.dispatchOnBackCancelled() }
+        assertEquals(1, offMain { app.repository.observeAllNotes().first() }.size)
+    }
+
+    @Test
+    fun aNewNoteIsInViewAfterClosingItEvenBelowManyFolders() {
+        offMain {
+            repeat(8) { n ->
+                val folder = app.repository.createFolder("Folder $n")
+                val id = app.repository.createNewNote(folder)
+                app.repository.saveNote(id, "Note $n", "#F6F2B8", listOf(NoteLineEntity(noteId = id, text = "milk")))
+            }
+        }
+        board {
+            rule.onNodeWithContentDescription("New note").performClick()
+            rule.waitFor(20_000) { isNoteOpen() }
+            rule.waitForIdle()
+            rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Fresh")
+            rule.waitForIdle()
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.waitFor(20_000) { !isNoteOpen() && has("Fresh") }
+            rule.onNodeWithText("Fresh").assertIsDisplayed()
         }
     }
 }

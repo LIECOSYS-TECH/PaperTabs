@@ -1,6 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.rememberFeel
+import xyz.liecosys.papertabs.ui.components.unfolding
+import xyz.liecosys.papertabs.ui.components.foldable
+import xyz.liecosys.papertabs.ui.components.PaperFolds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemScope
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -13,29 +20,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -75,25 +74,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.fragment.app.FragmentActivity
@@ -125,7 +117,6 @@ import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.ProgressMessage
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.aboveSharedPages
-import xyz.liecosys.papertabs.ui.components.awaitHold
 import xyz.liecosys.papertabs.ui.components.paperPageWidth
 import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
 import xyz.liecosys.papertabs.ui.components.screenInsets
@@ -155,7 +146,7 @@ fun MainBoardScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isListView by FontStyleStore.isListView.collectAsStateWithLifecycle()
     val gridState = rememberLazyStaggeredGridState()
-    val haptics = LocalHapticFeedback.current
+    val feel = rememberFeel()
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -231,30 +222,7 @@ fun MainBoardScreen(
         }
     }
 
-    var draggingNoteId by remember { mutableStateOf<Long?>(null) }
-    var heldNoteId by remember { mutableStateOf<Long?>(null) }
-    var dragStartSlot by remember { mutableStateOf(Offset.Zero) }
-    var dragTotal by remember { mutableStateOf(Offset.Zero) }
-
-    LaunchedEffect(draggingNoteId) {
-        val activeId = draggingNoteId ?: return@LaunchedEffect
-        while (draggingNoteId == activeId) {
-            val layout = gridState.layoutInfo
-            val item = layout.visibleItemsInfo.firstOrNull { it.key == activeId }
-            if (item != null) {
-                val itemTop = dragStartSlot.y + dragTotal.y
-                val itemBottom = itemTop + item.size.height
-                val edgeThreshold = 120f
-                val delta = when {
-                    itemTop < layout.viewportStartOffset + edgeThreshold -> -24f
-                    itemBottom > layout.viewportEndOffset - layout.afterContentPadding - edgeThreshold -> 24f
-                    else -> 0f
-                }
-                if (delta != 0f) gridState.scrollBy(delta)
-            }
-            kotlinx.coroutines.delay(16L)
-        }
-    }
+    val drag = rememberBoardDrag(gridState)
     var isSelectionMode by rememberSaveable { mutableStateOf(false) }
     var beganByHold by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable(stateSaver = IdsSaver) { mutableStateOf(emptySet()) }
@@ -269,6 +237,9 @@ fun MainBoardScreen(
         val open = activeFolderFilter as? FolderFilter.Folder ?: return@LaunchedEffect
         if (uiState.isLoaded && uiState.folders.none { it.id == open.folderId }) activeFolderFilter = FolderFilter.All
     }
+
+    val drawerWidth = min(320, LocalConfiguration.current.screenWidthDp - 56).dp
+    val drawerWidthPx = with(LocalDensity.current) { drawerWidth.toPx() }
 
     val exitSelection = {
         isSelectionMode = false
@@ -294,7 +265,7 @@ fun MainBoardScreen(
     val chosenView = BoardView(activeFolderFilter, sortMode, filterType, filterColorHex)
     val pages = rememberBoardPages(chosenView, gridState)
     val view = pages.shown
-    val displayedNotes = remember(now, uiState.notes, uiState.folders, view, query, hits, hideLockedTitles, justEdited, placing) {
+    val sections = remember(now, uiState.notes, uiState.folders, view, query, hits, hideLockedTitles, justEdited, placing) {
         var list = when (val f = view.folder) {
             is FolderFilter.All -> uiState.notes
             is FolderFilter.Unfiled -> uiState.notes.filter { it.note.folderId == null }
@@ -319,30 +290,45 @@ fun MainBoardScreen(
             list = list.filter { it.note.id in hits.noteIds }
         }
         val order = placing?.takeIf { view.sort == BoardSortMode.NEWEST }?.withIndex()?.associate { it.value to it.index }
-        if (order == null) list.inOrderOf(view.sort, hideLockedTitles, justEdited) else list.sortedBy { order[it.note.id] ?: -1 }
+        sectionsOf(
+            notes = if (order == null) list.inOrderOf(view.sort, hideLockedTitles, justEdited) else list.sortedBy { order[it.note.id] ?: -1 },
+            folders = uiState.folders,
+            openFolderId = (view.folder as? FolderFilter.Folder)?.folderId
+        )
     }
+    val displayedNotes = remember(sections) { sections.flatMap { it.notes } }
 
-    val hasPinned = displayedNotes.any { it.note.isPinned }
-    val pinnedCount = if (hasPinned) displayedNotes.indexOfLast { it.note.isPinned } + 1 else 0
-    val isSplit = hasPinned && pinnedCount < displayedNotes.size
-    val placeOf = { index: Int -> index + (if (hasPinned) 1 else 0) + (if (isSplit && index >= pinnedCount) 1 else 0) }
+    val isReturning = viewModel.returnsTo != null
     SideEffect {
-        val noteId = viewModel.takeReturn() ?: return@SideEffect
+        val noteId = (if (isReturning) viewModel.takeReturn() else null) ?: return@SideEffect
         val index = displayedNotes.indexOfFirst { it.note.id == noteId }
-        if (sortMode == BoardSortMode.NEWEST && index != -1 && placeOf(index) < gridState.firstVisibleItemIndex) {
-            gridState.requestScrollToItem(placeOf(index))
-        }
+        val place = if (index == -1) return@SideEffect else sections.placeOf(index)
+        val first = gridState.firstVisibleItemIndex
+        if (place < first || (viewModel.cardsInView > 0 && place >= first + viewModel.cardsInView)) gridState.requestScrollToItem(place)
     }
 
     val newNoteId by viewModel.newNoteId.collectAsStateWithLifecycle()
     LaunchedEffect(newNoteId, displayedNotes) {
         val place = displayedNotes.indexOfFirst { it.note.id == newNoteId }
         if (place == -1) return@LaunchedEffect
-        val index = placeOf(place)
+        val index = sections.placeOf(place)
         snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > index }
         val row = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
         if (row == null || row.offset.y < 0) gridState.animateScrollToItem(index)
         viewModel.showWhenReady(null)
+    }
+
+    val broughtBack by viewModel.broughtBack.collectAsStateWithLifecycle()
+    LaunchedEffect(broughtBack, displayedNotes) {
+        if (broughtBack.isEmpty()) return@LaunchedEffect
+        val place = displayedNotes.indexOfFirst { it.note.id in broughtBack }
+        if (place != -1) {
+            val index = sections.placeOf(place)
+            snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > index }
+            if (gridState.layoutInfo.visibleItemsInfo.none { it.index == index }) gridState.scrollToItem(index)
+        }
+        delay(BACK_WITHIN_MS)
+        viewModel.areBack()
     }
 
     BackHandler(enabled = isSearchActive || isSelectionMode || activeFolderFilter !is FolderFilter.All) {
@@ -364,10 +350,13 @@ fun MainBoardScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { PaperSonarController.rest(viewModel) }
+        onDispose {
+            PaperSonarController.rest(viewModel)
+            viewModel.cardsInView = gridState.layoutInfo.visibleItemsInfo.size
+        }
     }
     DisposableEffect(Unit) {
-        onDispose { if (draggingNoteId != null) viewModel.cancelDragOrder() }
+        onDispose { if (drag.isCarried) viewModel.cancelDragOrder() }
     }
 
     val dismissEmptySearchModifier = if (isSearchActive && searchQuery.isEmpty()) {
@@ -382,15 +371,29 @@ fun MainBoardScreen(
         viewModel.folderToOpen.value = null
     }
 
+    var nextFolder by remember { mutableStateOf<FolderFilter?>(null) }
+    LaunchedEffect(nextFolder) {
+        val next = nextFolder ?: return@LaunchedEffect
+        val open = drawerState.currentOffset
+        try {
+            coroutineScope {
+                launch { drawerState.close() }
+                snapshotFlow { drawerState.isClosed || drawerState.currentOffset < open - drawerWidthPx * DRAWER_GONE }.first { it }
+                activeFolderFilter = next
+            }
+        } finally {
+            activeFolderFilter = next
+            nextFolder = null
+        }
+    }
     val drawerContentBlock: @Composable () -> Unit = {
         FolderDrawerContent(
             folders = uiState.folders,
             noteCount = uiState.notes.size,
             counts = uiState.counts,
-            activeFilter = activeFolderFilter,
+            activeFilter = nextFolder ?: activeFolderFilter,
             onSelectFilter = { filter ->
-                activeFolderFilter = filter
-                if (!isWideScreen) scope.launch { drawerState.close() }
+                if (isWideScreen) activeFolderFilter = filter else nextFolder = filter
             },
             trashCount = uiState.trashedNotes.size,
             onCreateFolder = { name, parentId, onFailed, onSaved -> viewModel.createFolder(name, parentId, onFailed) { onSaved() } },
@@ -446,6 +449,7 @@ fun MainBoardScreen(
             resources.getString(R.string.verify_change_locked)
         ) {
             val count = selectedIds.size
+            feel.toggle(pinsSelected)
             offerUndo(
                 resources,
                 resources.getQuantityString(if (pinsSelected) R.plurals.pinned_notes else R.plurals.unpinned_notes, count, count),
@@ -456,11 +460,12 @@ fun MainBoardScreen(
         }
     }
     val trashSelected: () -> Unit = {
-        if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        feel(HapticFeedbackType.LongPress)
         withLocked(
             resources.getString(R.string.trash_locked),
             resources.getString(R.string.verify_trash_locked)
         ) {
+            PaperFolds.fold(selectedIds)
             viewModel.trash(selectedIds)
             exitSelection()
         }
@@ -488,7 +493,7 @@ fun MainBoardScreen(
             colorHex = filterColorHex,
             asChecklist = filterType == BoardFilterType.CHECKLISTS,
             onCreated = { newId ->
-                NoteTransitionKeys.fabNoteId = newId
+                NoteTransitionKeys.opensFrom(newId, NoteTransitionKeys.ADD_BUTTON)
                 onOpenNote(newId)
             }
         )
@@ -509,8 +514,18 @@ fun MainBoardScreen(
     fun drop(noteId: Long) {
         if (currentSort == BoardSortMode.NEWEST) viewModel.commitPlace(noteId) else viewModel.commitDragOrder(currentShownIds)
     }
+    drag.isList = isListView
+    drag.mates = { id -> sections.firstOrNull { section -> section.notes.any { it.note.id == id } }?.notes?.mapTo(HashSet()) { it.note.id }.orEmpty() }
+    drag.onSwap = { from, to ->
+        feel(HapticFeedbackType.SegmentFrequentTick)
+        dragOver(from, to)
+    }
+    drag.onDrop = { id, moved ->
+        feel(HapticFeedbackType.GestureEnd)
+        if (moved) drop(id) else viewModel.cancelDragOrder()
+    }
     fun mover(note: NoteWithLines, by: Int): (() -> Unit)? {
-        val next = displayedNotes.getOrNull(displayedNotes.indexOf(note) + by)?.takeIf { it.note.isPinned == note.note.isPinned } ?: return null
+        val next = displayedNotes.getOrNull(displayedNotes.indexOf(note) + by)?.takeIf { it.note.section == note.note.section } ?: return null
         return {
             dragOver(note.note.id, next.note.id)
             drop(note.note.id)
@@ -565,16 +580,9 @@ fun MainBoardScreen(
                     null
                 } else {
                     {
-                        val isDrawerOpening = drawerState.targetValue == DrawerValue.Open
                         PaperRoundButton(
-                            icon = if (isSelectionMode || isDrawerOpening) PaperIcons.MorphCloseX else PaperIcons.MorphMenu,
-                            label = stringResource(
-                                when {
-                                    isSelectionMode -> R.string.cancel_selection
-                                    isDrawerOpening -> R.string.close_menu
-                                    else -> R.string.folders_and_menu
-                                }
-                            ),
+                            icon = if (isSelectionMode) PaperIcons.MorphCloseX else PaperIcons.MorphMenu,
+                            label = stringResource(if (isSelectionMode) R.string.cancel_selection else R.string.folders_and_menu),
                             onClick = { if (isSelectionMode) exitSelection() else scope.launch { drawerState.open() } }
                         )
                     }
@@ -627,7 +635,17 @@ fun MainBoardScreen(
 
             if (!uiState.isLoaded || (displayedNotes.isEmpty() && query.isNotEmpty() && hits.isStillLoading)) {
                 OpeningNotes()
-            } else if (displayedNotes.isEmpty()) {
+            } else Box(Modifier.fillMaxSize()) {
+                androidx.compose.animation.AnimatedVisibility(displayedNotes.isEmpty(), Modifier.zIndex(1f), enter = fadeIn(PaperMotion.move()), exit = fadeOut(PaperMotion.fade())) {
+                val hint = when {
+                    query.isNotEmpty() -> EmptyKind.Search(query, placeName)
+                    filterType != BoardFilterType.ALL || filterColorHex != null -> EmptyKind.Filter
+                    activeFolderFilter is FolderFilter.Folder -> EmptyKind.Folder
+                    activeFolderFilter is FolderFilter.Unfiled -> EmptyKind.Unfiled
+                    else -> EmptyKind.Board
+                }
+                val kept = remember { arrayOf(hint) }
+                if (displayedNotes.isEmpty()) kept[0] = hint
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -637,13 +655,7 @@ fun MainBoardScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     EmptyBoard(
-                        kind = when {
-                            query.isNotEmpty() -> EmptyKind.Search(query, placeName)
-                            filterType != BoardFilterType.ALL || filterColorHex != null -> EmptyKind.Filter
-                            activeFolderFilter is FolderFilter.Folder -> EmptyKind.Folder
-                            activeFolderFilter is FolderFilter.Unfiled -> EmptyKind.Unfiled
-                            else -> EmptyKind.Board
-                        },
+                        kind = kept[0],
                         canSearchAll = activeFolderFilter !is FolderFilter.All || filterType != BoardFilterType.ALL || filterColorHex != null,
                         onSearchAll = {
                             activeFolderFilter = FolderFilter.All
@@ -658,7 +670,7 @@ fun MainBoardScreen(
                         onRestore = onBackUp
                     )
                 }
-            } else {
+                }
                 val cardHeight = if (isListView) null else CardHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
                 LazyVerticalStaggeredGrid(
                     state = gridState,
@@ -677,100 +689,34 @@ fun MainBoardScreen(
                         .then(if (isListView) Modifier.paperPageWidth(672.dp) else Modifier)
                         .then(dismissEmptySearchModifier)
                 ) {
-                    if (hasPinned) {
-                        item(key = "pinned", span = StaggeredGridItemSpan.FullLine, contentType = "label") {
-                            Text(
-                                text = stringResource(R.string.pinned),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = PaperPalette.MutedOliveTaupe,
-                                modifier = Modifier.animateItem().padding(start = 4.dp, top = 4.dp).semantics { heading() }
-                            )
-                        }
-                    }
                     val card: @Composable LazyStaggeredGridItemScope.(NoteWithLines) -> Unit = { noteWithLines ->
                         val noteId = noteWithLines.note.id
-                        val isDragging = draggingNoteId == noteId
+                        val isDragging = drag.noteId == noteId
                         val isSelected = isSelectionMode && noteId in selectedIds
                         val dragScale by animateFloatAsState(
-                            targetValue = if (isDragging) 1.04f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
+                            targetValue = if (isDragging && drag.isCarried) 1.03f else 1f,
+                            animationSpec = PaperMotion.press(),
                             label = "dragScale"
                         )
 
                         val canDrag = !isSelectionMode && (!isSearchActive || searchQuery.isBlank()) && sortMode.canArrange && filterType == BoardFilterType.ALL && filterColorHex == null
                         val offersManual = !isSelectionMode && !isSearchActive && !sortMode.canArrange && displayedNotes.size > 1
                         val dragHandle = if (canDrag) {
-                            val coords = remember(noteId) { arrayOfNulls<LayoutCoordinates>(1) }
-                            Modifier
-                                .onGloballyPositioned { coords[0] = it }
-                                .pointerInput(noteId) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        var moved = false
-                                        try {
-                                            heldNoteId = noteId
-                                            val held = awaitHold(down) ?: return@awaitEachGesture
-                                            val handle = coords[0] ?: return@awaitEachGesture
-                                            val start = gridState.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.key == noteId } ?: return@awaitEachGesture
-                                            dragStartSlot = Offset(start.offset.x.toFloat(), start.offset.y.toFloat())
-                                            dragTotal = Offset.Zero
-                                            draggingNoteId = noteId
-                                            if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            var lastRoot = handle.localToRoot(held)
-                                            var lastSwapAtMs = 0L
-                                            while (true) {
-                                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                                val rootNow = handle.localToRoot(change.position)
-                                                change.consume()
-                                                if (!change.pressed) break
-                                                dragTotal += rootNow - lastRoot
-                                                lastRoot = rootNow
-
-                                                val layout = gridState.layoutInfo
-                                                val me = layout.visibleItemsInfo.firstOrNull { it.key == noteId } ?: continue
-                                                val nowMs = android.os.SystemClock.uptimeMillis()
-                                                if (nowMs - lastSwapAtMs < 90L) continue
-                                                val top = dragStartSlot + dragTotal
-                                                val target = layout.visibleItemsInfo.firstOrNull { candidate ->
-                                                    candidate.key != noteId && isPointInside(
-                                                        x = top.x + me.size.width / 2f,
-                                                        y = top.y + me.size.height / 2f,
-                                                        offset = candidate.offset,
-                                                        size = candidate.size
-                                                    )
-                                                }
-                                                val targetId = target?.key as? Long ?: continue
-                                                lastSwapAtMs = nowMs
-                                                if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                dragOver(noteId, targetId)
-                                                moved = true
-                                            }
-                                        } finally {
-                                            heldNoteId = null
-                                            if (draggingNoteId == noteId) {
-                                                draggingNoteId = null
-                                                dragTotal = Offset.Zero
-                                                if (moved) drop(noteId) else viewModel.cancelDragOrder()
-                                            }
-                                        }
-                                    }
-                                }
+                            drag.handleFor(noteId) {
+                                feel(HapticFeedbackType.LongPress)
+                            }
                         } else {
                             null
                         }
 
                         Box(
                             modifier = Modifier
-                                .then(if (!isDragging && !pages.isTurning) Modifier.animateItem() else Modifier)
-                                .zIndex(if (isDragging) 1f else 0f)
+                                .then(if (!isDragging && !pages.isTurning) Modifier.animateItem(PaperMotion.fade<Float>().takeIf { noteId !in broughtBack }, PaperMotion.list(), PaperMotion.fade()) else Modifier)
+                                .zIndex(if (isDragging || noteId in broughtBack) 1f else 0f)
                         ) {
                         PaperNoteCard(
                             noteWithLines = noteWithLines,
-                            isDragging = isDragging || heldNoteId == noteId,
+                            isDragging = (isDragging && drag.isCarried) || drag.heldId == noteId,
                             isSelected = isSelected,
                             searchQuery = if (isSearchActive) searchQuery.trim() else "",
                             dragHandle = dragHandle,
@@ -779,7 +725,7 @@ fun MainBoardScreen(
                             onHandleHold = if (offersManual) offerManual else null,
                             onMoveUp = if (canDrag) mover(noteWithLines, -1) else null,
                             onMoveDown = if (canDrag) mover(noteWithLines, 1) else null,
-                            ignoreLongPress = { heldNoteId == noteId || draggingNoteId == noteId },
+                            ignoreLongPress = { drag.heldId == noteId || drag.noteId == noteId },
                             onLongClick = {
                                 if (!isSelectionMode) {
                                     isSelectionMode = true
@@ -791,7 +737,7 @@ fun MainBoardScreen(
                             },
                             onClick = {
                                 if (isSelectionMode) {
-                                    if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    feel.toggle(noteId !in selectedIds)
                                     toggleSelected(noteId)
                                 } else if (noteWithLines.note.isLocked) {
                                     val activity = context as? FragmentActivity
@@ -806,33 +752,35 @@ fun MainBoardScreen(
                                     onOpenNote(noteId)
                                 }
                             },
-                            modifier = Modifier.graphicsLayer {
+                            modifier = Modifier.foldable(noteId, isSelected).unfolding(noteId in broughtBack).graphicsLayer {
                                 scaleX = dragScale
                                 scaleY = dragScale
-                                if (isDragging) {
-                                    val slot = gridState.layoutInfo.visibleItemsInfo
-                                        .firstOrNull { it.key == noteId }?.offset
-                                    if (slot != null) {
-                                        translationX = dragStartSlot.x + dragTotal.x - slot.x.toFloat()
-                                        translationY = dragStartSlot.y + dragTotal.y - slot.y.toFloat()
-                                    }
+                                drag.offsetOf(noteId).let {
+                                    translationX = it.x
+                                    translationY = it.y
                                 }
                             }
                         )
                         }
                     }
-                    items(displayedNotes.take(pinnedCount), key = { it.note.id }, contentType = { "note_card" }) { card(it) }
-                    if (isSplit) {
-                        item(key = "others", span = StaggeredGridItemSpan.FullLine, contentType = "label") {
-                            Text(
-                                text = stringResource(R.string.other_notes),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = PaperPalette.MutedOliveTaupe,
-                                modifier = Modifier.animateItem().padding(start = 4.dp, top = 16.dp).semantics { heading() }
-                            )
+                    sections.forEachIndexed { place, section ->
+                        if (section.hasLabel) {
+                            item(key = section.key, span = StaggeredGridItemSpan.FullLine, contentType = "label") {
+                                Text(
+                                    text = section.label(),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = PaperPalette.MutedOliveTaupe,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .animateItem(PaperMotion.fade(), PaperMotion.list(), PaperMotion.fade())
+                                        .padding(start = 4.dp, end = 4.dp, top = if (place == 0) 4.dp else 16.dp)
+                                        .semantics { heading() }
+                                )
+                            }
                         }
+                        items(section.notes, key = { it.note.id }, contentType = { "note_card" }) { card(it) }
                     }
-                    items(displayedNotes.drop(pinnedCount), key = { it.note.id }, contentType = { "note_card" }) { card(it) }
                 }
             }
         }
@@ -848,12 +796,24 @@ fun MainBoardScreen(
                 if (startsSearch) searchFocus.requestFocus()
                 startsSearch = false
             }
-            if (uiState.notes.isNotEmpty() || isSearchActive) BoardBar(isSelectionMode, startSearching.takeUnless { isSearchActive }) { isSelecting ->
+            val button = BarButton(
+                isInBar = isSearchActive || isSelectionMode,
+                isClosing = isSearchActive,
+                onClick = { if (isSearchActive) closeSearch() else newNote() },
+                modifier = Modifier.sharedSource(NoteTransitionKeys.ADD_BUTTON)
+            )
+            val hasBar = uiState.notes.isNotEmpty() || isSearchActive
+            BoardBar(isSelectionMode, startSearching.takeUnless { isSearchActive }, button, hasBar) { isSelecting ->
             if (isSelecting) {
+                val last = remember { arrayOf(false, true) }
+                if (isSelectionMode) {
+                    last[0] = selectedIds.isNotEmpty()
+                    last[1] = pinsSelected || selectedIds.isEmpty()
+                }
                 SelectionBar(
-                    hasSelection = selectedIds.isNotEmpty(),
+                    hasSelection = last[0],
                     showsColors = showsColors,
-                    pins = pinsSelected || selectedIds.isEmpty(),
+                    pins = last[1],
                     onColors = { showsColors = !showsColors },
                     onColor = { swatch ->
                         val count = selectedIds.size
@@ -880,23 +840,10 @@ fun MainBoardScreen(
                     },
                     onQuery = { viewModel.searchText.value = it.replace('\n', ' ') },
                     onDone = { keyboard?.hide() },
-                    onClose = closeSearch
+                    onClose = null
                 )
             }
             }
-                AnimatedVisibility(
-                    visible = !isSearchActive && !isSelectionMode,
-                    enter = expandHorizontally(PaperMotion.move(), Alignment.End, clip = false) + fadeIn(PaperMotion.fade()),
-                    exit = shrinkHorizontally(PaperMotion.move(), Alignment.End, clip = false) + fadeOut(PaperMotion.fade())
-                ) {
-                    Row {
-                        Spacer(Modifier.width(12.dp))
-                        NewNoteButton(
-                            onClick = ::newNote,
-                            modifier = Modifier.sharedSource("fab")
-                        )
-                    }
-                }
         }
         PaperMenu(
             isOpen = isMenuOpen,
@@ -959,7 +906,7 @@ fun MainBoardScreen(
                 ModalDrawerSheet(
                     drawerState = drawerState,
                     drawerContainerColor = PaperPalette.BoardCanvas,
-                    modifier = Modifier.width(min(320, LocalConfiguration.current.screenWidthDp - 56).dp)
+                    modifier = Modifier.width(drawerWidth)
                 ) {
                     drawerContentBlock()
                 }
@@ -972,7 +919,8 @@ fun MainBoardScreen(
     if (showRemindersDialog) {
         RemindersOverviewDialog(
             notes = uiState.notes,
-            onOpenNote = { item ->
+            onOpenNote = { item, row ->
+                NoteTransitionKeys.opensFromRow(item.note.id, row)
                 if (item.note.isLocked) {
                     val activity = context as? FragmentActivity
                     BiometricHelper.authenticate(
@@ -1085,6 +1033,9 @@ fun MainBoardScreen(
     }
 }
 
+private const val DRAWER_GONE = 0.6f
+private const val BACK_WITHIN_MS = 500L
+
 private fun offerUndo(
     resources: Resources,
     message: String,
@@ -1100,18 +1051,6 @@ private fun offerUndo(
     )
 }
 
-private fun isPointInside(
-    x: Float,
-    y: Float,
-    offset: IntOffset,
-    size: IntSize
-): Boolean {
-    return x >= offset.x &&
-        x <= offset.x + size.width &&
-        y >= offset.y &&
-        y <= offset.y + size.height
-}
-
 @Composable
 private fun OpeningNotes() {
     var visible by remember { mutableStateOf(false) }
@@ -1121,7 +1060,7 @@ private fun OpeningNotes() {
     }
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 240),
+        animationSpec = PaperMotion.fade(),
         label = "openingNotes"
     )
     if (!visible) return

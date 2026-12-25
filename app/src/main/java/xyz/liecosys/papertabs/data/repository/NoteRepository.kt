@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.repository
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import xyz.liecosys.papertabs.data.placesAfterMove
 import xyz.liecosys.papertabs.data.nextCopyTitle
 import xyz.liecosys.papertabs.widget.WidgetTextRenderer
@@ -296,13 +299,25 @@ class NoteRepository(
         changed
     }
 
+    private val boardReading = Mutex()
+
+    private fun needsPreview(stored: List<NoteWithLines>) =
+        DecryptCache.board.now().notes.isEmpty() && stored.sumOf { it.lines.size } > PREVIEW_ABOVE_LINES
+
+    private suspend fun previewsOf(stored: List<NoteWithLines>): List<NoteWithLines> = boardReading.withLock {
+        coroutineScope { stored.map { async(Dispatchers.Default) { previewNote(it) } }.awaitAll() }
+    }
+
+    suspend fun readBoardAhead() = withContext(Dispatchers.Default) {
+        val stored = noteDao.observeAllNotesWithLines().first()
+        if (needsPreview(stored)) previewsOf(stored) else boardReading.withLock { readForBoard(stored, DecryptCache.board) }
+    }
+
     fun observeAllNotes(): Flow<List<NoteWithLines>> =
         noteDao.observeAllNotesWithLines()
             .transform { stored ->
-                if (DecryptCache.board.now().notes.isEmpty() && stored.sumOf { it.lines.size } > PREVIEW_ABOVE_LINES) {
-                    emit(stored.map(::previewNote))
-                }
-                emit(readForBoard(stored, DecryptCache.board))
+                if (needsPreview(stored)) emit(previewsOf(stored))
+                emit(boardReading.withLock { readForBoard(stored, DecryptCache.board) })
             }
             .withoutExpired()
             .flowOn(Dispatchers.Default)

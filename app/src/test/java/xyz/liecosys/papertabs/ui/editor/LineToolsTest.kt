@@ -1,5 +1,8 @@
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import xyz.liecosys.papertabs.ui.components.LocalPageOpening
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.key.Key
@@ -300,5 +303,27 @@ class LineToolsTest {
         rule.waitForIdle()
         assertEquals(title, viewModel.uiState.value.title)
         field("first").assertIsFocused()
+    }
+
+    @Test
+    fun theCursorWaitsUntilThePageIsMostlyOpen() {
+        waitForVault(app)
+        val id = offMain { app.repository.createNewNote() }
+        val viewModel = stopAtEnd(NoteEditorViewModel(id, app.repository))
+        waitUntil("loaded") { viewModel.uiState.value.isLoaded }
+        val opening = mutableFloatStateOf(0.3f)
+        rule.setContent {
+            PaperTabsTheme {
+                PaperSheetProvider {
+                    CompositionLocalProvider(LocalPageOpening provides opening) {
+                        NoteEditorScreen(viewModel, onNavigateBack = {}, onBackUp = {}, onDuplicated = {}, onDeleted = {})
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNode(isFocused()).assertDoesNotExist()
+        opening.floatValue = 0.7f
+        rule.waitFor { rule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
     }
 }

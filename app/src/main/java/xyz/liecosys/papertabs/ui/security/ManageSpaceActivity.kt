@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.PaperButton
@@ -8,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
@@ -124,7 +124,7 @@ class ManageSpaceActivity : FragmentActivity() {
                 if (loaded && needsAuth && !authed) promptUnlock()
             }
 
-            val shown by animateFloatAsState(if (loaded) 1f else 0f, tween(150), label = "loaded")
+            val shown by animateFloatAsState(if (loaded) 1f else 0f, PaperMotion.fade(), label = "loaded")
 
             PaperTabsTheme(fontStyle = fontStyle, themeMode = themeMode) {
                 PaperSheetProvider(pill = true) {

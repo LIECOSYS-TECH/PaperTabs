@@ -1,6 +1,14 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.SAVE_FAILED
+import xyz.liecosys.papertabs.ui.components.PaperFolds
+import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import xyz.liecosys.papertabs.ui.editor.NoteLeft
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -48,7 +56,8 @@ data class MainBoardUiState(
     val trashedNotes: List<NoteWithLines> = emptyList(),
     val folders: List<FolderEntity> = emptyList(),
     val counts: NoteCounts = NoteCounts(),
-    val isLoaded: Boolean = false
+    val isLoaded: Boolean = false,
+    val isTrashLoaded: Boolean = false
 )
 
 class MainBoardViewModel(
@@ -68,12 +77,21 @@ class MainBoardViewModel(
     private val _justEdited = MutableStateFlow<JustEdited?>(null)
     internal val justEdited: StateFlow<JustEdited?> = _justEdited.asStateFlow()
 
-    fun noteWasEdited(noteId: Long, at: Long) {
-        _justEdited.value = JustEdited(noteId, at)
+    fun noteWasLeft(noteId: Long, editedAt: Long?) {
+        if (lastLeft == noteId to editedAt) return
+        lastLeft = noteId to editedAt
+        if (editedAt != null) _justEdited.value = JustEdited(noteId, editedAt)
         returnsTo = noteId
     }
 
-    private var returnsTo: Long? = null
+    private var lastLeft: Pair<Long, Long?>? = null
+    var returnsTo by mutableStateOf<Long?>(null)
+        private set
+    var cardsInView = 0
+
+    fun noteIsOpen() {
+        lastLeft = null
+    }
 
     fun takeReturn(): Long? = returnsTo.also { returnsTo = null }
 
@@ -108,7 +126,7 @@ class MainBoardViewModel(
                     tone = SonarTone.DESTRUCTIVE,
                     actionLabel = text(R.string.retry),
                     onAction = { change(BoardChange(made.notes, made.folders), { failure }, work) },
-                    key = "board-save-failed"
+                    key = SAVE_FAILED
                 )
             } finally {
                 changes.remove(made)
@@ -153,13 +171,22 @@ class MainBoardViewModel(
         }
     }
 
+    private val areNotesRead = MutableStateFlow(false)
+
+    private val trashAfterNotes: Flow<List<NoteWithLines>?> = flow {
+        emit(null)
+        areNotesRead.first { it }
+        emitAll(repository.observeTrashedNotes())
+    }
+
     private val boardContent: Flow<MainBoardUiState> = combine(
         repository.observeAllNotes(),
-        repository.observeTrashedNotes(),
+        trashAfterNotes,
         repository.observeAllFolders(),
         localDragOrder,
         changes.pending
-    ) { dbNotes, trashed, folders, dragOrder, pending ->
+    ) { dbNotes, readTrash, folders, dragOrder, pending ->
+        val trashed = readTrash ?: changes.stored.value.trashed
         changes.stored.value = StoredBoard(dbNotes, trashed, folders)
         val base = if (dragOrder == null) dbNotes else dbNotes.inOrder(dragOrder)
         val shown = changes.shownNotes(base, pending)
@@ -169,8 +196,9 @@ class MainBoardViewModel(
             trashedNotes = changes.shownTrash(trashed, pending),
             folders = shownFolders,
             counts = NoteCounts.of(shown, shownFolders),
-            isLoaded = true
-        )
+            isLoaded = true,
+            isTrashLoaded = readTrash != null || uiState.value.isTrashLoaded
+        ).also { if (dbNotes.none { note -> note.isPreview }) areNotesRead.value = true }
     }
 
     private fun List<NoteWithLines>.inOrder(ids: List<Long>): List<NoteWithLines> {
@@ -230,7 +258,7 @@ class MainBoardViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                PaperSonarController.show(text(R.string.folder_failed), tone = SonarTone.DESTRUCTIVE, key = "board-save-failed")
+                PaperSonarController.show(text(R.string.folder_failed), tone = SonarTone.DESTRUCTIVE, key = SAVE_FAILED)
                 onFailed()
             }
         }
@@ -266,7 +294,7 @@ class MainBoardViewModel(
     val placing: StateFlow<List<Long>?> = _placing.asStateFlow()
 
     fun placeNoteInDrag(fromId: Long, toId: Long, shown: List<Long>) {
-        val notes = uiState.value.notes.associate { it.note.id to it.note.isPinned }
+        val notes = uiState.value.notes.associate { it.note.id to it.note.section }
         val order = (_placing.value ?: shown).toMutableList()
         val fromIndex = order.indexOf(fromId)
         val toIndex = order.indexOf(toId)
@@ -279,7 +307,8 @@ class MainBoardViewModel(
     fun commitPlace(noteId: Long) {
         val order = _placing.value ?: return
         val pinned = uiState.value.notes.filter { it.note.isPinned }.mapTo(HashSet()) { it.note.id }
-        val group = order.filter { (it in pinned) == (noteId in pinned) }
+        val sections = uiState.value.notes.associate { it.note.id to it.note.section }
+        val group = order.filter { sections[it] == sections[noteId] }
         viewModelScope.launch {
             try {
                 writing.withLock {
@@ -291,16 +320,16 @@ class MainBoardViewModel(
                         repository.placeAmongEdited(noteId, group)
                     }
                 }
-                val placed = order.toSet()
+                val placed = group.toSet()
                 withTimeoutOrNull(2_000L) {
                     uiState.first { state ->
-                        state.notes.filter { it.note.id in placed }.inOrderOf(BoardSortMode.NEWEST, true).map { it.note.id } == order
+                        state.notes.filter { it.note.id in placed }.inOrderOf(BoardSortMode.NEWEST, true).map { it.note.id } == group
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                PaperSonarController.show(text(R.string.order_failed), tone = SonarTone.DESTRUCTIVE, key = "board-save-failed")
+                PaperSonarController.show(text(R.string.order_failed), tone = SonarTone.DESTRUCTIVE, key = SAVE_FAILED)
             } finally {
                 _placing.update { if (it === order) null else it }
             }
@@ -309,8 +338,8 @@ class MainBoardViewModel(
 
     fun moveNoteInDrag(fromId: Long, toId: Long) {
         if (fromId == toId) return
-        val pinned = uiState.value.notes.filter { it.note.isPinned }.mapTo(HashSet()) { it.note.id }
-        if ((fromId in pinned) != (toId in pinned)) return
+        val sections = uiState.value.notes.associate { it.note.id to it.note.section }
+        if (sections[fromId] != sections[toId]) return
         val order = (localDragOrder.value ?: uiState.value.notes.map { it.note.id }).toMutableList()
         val fromIndex = order.indexOf(fromId)
         val toIndex = order.indexOf(toId)
@@ -330,7 +359,7 @@ class MainBoardViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                PaperSonarController.show(text(R.string.order_failed), tone = SonarTone.DESTRUCTIVE, key = "board-save-failed")
+                PaperSonarController.show(text(R.string.order_failed), tone = SonarTone.DESTRUCTIVE, key = SAVE_FAILED)
             } finally {
                 localDragOrder.update { if (it === order) null else it }
             }
@@ -391,10 +420,18 @@ class MainBoardViewModel(
         return clean.take(if (clean[end - 1].isHighSurrogate()) end - 1 else end).trimEnd() + "\u2026"
     }
 
+    private val _broughtBack = MutableStateFlow(emptySet<Long>())
+    val broughtBack: StateFlow<Set<Long>> = _broughtBack.asStateFlow()
+
+    fun areBack() {
+        _broughtBack.value = emptySet()
+    }
+
     private fun bringBack(trashing: BoardChange, noteIds: Collection<Long>) {
         val failure = nameOf(noteIds)
         change(BoardChange(), { failure }) {
             noteIds.forEach { repository.restoreFromTrash(it) }
+            _broughtBack.value = noteIds.toSet()
             changes.remove(trashing)
         }
     }
@@ -432,7 +469,10 @@ class MainBoardViewModel(
             },
             onAction = when {
                 gone.isNotEmpty() -> ({ makeAgain(gone) })
-                only != null -> ({ onOpen(only) })
+                only != null -> ({
+                    NoteTransitionKeys.opensFromRow(only, PaperFolds.message)
+                    onOpen(only)
+                })
                 else -> null
             }
         )

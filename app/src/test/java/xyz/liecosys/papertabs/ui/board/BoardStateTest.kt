@@ -1,5 +1,9 @@
 package xyz.liecosys.papertabs.ui.board
 
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.filter
 import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
@@ -93,7 +97,7 @@ class BoardStateTest {
         rule.onNodeWithText("Outside").assertExists()
         rule.onNodeWithContentDescription("Open menu").performClick()
         rule.waitForIdle()
-        rule.onAllNodesWithText("Work").onFirst().performClick()
+        rule.onAllNodesWithText("Work").filter(hasClickAction()).onFirst().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Outside").assertDoesNotExist()
         screen.emulateSavedInstanceStateRestore()
@@ -170,9 +174,11 @@ class BoardStateTest {
     private fun openWork() {
         rule.onNodeWithContentDescription("Open menu").performClick()
         rule.waitForIdle()
-        rule.onAllNodesWithText("Work").onFirst().performClick()
+        rule.onAllNodesWithText("Work").filter(hasClickAction()).onFirst().performClick()
         rule.waitForIdle()
     }
+
+    private fun isDrawerOpen() = rule.onNodeWithText("Folders").fetchSemanticsNode().positionInRoot.x >= 0f
 
     @Test
     fun backClosesTheDrawerThenTheFolder() {
@@ -181,9 +187,9 @@ class BoardStateTest {
         rule.onNodeWithText("Outside").assertDoesNotExist()
         rule.onNodeWithContentDescription("Open menu").performClick()
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Close menu").assertExists()
+        assertTrue(isDrawerOpen())
         goBack()
-        rule.onNodeWithContentDescription("Open menu").assertExists()
+        assertFalse(isDrawerOpen())
         rule.onNodeWithText("Outside").assertDoesNotExist()
         goBack()
         rule.onNodeWithText("Outside").assertExists()

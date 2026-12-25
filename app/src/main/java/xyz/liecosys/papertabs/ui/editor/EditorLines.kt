@@ -1,6 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.imeNestedScroll
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
+import xyz.liecosys.papertabs.ui.components.rememberStrike
+import xyz.liecosys.papertabs.ui.components.rememberFeel
+import xyz.liecosys.papertabs.ui.components.Feel
 import androidx.compose.ui.draw.clip
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.brandTyping
@@ -10,9 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import android.content.res.Resources
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -61,7 +66,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -97,11 +101,9 @@ import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
@@ -119,7 +121,6 @@ import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.awaitHold
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.written
@@ -141,7 +142,7 @@ internal class EditorLinesController(
     private val viewModel: NoteEditorViewModel,
     val list: LazyListState,
     private val scope: CoroutineScope,
-    private val haptics: HapticFeedback,
+    private val feel: Feel,
     private val resources: Resources,
     private val edgePx: Float,
     private val maxScrollPerSecond: Float,
@@ -197,7 +198,7 @@ internal class EditorLinesController(
     }
 
     private fun buzz(type: HapticFeedbackType) {
-        if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(type)
+        feel(type)
     }
 
     private fun rowOf(key: Long): LazyListItemInfo? =
@@ -267,7 +268,6 @@ internal class EditorLinesController(
     }
 
     fun toggleChecked(key: Long) {
-        buzz(HapticFeedbackType.TextHandleMove)
         viewModel.toggleLineChecked(key)
     }
 
@@ -341,7 +341,7 @@ internal class EditorLinesController(
             val cursorIsAtTheEnd = field.selection.end == field.text.length
             if (!isInView(row) || (row.size > height / 2 && !cursorIsAtTheEnd)) return@collectLatest
             val hidden = row.offset + row.size + clearancePx - height
-            if (hidden > 0f) list.animateScrollBy(hidden, tween(durationMillis = 120))
+            if (hidden > 0f) list.animateScrollBy(hidden, PaperMotion.move())
         }
     }
 
@@ -370,6 +370,7 @@ internal class EditorLinesController(
     fun endDrag(cancelled: Boolean, speed: Float) {
         val key = draggingKey ?: return
         viewModel.endLineDrag(cancelled)
+        buzz(HapticFeedbackType.GestureEnd)
         val way = dragTop - (rowOf(key)?.offset ?: dragTop.toInt())
         dropShare = 1f
         droppedKey = key
@@ -404,7 +405,7 @@ internal class EditorLinesController(
         val target = rows.lastOrNull { it.index > row.index && bottom > it.offset + it.size / 2f }
             ?: rows.firstOrNull { it.index < row.index && dragTop < it.offset + it.size / 2f }
             ?: return
-        buzz(HapticFeedbackType.TextHandleMove)
+        buzz(HapticFeedbackType.SegmentFrequentTick)
         viewModel.moveLineDuringDrag(from, target.index - ITEMS_ABOVE_LINES)
     }
 
@@ -442,16 +443,17 @@ internal class EditorLinesController(
 internal fun rememberEditorLinesController(viewModel: NoteEditorViewModel): EditorLinesController {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
+    val feel = rememberFeel()
     val resources = LocalResources.current
     val density = LocalDensity.current
     return remember(viewModel) {
         with(density) {
-            EditorLinesController(viewModel, list, scope, haptics, resources, 56.dp.toPx(), 900.dp.toPx(), 28.dp.toPx())
+            EditorLinesController(viewModel, list, scope, feel, resources, 56.dp.toPx(), 900.dp.toPx(), 28.dp.toPx())
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EditorLines(
     state: State<NoteEditorUiState>,
@@ -483,6 +485,7 @@ internal fun EditorLines(
         contentPadding = PaddingValues(bottom = 72.dp),
         modifier = Modifier
             .fillMaxSize()
+            .then(if (WindowInsets.isImeVisible) Modifier.imeNestedScroll() else Modifier)
             .pointerInput(controller) { detectTapGestures { controller.tapBelow(it.y) } }
             .onPreviewKeyEvent(controller::onShortcut)
     ) {
@@ -540,7 +543,7 @@ private fun LazyItemScope.EditorLineRow(
     }
     val scale by animateFloatAsState(
         targetValue = if (isDragging) 1.015f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = PaperMotion.move(),
         label = "lineScale"
     )
 
@@ -558,11 +561,11 @@ private fun LazyItemScope.EditorLineRow(
         )
     }
     val lift by animateDpAsState(if (isDragging) 6.dp else 0.dp, PaperMotion.move(), label = "lineLift")
-    val arrival = remember { Animatable(if (line.dbId == 0L) 0f else 1f) }
+    val arrival = remember { Animatable(if (line.dbId == 0L && focusAt == null) 0f else 1f) }
     LaunchedEffect(Unit) { arrival.animateTo(1f, PaperMotion.fade()) }
     Box(
         modifier = Modifier
-            .then(if (isLifted) Modifier else Modifier.animateItem(null, PaperMotion.list(), null))
+            .then(if (isLifted) Modifier else Modifier.animateItem(null, PaperMotion.list(), PaperMotion.fade()))
             .zIndex(if (isLifted) 1f else 0f)
             .fillMaxWidth()
             .padding(bottom = 8.dp)
@@ -593,21 +596,22 @@ private fun LazyItemScope.EditorLineRow(
                             style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.TitlePlaceholderInk).written()
                         )
                     }
-                    val isDone = line.isChecklist && line.isChecked
+                    val strike = rememberStrike(line.isChecklist && line.isChecked)
                     PaperKeyboard(onBackspaceAtStart = { controller.backspaceAtStart(key, field) }) {
                         BasicTextField(
                             value = shown,
                             visualTransformation = brandTyping(),
                             onValueChange = { controller.type(key, field, it) },
-                            onTextLayout = { field.layout = it },
+                            onTextLayout = {
+                                field.layout = it
+                                strike.onLayout(it)
+                            },
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = if (isDone) PaperPalette.CheckedTextInk else PaperPalette.PrimaryInk,
-                                textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
-                            ).written(),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
                             cursorBrush = SolidColor(PaperPalette.PrimaryInk),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(strike.line)
                                 .then(actions)
                                 .focusRequester(field.focus)
                                 .onFocusChanged {
@@ -683,7 +687,7 @@ private fun firstRow(): Dp {
 private fun RowScope.LineMark(line: EditableLine, number: Int, onToggle: () -> Unit) {
     Crossfade(
         targetState = line.lineType,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = PaperMotion.fade(),
         label = "lineMark",
         modifier = Modifier.alignBy(FirstBaseline).layout { measurable, constraints ->
             val mark = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))

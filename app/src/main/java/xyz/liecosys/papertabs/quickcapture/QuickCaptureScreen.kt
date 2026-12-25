@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
+import xyz.liecosys.papertabs.ui.theme.fadingColor
+import xyz.liecosys.papertabs.ui.components.rememberStrike
 import xyz.liecosys.papertabs.ui.components.brandTyping
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -8,8 +10,6 @@ import xyz.liecosys.papertabs.ui.components.LineDirection
 import xyz.liecosys.papertabs.ui.components.SpokenField
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,7 +67,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.liecosys.papertabs.R
@@ -127,9 +126,9 @@ internal fun QuickCaptureScreen(
     }
     BackHandler(enabled = !state.isSaving, onBack = requestClose)
 
-    val cardColor by animateColorAsState(
+    val cardColor by fadingColor(
         targetValue = PaperPalette.colorFromHex(state.colorHex),
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = PaperMotion.fade(),
         label = "quick_capture_color"
     )
     val density = LocalDensity.current
@@ -342,7 +341,7 @@ private fun OtherDraft(enabled: Boolean, onOpen: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .paperPress(enabled = enabled, pressScale = 0.97f, onClick = onOpen)
+            .paperPress(enabled = enabled, onClick = onOpen)
             .clip(RoundedCornerShape(PaperTokens.CornerMedium))
             .background(PaperPalette.NoteWell)
             .heightIn(min = 44.dp)
@@ -416,7 +415,7 @@ private fun LineRow(
     remember(field, line.text) { line.text.also(field::follow) }
     val shown = field.value
     SideEffect { field.onDrawn(shown, line.text) }
-    val isDone = line.isChecklist && line.isChecked
+    val strike = rememberStrike(line.isChecklist && line.isChecked)
     val place = if (isOnlyLine) stringResource(R.string.note_text) else stringResource(R.string.item_of, position, count)
 
     LineDirection(line.text) {
@@ -441,14 +440,13 @@ private fun LineRow(
                     visualTransformation = brandTyping(),
                     onValueChange = { viewModel.type(clientKey, field, it) },
                     enabled = enabled,
+                    onTextLayout = strike.onLayout,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = if (isDone) PaperPalette.CheckedTextInk else PaperPalette.PrimaryInk,
-                        textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
-                    ).written(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
                     cursorBrush = SolidColor(PaperPalette.PrimaryInk),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(strike.line)
                         .focusRequester(field.focus)
                         .onFocusChanged { keeper.onFocus(field.focus, it.isFocused) }
                         .onPreviewKeyEvent { viewModel.onLineKey(line, field, it) },
@@ -525,7 +523,7 @@ private fun ListModes(chosen: String, enabled: Boolean, onChoose: (String) -> Un
     Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         listOf(NoteLineEntity.TYPE_TEXT, NoteLineEntity.TYPE_CHECKBOX, NoteLineEntity.TYPE_BULLET, NoteLineEntity.TYPE_NUMBER).forEach { mode ->
             val isChosen = mode == chosen
-            val fill by animateColorAsState(
+            val fill by fadingColor(
                 targetValue = if (isChosen) PaperPalette.ChosenFill else PaperPalette.ChosenFill.copy(alpha = 0f),
                 animationSpec = PaperMotion.fade(),
                 label = "listMode"
@@ -534,7 +532,7 @@ private fun ListModes(chosen: String, enabled: Boolean, onChoose: (String) -> Un
                 modifier = Modifier
                     .size(44.dp)
                     .paperSelected(isChosen, stringResource(lineTypeName(mode)))
-                    .paperPress(enabled = enabled, pressScale = 0.9f, role = Role.RadioButton) { onChoose(mode) }
+                    .paperPress(enabled = enabled, role = Role.RadioButton) { onChoose(mode) }
                     .clip(CircleShape)
                     .background(fill),
                 contentAlignment = Alignment.Center
