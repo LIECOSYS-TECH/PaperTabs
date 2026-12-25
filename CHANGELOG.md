@@ -2,6 +2,36 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.5] - 2026-12-25
+
+Every screen and card moves smoothly, and the app opens faster.
+
+### New
+- Every folder has its own section on the board. Others holds only notes without a folder.
+- Swipe back slowly and the note follows your finger into its card. Let go early and it stays open.
+- Deleted and restored notes fold into the message at the bottom, and Undo brings them back out of it.
+- A new note folds into its own card when you close it, and the board shows where it is.
+- Search, selection and + are one bar that changes shape, and cards change smoothly between list and grid.
+- Ticking an item draws the tick and strikes the text through row by row, in reading direction.
+- A new theme opens as a circle from the option you tapped, and a new font fades in as a whole.
+- A note's new color spreads over the page from the dot you tapped.
+- Unlocking PaperTabs opens a circle around the padlock, and you can tap right away.
+- Sheets follow a back swipe, and a light buzz tells you when letting go will close one.
+
+### Changed
+- The app opens faster, your notes no longer wait for the Trash to load.
+- Messages come and go more than twice as fast, wait while you hold them and leave with a flick.
+- Vibration tells you what happened: a tick, a lift, a swap, a drop, saved or refused. Buttons stay still.
+- Dragging near the edge scrolls faster the closer you get, and a dropped card glides into place.
+- Date and time are picked in one sheet, and backup and restore is one sheet with a progress bar.
+- Icons change shape cleanly, and every button gives in a little when you press it.
+- In a new note the keyboard waits until the page is almost open, and scrolling can pull it closed.
+
+### Fixed
+- Cards no longer swap back and forth while you drag, and a second finger no longer disturbs them.
+- Scrolling no longer presses or buzzes what is under your finger.
+- Sheets can be pulled down with animations turned off, and buttons in messages show their whole word.
+
 ## [0.1.4] - 2026-12-25
 
 A board sorted your way, easier writing and a backup reminder.
