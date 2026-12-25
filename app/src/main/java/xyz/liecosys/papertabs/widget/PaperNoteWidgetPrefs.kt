@@ -17,6 +17,7 @@ object PaperNoteWidgetPrefs {
     private const val KEY_THEME_PREFIX = "widget_theme_"
     private const val KEY_WITH_APP_LOCK_PREFIX = "widget_with_app_lock_"
     const val MOST_RECENT_NOTE_ID = -1L
+    const val MIN_ALPHA = 0.6f
 
     private val prefsVersion = MutableStateFlow(0L)
 
@@ -49,7 +50,7 @@ object PaperNoteWidgetPrefs {
 
     fun getWidgetAlpha(context: Context, appWidgetId: Int): Float {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getFloat("$KEY_ALPHA_PREFIX$appWidgetId", 1.0f).coerceIn(0.25f, 1.0f)
+        return prefs.getFloat("$KEY_ALPHA_PREFIX$appWidgetId", 1.0f).coerceIn(MIN_ALPHA, 1.0f)
     }
 
     fun observeWidgetAlpha(context: Context, appWidgetId: Int): Flow<Float> {
@@ -61,7 +62,7 @@ object PaperNoteWidgetPrefs {
 
     fun setWidgetAlpha(context: Context, appWidgetId: Int, alpha: Float) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putFloat("$KEY_ALPHA_PREFIX$appWidgetId", alpha.coerceIn(0.25f, 1.0f)).commit()
+        prefs.edit().putFloat("$KEY_ALPHA_PREFIX$appWidgetId", alpha.coerceIn(MIN_ALPHA, 1.0f)).commit()
         prefsVersion.value += 1L
     }
 

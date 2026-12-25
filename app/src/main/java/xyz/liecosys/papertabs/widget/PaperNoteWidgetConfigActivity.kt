@@ -1,19 +1,19 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
-import xyz.liecosys.papertabs.ui.security.OverlayGuard
-import xyz.liecosys.papertabs.ui.components.paperBorder
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.lifecycle.ViewModel
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,43 +23,68 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.data.local.NoteWithLines
-import xyz.liecosys.papertabs.ui.components.paperPress
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import androidx.fragment.app.FragmentActivity
-import android.view.WindowManager
-import androidx.compose.foundation.layout.Box
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.PaperChip
+import xyz.liecosys.papertabs.ui.components.PaperChips
+import xyz.liecosys.papertabs.ui.components.PaperFieldShape
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.paperBorder
+import xyz.liecosys.papertabs.ui.components.paperPageWidth
+import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.components.paperSelected
+import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
 import xyz.liecosys.papertabs.ui.security.BiometricHelper
+import xyz.liecosys.papertabs.ui.security.OverlayGuard
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.ThemeMode
+
+private const val SEARCH_FROM = 10
 
 class WidgetSetupSession : ViewModel() {
     var verified by mutableStateOf(false)
@@ -84,317 +109,297 @@ class PaperNoteWidgetConfigActivity : FragmentActivity() {
         }
         setResult(RESULT_CANCELED)
 
-        val appWidgetId = intent?.extras?.getInt(
+        val appWidgetId = intent?.getIntExtra(
             AppWidgetManager.EXTRA_APPWIDGET_ID,
             AppWidgetManager.INVALID_APPWIDGET_ID
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
-
-        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider
+        if (provider == null || provider.packageName != packageName) {
             finish()
             return
         }
-
-        val repository = (application as PaperTabsApp).repository
+        val isBoard = provider.className == PaperBoardWidgetReceiver::class.java.name
 
         setContent {
             val fontStyle by FontStyleStore.currentStyle.collectAsStateWithLifecycle()
             val themeMode by FontStyleStore.themeMode.collectAsStateWithLifecycle()
-
             PaperTabsTheme(fontStyle = fontStyle, themeMode = themeMode) {
-                val appLockEnabled by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
-                if (appLockEnabled && !session.verified) {
-                    val promptUnlock = {
-                        if (BiometricHelper.canAuthenticate(this@PaperNoteWidgetConfigActivity)) {
-                            BiometricHelper.authenticate(
-                                activity = this@PaperNoteWidgetConfigActivity,
-                                title = "Unlock PaperTabs",
-                                subtitle = "Verify your identity to pick a note for this widget",
-                                unlockNotes = false,
-                                onSuccess = { session.verified = true },
-                                onError = { finish() }
-                            )
-                        } else {
-                            finish()
-                        }
-                    }
-                    LaunchedEffect(Unit) { promptUnlock() }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(PaperPalette.BoardCanvas)
-                            .windowInsetsPadding(WindowInsets.safeDrawing)
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "PaperTabs is locked",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = PaperPalette.PrimaryInk
-                                )
-                            )
-                            PaperButton(primary = true, onClick = { promptUnlock() }) {
-                                Text("Unlock")
+                val isAppLocked by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
+                if (isAppLocked && !session.verified && !isBoard) {
+                    WidgetSetupLocked(this, onVerified = { session.verified = true }, onCancel = ::finish)
+                } else {
+                    val scope = rememberCoroutineScope()
+                    WidgetSetup(
+                        appWidgetId = appWidgetId,
+                        isBoard = isBoard,
+                        onSave = { noteId, alpha, theme ->
+                            if (!isBoard) {
+                                val isShown = isAppLocked && session.verified && noteId > 0L
+                                PaperNoteWidgetPrefs.setShownWithAppLock(this, appWidgetId, isShown)
+                                PaperNoteWidgetPrefs.setSelectedNoteId(this, appWidgetId, noteId)
                             }
-                            PaperButton(onClick = { finish() }) {
-                                Text("Cancel")
+                            PaperNoteWidgetPrefs.setWidgetAlpha(this, appWidgetId, alpha)
+                            PaperNoteWidgetPrefs.setWidgetTheme(this, appWidgetId, theme)
+                            scope.launch {
+                                PaperNoteWidgetUpdater.updateWidget(this@PaperNoteWidgetConfigActivity, appWidgetId, isBoard)
+                                setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
+                                finish()
                             }
                         }
-                    }
-                    return@PaperTabsTheme
-                }
-                var notes by remember { mutableStateOf<List<NoteWithLines>>(emptyList()) }
-                var widgetAlpha by remember {
-                    mutableFloatStateOf(PaperNoteWidgetPrefs.getWidgetAlpha(this, appWidgetId))
-                }
-                var widgetTheme by remember {
-                    mutableStateOf(PaperNoteWidgetPrefs.getWidgetTheme(this, appWidgetId))
-                }
-                val scope = rememberCoroutineScope()
-
-                LaunchedEffect(Unit) {
-                    notes = repository.getUnlockedNotesOnce()
-                }
-
-                val selectAndFinish: (Long) -> Unit = { noteId ->
-                    PaperNoteWidgetPrefs.setShownWithAppLock(
-                        this,
-                        appWidgetId,
-                        appLockEnabled && session.verified && noteId > 0L
                     )
-                    PaperNoteWidgetPrefs.setSelectedNoteId(this, appWidgetId, noteId)
-                    PaperNoteWidgetPrefs.setWidgetAlpha(this, appWidgetId, widgetAlpha)
-                    PaperNoteWidgetPrefs.setWidgetTheme(this, appWidgetId, widgetTheme)
-                    scope.launch {
-                        PaperNoteWidgetUpdater.updateWidget(
-                            this@PaperNoteWidgetConfigActivity,
-                            appWidgetId
-                        )
-                        val resultValue = Intent().putExtra(
-                            AppWidgetManager.EXTRA_APPWIDGET_ID,
-                            appWidgetId
-                        )
-                        setResult(RESULT_OK, resultValue)
-                        finish()
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(PaperPalette.BoardCanvas)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Text(
-                        text = "Choose a PaperTab",
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontSize = 24.sp,
-                            color = PaperPalette.PrimaryInk
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Locked notes are excluded from home-screen widgets",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = PaperPalette.MutedOliveTaupe
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(PaperPalette.PastelSkyBlue.copy(alpha = widgetAlpha))
-                            .paperBorder(1.dp, PaperPalette.SwatchBorder, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Widget Opacity",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = PaperPalette.PrimaryInk
-                                )
-                            )
-                            Text(
-                                text = "${(widgetAlpha * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = PaperPalette.PrimaryInk
-                                )
-                            )
-                        }
-                        Slider(
-                            value = widgetAlpha,
-                            onValueChange = { widgetAlpha = it },
-                            valueRange = 0.25f..1.0f
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(PaperPalette.LineBoxFill)
-                            .paperBorder(1.dp, PaperPalette.SwatchBorder, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = "Widget Theme",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = PaperPalette.PrimaryInk
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                ThemeMode.SYSTEM to "System",
-                                ThemeMode.LIGHT to "Light",
-                                ThemeMode.DARK to "Dark"
-                            ).forEach { (mode, label) ->
-                                val selected = widgetTheme == mode
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(
-                                            if (selected) PaperPalette.PastelSkyBlue else PaperPalette.BoardCanvas
-                                        )
-                                        .paperBorder(
-                                            width = if (selected) 1.5.dp else 1.dp,
-                                            color = if (selected) PaperPalette.PrimaryInk else PaperPalette.CardBorder,
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .paperPress(pressScale = 0.96f) { widgetTheme = mode }
-                                        .padding(vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 13.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = PaperPalette.PrimaryInk
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(PaperPalette.PastelSkyBlue.copy(alpha = widgetAlpha))
-                                    .paperBorder(
-                                        width = 1.dp,
-                                        color = PaperPalette.SwatchBorder,
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
-                                    .paperPress(pressScale = 0.97f) {
-                                        selectAndFinish(PaperNoteWidgetPrefs.MOST_RECENT_NOTE_ID)
-                                    }
-                                    .padding(14.dp)
-                            ) {
-                                Text(
-                                    text = "Most recently updated note",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = PaperPalette.PrimaryInk
-                                    )
-                                )
-                                Text(
-                                    text = "Automatically follows your latest edited note",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = PaperPalette.MutedOliveTaupe
-                                    )
-                                )
-                            }
-                        }
-
-                        items(notes, key = { it.note.id }) { item ->
-                            val title = item.note.title.trim()
-                            val firstLine = item.sortedLines()
-                                .firstOrNull { it.text.isNotBlank() }?.text.orEmpty()
-                            val cardColor = PaperPalette.colorFromHex(item.note.colorHex).copy(alpha = widgetAlpha)
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(cardColor)
-                                    .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(14.dp))
-                                    .paperPress(pressScale = 0.97f) { selectAndFinish(item.note.id) }
-                                    .padding(14.dp)
-                            ) {
-                                if (title.isNotEmpty()) {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = PaperPalette.PrimaryInk
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (firstLine.isNotEmpty()) {
-                                    Text(
-                                        text = firstLine,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 14.sp,
-                                            color = PaperPalette.PrimaryInk
-                                        ),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                } else if (title.isEmpty()) {
-                                    Text(
-                                        text = "Empty note",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 14.sp,
-                                            fontStyle = FontStyle.Italic,
-                                            color = PaperPalette.EmptyNoteInk
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun WidgetSetupLocked(activity: FragmentActivity, onVerified: () -> Unit, onCancel: () -> Unit) {
+    var problem by remember { mutableStateOf<String?>(null) }
+    val title = stringResource(R.string.widget_setup_unlock)
+    val reason = stringResource(R.string.widget_setup_unlock_about)
+    val ask = {
+        problem = null
+        BiometricHelper.authenticate(
+            activity = activity,
+            title = title,
+            subtitle = reason,
+            unlockNotes = false,
+            onSuccess = onVerified,
+            onError = { problem = it }
+        )
+    }
+    LaunchedEffect(Unit) { ask() }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PaperPalette.BoardCanvas)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+    ) {
+        Text(
+            text = stringResource(R.string.widget_setup_locked),
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PaperPalette.PrimaryInk
+        )
+        problem?.let { Text(it, fontSize = 14.sp, textAlign = TextAlign.Center, color = PaperPalette.DeleteIconTint) }
+        PaperButton(primary = true, onClick = ask) { Text(stringResource(R.string.unlock)) }
+        PaperButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+    }
+}
+
+@Composable
+internal fun WidgetSetup(
+    appWidgetId: Int,
+    isBoard: Boolean,
+    onSave: (noteId: Long, alpha: Float, theme: ThemeMode) -> Unit,
+    load: suspend (Context) -> List<BoardRow> = ::loadWidgetChoices
+) {
+    val context = LocalContext.current
+    var alpha by rememberSaveable { mutableFloatStateOf(PaperNoteWidgetPrefs.getWidgetAlpha(context, appWidgetId)) }
+    var theme by rememberSaveable { mutableStateOf(PaperNoteWidgetPrefs.getWidgetTheme(context, appWidgetId)) }
+    val before = remember { PaperNoteWidgetPrefs.getSelectedNoteId(context, appWidgetId) }
+    var chosen by rememberSaveable { mutableLongStateOf(before) }
+    var query by remember { mutableStateOf("") }
+    val notes by produceState<List<BoardRow>?>(if (isBoard) emptyList() else null) {
+        if (!isBoard) {
+            value = withContext(Dispatchers.Default) {
+                runCatching { load(context) }.getOrDefault(emptyList()).sortedByDescending { it.note.id == before }
+            }
+        }
+    }
+    val found = notes.orEmpty().filter { row ->
+        query.isBlank() || row.note.title.contains(query.trim(), ignoreCase = true) ||
+            row.line?.text.orEmpty().contains(query.trim(), ignoreCase = true)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PaperPalette.BoardCanvas)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .paperPageWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            item {
+                Text(
+                    text = stringResource(if (isBoard) R.string.widget_setup_board else R.string.widget_setup_note),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 24.sp, color = PaperPalette.PrimaryInk)
+                )
+            }
+            item { WidgetLookPreview(notes?.firstOrNull { it.note.id == chosen }, isBoard, alpha, theme) }
+            item { OpacityBox(alpha) { alpha = it } }
+            item { ThemeBox(theme) { theme = it } }
+            if (!isBoard) {
+                if (notes.orEmpty().size > SEARCH_FROM) {
+                    item {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.widget_setup_search)) },
+                            shape = PaperFieldShape,
+                            colors = paperTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                if (query.isBlank()) {
+                    item {
+                        ChoiceCard(PaperPalette.PastelSkyBlue, chosen <= 0L, { chosen = PaperNoteWidgetPrefs.MOST_RECENT_NOTE_ID }) {
+                            CardText(stringResource(R.string.widget_setup_recent), isTitle = true)
+                            CardText(stringResource(R.string.widget_setup_recent_about))
+                        }
+                    }
+                }
+                items(found, key = { it.note.id }) { row ->
+                    ChoiceCard(PaperPalette.colorFromHex(row.note.colorHex), chosen == row.note.id, { chosen = row.note.id }) {
+                        val title = row.note.title.trim()
+                        val line = row.line?.text.orEmpty()
+                        if (title.isNotEmpty()) CardText(title, isTitle = true)
+                        if (line.isNotEmpty()) CardText(line)
+                        if (title.isEmpty() && line.isEmpty()) CardText(stringResource(R.string.empty_note), isItalic = true)
+                    }
+                }
+                val hint = when {
+                    notes == null -> R.string.widget_setup_loading
+                    notes.orEmpty().isEmpty() -> R.string.widget_setup_none
+                    found.isEmpty() -> R.string.widget_setup_not_found
+                    else -> R.string.widget_setup_no_locked
+                }
+                item {
+                    Text(
+                        text = stringResource(hint),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        color = PaperPalette.MutedOliveTaupe,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    )
+                }
+            }
+        }
+        PaperButton(primary = true, onClick = { onSave(chosen, alpha, theme) }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.save))
+        }
+    }
+}
+
+@Composable
+private fun WidgetLookPreview(row: BoardRow?, isBoard: Boolean, alpha: Float, theme: ThemeMode) {
+    val context = LocalContext.current
+    val ink = WidgetInk(context, theme)
+    val paper = if (isBoard) ink.board else ink.paper(row?.note?.colorHex ?: PaperPalette.DefaultColorHex)
+    val title = row?.note?.title?.trim().orEmpty().ifEmpty { stringResource(R.string.app_name) }
+    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(PaperTokens.CornerMedium))) {
+        listOf(Color(0xFFE8E2D6), Color(0xFF23303D)).forEach { wallpaper ->
+            Box(modifier = Modifier.weight(1f).background(wallpaper).padding(12.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+                        .background(paper.copy(alpha = alpha))
+                        .padding(12.dp)
+                ) {
+                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = row?.line?.text ?: stringResource(R.string.preview_fruit),
+                        fontSize = 13.sp,
+                        color = ink.quiet,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupBox(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+            .background(PaperPalette.CanvasWell)
+            .paperBorder(1.dp, PaperPalette.SwatchBorder, RoundedCornerShape(PaperTokens.CornerMedium))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun OpacityBox(alpha: Float, onChange: (Float) -> Unit) = SetupBox {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(stringResource(R.string.widget_setup_opacity), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PaperPalette.PrimaryInk)
+        Text("${(alpha * 100).roundToInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PaperPalette.PrimaryInk)
+    }
+    Slider(
+        value = alpha,
+        onValueChange = onChange,
+        valueRange = PaperNoteWidgetPrefs.MIN_ALPHA..1f,
+        colors = SliderDefaults.colors(
+            thumbColor = PaperPalette.AccentTint,
+            activeTrackColor = PaperPalette.AccentTint,
+            inactiveTrackColor = PaperPalette.MutedOliveTaupe.copy(alpha = 0.6f)
+        )
+    )
+}
+
+@Composable
+private fun ThemeBox(theme: ThemeMode, onChange: (ThemeMode) -> Unit) = SetupBox {
+    Text(stringResource(R.string.widget_setup_theme), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PaperPalette.PrimaryInk)
+    Spacer(modifier = Modifier.height(8.dp))
+    PaperChips {
+        listOf(
+            ThemeMode.SYSTEM to R.string.theme_system,
+            ThemeMode.LIGHT to R.string.theme_light,
+            ThemeMode.DARK to R.string.theme_dark
+        ).forEach { (mode, label) -> PaperChip(stringResource(label), theme == mode, { onChange(mode) }) }
+    }
+}
+
+@Composable
+private fun ChoiceCard(color: Color, isChosen: Boolean, onChoose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .paperPress(pressScale = 0.97f, role = Role.RadioButton, onClick = onChoose)
+            .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+            .background(color)
+            .paperBorder(
+                width = if (isChosen) 2.dp else 1.dp,
+                color = if (isChosen) PaperPalette.ChecklistActiveTint else PaperPalette.CardBorder,
+                shape = RoundedCornerShape(PaperTokens.CornerMedium)
+            )
+            .paperSelected(isChosen)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), content = content)
+        if (isChosen) {
+            MorphIcon(PaperIcons.MorphCheck, contentDescription = null, tint = PaperPalette.ChecklistActiveTint, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun CardText(text: String, isTitle: Boolean = false, isItalic: Boolean = false) {
+    Text(
+        text = text,
+        fontSize = if (isTitle) 16.sp else 14.sp,
+        fontWeight = if (isTitle) FontWeight.Medium else FontWeight.Normal,
+        fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
+        color = PaperPalette.PrimaryInk,
+        maxLines = if (isTitle) 1 else 2,
+        overflow = TextOverflow.Ellipsis
+    )
 }

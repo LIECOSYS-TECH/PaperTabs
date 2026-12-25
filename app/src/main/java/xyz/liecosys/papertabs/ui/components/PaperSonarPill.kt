@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -29,14 +30,14 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,10 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -67,7 +65,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -80,27 +77,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import androidx.core.view.ViewCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 enum class SonarTone {
     NEUTRAL,
@@ -118,13 +115,14 @@ data class SonarToast(
     val morphIcon: MorphIconData?,
     val actionLabel: String?,
     val onAction: (() -> Unit)?,
-    val rewindCount: Int,
     val durationMs: Long,
     val version: Int = 0,
     val leaving: Boolean = false
 ) {
-    val text: String get() = if (rewindCount > 0) "$message  ×$rewindCount" else message
+    val text: String get() = message
 }
+
+private val RESTING_LIFT = 8.dp
 
 object PaperSonarController {
     private const val MAX_LIVE = 3
@@ -137,6 +135,21 @@ object PaperSonarController {
 
     @Volatile private var touchSource: String? = null
     @Volatile private var touchAt: Long = 0L
+
+    var lift by mutableStateOf(RESTING_LIFT)
+        private set
+
+    private var liftedBy: Any? = null
+
+    fun liftAbove(height: Dp, screen: Any = this) {
+        liftedBy = screen
+        lift = height
+    }
+
+    fun rest(screen: Any = this) {
+        if (liftedBy !== screen) return
+        lift = RESTING_LIFT
+    }
 
     fun newSource(): String = "ctl#${sources.incrementAndGet()}"
 
@@ -157,7 +170,6 @@ object PaperSonarController {
         morphIcon: MorphIconData? = null,
         actionLabel: String? = null,
         onAction: (() -> Unit)? = null,
-        rewindCount: Int = 0,
         durationMs: Long? = null,
         key: String? = null
     ) {
@@ -186,7 +198,6 @@ object PaperSonarController {
                     morphIcon = resolvedMorph,
                     actionLabel = actionLabel,
                     onAction = onAction,
-                    rewindCount = rewindCount,
                     durationMs = duration,
                     version = match.version + 1,
                     leaving = false
@@ -201,7 +212,6 @@ object PaperSonarController {
                     morphIcon = resolvedMorph,
                     actionLabel = actionLabel,
                     onAction = onAction,
-                    rewindCount = rewindCount,
                     durationMs = duration
                 )
                 var live = 0
@@ -229,60 +239,44 @@ object PaperSonarController {
 
     private fun mapIcon(icon: ImageVector?): MorphIconData? = when (icon) {
         null -> null
-        PaperIcons.UndoArrow -> PaperIcons.MorphUndoArrow
-        PaperIcons.RedoArrow -> PaperIcons.MorphRedoArrow
         PaperIcons.Bell -> PaperIcons.MorphBellActive
         PaperIcons.LockClosed -> PaperIcons.MorphLockClosed
         PaperIcons.ExportFile -> PaperIcons.MorphExportFile
         PaperIcons.Duplicate -> PaperIcons.MorphDuplicate
-        PaperIcons.Share -> PaperIcons.MorphShare
-        PaperIcons.BackupShield -> PaperIcons.MorphBackupShield
         PaperIcons.RestoreArrow -> PaperIcons.MorphRestoreArrow
-        PaperIcons.Search -> PaperIcons.MorphSearch
-        PaperIcons.CloseX -> PaperIcons.MorphCloseX
-        PaperIcons.SettingsGear -> PaperIcons.MorphSettingsGear
         PaperIcons.TrashOutline -> PaperIcons.MorphTrashOpen
-        PaperIcons.InfoCircle -> PaperIcons.MorphInfoCircle
         else -> null
     }
 }
 
 private val EASE = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-private val GRAVITY = CubicBezierEasing(0.55f, 0f, 1f, 0.45f)
-private val RISE = CubicBezierEasing(0f, 0.55f, 0.45f, 1f)
+private val SPEEDING = CubicBezierEasing(0.55f, 0f, 1f, 0.45f)
+private val SLOWING = CubicBezierEasing(0f, 0.55f, 0.45f, 1f)
 
-private class SonarColors(night: Boolean) {
-    val paper = if (night) Color(0xFF121316) else Color(0xFFFAFAF9)
-    val ink = if (night) Color(0xFFE6E7EA) else Color(0xFF17181C)
-    val ink70 = if (night) Color(0xFFB2B5BC) else Color(0xFF43464E)
-    val ink55 = if (night) Color(0xFF8C9098) else Color(0xFF62666F)
-    val border = if (night) Color(0xFF303237) else Color(0xFFD0D3D8)
-    val green = if (night) Color(0xFF34D399) else Color(0xFF059669)
-    val red = if (night) Color(0xFFFF0000) else Color(0xFFCA0000)
-    val blue = if (night) Color(0xFF6E6EF8) else Color(0xFF0004BC)
+private class SonarColors(isDark: Boolean) {
+    private val isCream = !isDark
+    val paper = if (isCream) Color(0xFFFFFDF7) else Color(0xFF393835)
+    val ink = if (isCream) Color(0xFF1E1D1A) else Color(0xFFF4F0E6)
+    val quiet = if (isCream) Color(0xFF575346) else Color(0xFFCDC6B8)
+    val border = ink.copy(alpha = 0.12f)
+    val success = if (isCream) Color(0xFF047857) else Color(0xFF62D39D)
+    val error = if (isCream) Color(0xFF902F22) else Color(0xFFFFB4AA)
+    val warning = if (isCream) Color(0xFF8A5A00) else Color(0xFFE0B050)
+    val action = if (isCream) Color(0xFF154E7A) else Color(0xFFB5DCFC)
 
     fun tone(tone: SonarTone): Color = when (tone) {
-        SonarTone.SUCCESS -> green
-        SonarTone.DESTRUCTIVE -> red
-        SonarTone.WARNING -> ink70
-        SonarTone.NEUTRAL, SonarTone.LOADING -> ink55
+        SonarTone.SUCCESS -> success
+        SonarTone.DESTRUCTIVE -> error
+        SonarTone.WARNING -> warning
+        SonarTone.NEUTRAL, SonarTone.LOADING -> quiet
     }
 }
 
 private const val BIN_OPEN_MS = 700L
 
-private class Cut(val cx: Float, val cy: Float, val d: Float)
-
 private class Sizing(val w: Float, val h: Float, val textW: Float, val maxTextW: Float, val wraps: Boolean)
 
-private class Pose(
-    val x: Float, val y: Float, val w: Float, val h: Float, val r: Float,
-    val fall: Boolean = false,
-    val dcx: Float = 0f, val dcy: Float = 0f, val rx: Float = 0f, val ry: Float = 0f,
-    val neck: Float = -1f, val ax: Float = 0f, val ay: Float = 0f, val ra: Float = 0f
-)
-
-private const val NECK_BREAK = 0.45f
+private class Pose(val x: Float, val y: Float, val w: Float, val h: Float, val r: Float)
 
 private fun textWidth(
     measurer: TextMeasurer,
@@ -336,18 +330,16 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
     val toasts by PaperSonarController.toasts.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val view = LocalView.current
-    val night = rememberNightTheme()
+    val night = PaperPalette.isDarkMode
     val colors = remember(night) { SonarColors(night) }
     val reduced = rememberReducedMotion()
     val measurer = rememberTextMeasurer()
     var fanned by remember { mutableStateOf(false) }
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    var hostW by remember { mutableStateOf(0f) }
+    var hostW by remember { mutableFloatStateOf(0f) }
+    var hostH by remember { mutableFloatStateOf(0f) }
 
-    val topInset = max(
-        WindowInsets.statusBars.getTop(density),
-        WindowInsets.displayCutout.getTop(density)
-    )
+    val bottomInset = max(WindowInsets.navigationBars.getBottom(density), WindowInsets.ime.getBottom(density))
+    val lift by animateDpAsState(PaperSonarController.lift, tween(340, easing = EASE), label = "sonarLift")
     val liveCount = toasts.count { !it.leaving }
 
     LaunchedEffect(liveCount) { if (liveCount < 2) fanned = false }
@@ -364,28 +356,12 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
         fontWeight = FontWeight.Medium,
         color = colors.ink
     )
-    val actionStyle = textStyle.copy(fontWeight = FontWeight.SemiBold, color = colors.blue)
-
-    val cut = remember(topInset, hostW, origin, view) {
-        val rects = ViewCompat.getRootWindowInsets(view)?.displayCutout?.boundingRects.orEmpty()
-        val h = view.height.toFloat()
-        val w = view.width.toFloat()
-        val pick = rects.filter { it.exactCenterY() < h / 4f }
-            .minByOrNull { abs(it.exactCenterX() - w / 2f) }
-        with(density) {
-            if (pick != null) {
-                val d = min(pick.width(), pick.height()).toFloat().coerceIn(6.dp.toPx(), 22.dp.toPx())
-                Cut(pick.exactCenterX() - origin.x, pick.exactCenterY() - origin.y, d)
-            } else {
-                Cut(hostW / 2f, 8.dp.toPx(), 10.dp.toPx())
-            }
-        }
-    }
+    val actionStyle = textStyle.copy(fontWeight = FontWeight.SemiBold, color = colors.action)
 
     Box(
         modifier = modifier.onGloballyPositioned {
-            origin = it.positionInWindow()
             hostW = it.size.width.toFloat()
+            hostH = it.size.height.toFloat()
         }
     ) {
         if (hostW > 0f && toasts.isNotEmpty()) {
@@ -403,7 +379,7 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
                     o
                 }
             }
-            val top = topInset + with(density) { 12.dp.toPx() }
+            val bottom = hostH - bottomInset - with(density) { lift.toPx() }
             for (i in toasts.indices.reversed()) {
                 val t = toasts[i]
                 key(t.uid) {
@@ -415,8 +391,8 @@ fun PaperSonarHost(modifier: Modifier = Modifier) {
                         fanned = fanned,
                         fanDy = fanOffsets[i],
                         screenCx = hostW / 2f,
-                        topPx = top,
-                        cut = cut,
+                        bottomPx = bottom,
+                        hostH = hostH,
                         colors = colors,
                         reduced = reduced,
                         textStyle = textStyle,
@@ -456,8 +432,8 @@ private fun SonarCard(
     fanned: Boolean,
     fanDy: Float,
     screenCx: Float,
-    topPx: Float,
-    cut: Cut,
+    bottomPx: Float,
+    hostH: Float,
     colors: SonarColors,
     reduced: Boolean,
     textStyle: TextStyle,
@@ -496,7 +472,7 @@ private fun SonarCard(
                 appear.animateTo(1f, tween(150))
             } else {
                 launch { appear.animateTo(1f, tween(80)) }
-                fall.animateTo(1f, tween(200, easing = GRAVITY))
+                fall.animateTo(1f, tween(200, easing = SLOWING))
                 launch {
                     delay(110)
                     content.animateTo(1f, tween(240))
@@ -510,7 +486,7 @@ private fun SonarCard(
                 launch { content.animateTo(0f, tween(140)) }
                 shapeAnim.animateTo(0f, tween(620, easing = EASE))
                 launch { delay(120); appear.animateTo(0f, tween(80)) }
-                fall.animateTo(0f, tween(200, easing = RISE))
+                fall.animateTo(0f, tween(200, easing = SPEEDING))
             }
             PaperSonarController.remove(toast.uid)
         }
@@ -538,38 +514,13 @@ private fun SonarCard(
     fun pose(): Pose {
         val p = shapeAnim.value
         val f = fall.value
-        val d = lerp(cut.d, dot, f)
         val st = 1f + 0.7f * sin(PI.toFloat() * f)
-        val w0 = d / sqrt(st)
-        val h0 = d * st
-        val extra = stackDy + dragY.value.coerceAtMost(0f)
-        val cx = lerp(cut.cx, screenCx, f)
-        val topY = lerp(cut.cy - h0 / 2f, topPx, f) + extra
-        if (p <= 0f && f < 1f) {
-            val rx = w0 / 2f
-            val ry = h0 / 2f
-            val dcyAbs = topY + ry
-            val hasNeck = f < NECK_BREAK
-            val t = if (hasNeck) f / NECK_BREAK else 1f
-            val ra = cut.d / 2f * (1f - 0.3f * t)
-            val axAbs = cut.cx
-            val ayAbs = cut.cy + extra
-            val x0 = if (hasNeck) min(cx - rx, axAbs - ra) else cx - rx
-            val x1 = if (hasNeck) max(cx + rx, axAbs + ra) else cx + rx
-            val y0 = if (hasNeck) min(topY, ayAbs - ra) else topY
-            val y1 = topY + h0
-            return Pose(
-                x0, y0, x1 - x0, y1 - y0, min(rx, ry),
-                fall = true,
-                dcx = cx - x0, dcy = dcyAbs - y0, rx = rx, ry = ry,
-                neck = if (hasNeck) t else -1f,
-                ax = axAbs - x0, ay = ayAbs - y0, ra = ra
-            )
-        }
+        val w0 = dot / sqrt(st)
+        val h0 = dot * st
         val w = lerp(w0, boxW, p)
         val h = lerp(h0, boxH, p)
-        val r = lerp(min(w0, h0) / 2f, radius, p)
-        return Pose(cx - w / 2f, topY, w, h, r)
+        val foot = lerp(hostH + h0, bottomPx, f) - stackDy + dragY.value.coerceAtLeast(0f)
+        return Pose(screenCx - w / 2f, foot - h, w, h, lerp(min(w0, h0) / 2f, radius, p))
     }
 
     val tint by animateColorAsState(colors.tone(toast.tone), tween(300), label = "sonarTint")
@@ -590,12 +541,13 @@ private fun SonarCard(
             .offset { pose().let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
             .graphicsLayer {
                 val p = pose()
-                transformOrigin = TransformOrigin(0.5f, 0f)
+                transformOrigin = TransformOrigin(0.5f, 1f)
                 scaleX = stackScale
                 scaleY = stackScale
-                alpha = appear.value * stackAlpha * (1f + (dragY.value / (90f * density.density)).coerceIn(-0.7f, 0f))
+                alpha = appear.value * stackAlpha * (1f - (dragY.value / (90f * density.density)).coerceIn(0f, 0.7f))
                 shape = RoundedCornerShape(androidx.compose.foundation.shape.CornerSize(p.r))
-                clip = !p.fall
+                clip = true
+                shadowElevation = 8.dp.toPx() * appear.value
             }
             .layout { measurable, _ ->
                 val p = pose()
@@ -608,43 +560,14 @@ private fun SonarCard(
                 val p = pose()
                 val w = size.width
                 val h = size.height
-                if (p.fall) {
-                    val drop = Path().apply {
-                        addOval(Rect(p.dcx - p.rx, p.dcy - p.ry, p.dcx + p.rx, p.dcy + p.ry))
-                    }
-                    val outline = if (p.neck >= 0f) {
-                        val t = p.neck
-                        val wn = lerp(p.ra * 0.8f, 1f, t * t)
-                        val len = p.dcy - p.ay
-                        val neck = Path().apply {
-                            moveTo(p.ax - p.ra, p.ay)
-                            cubicTo(
-                                p.ax - wn, p.ay + len * 0.5f,
-                                p.dcx - p.rx * 0.9f, p.dcy - p.ry * 0.9f,
-                                p.dcx - p.rx * 0.85f, p.dcy - p.ry * 0.5f
-                            )
-                            lineTo(p.dcx + p.rx * 0.85f, p.dcy - p.ry * 0.5f)
-                            cubicTo(
-                                p.dcx + p.rx * 0.9f, p.dcy - p.ry * 0.9f,
-                                p.ax + wn, p.ay + len * 0.5f,
-                                p.ax + p.ra, p.ay
-                            )
-                            close()
-                        }
-                        Path.combine(PathOperation.Union, drop, neck)
-                    } else drop
-                    drawPath(outline, colors.paper)
-                    clipPath(outline) { drawPath(outline, colors.border, style = Stroke(borderW * 2f)) }
-                } else {
-                    drawRoundRect(colors.paper, Offset.Zero, Size(w, h), CornerRadius(p.r))
-                    drawRoundRect(
-                        color = colors.border,
-                        topLeft = Offset(borderW / 2f, borderW / 2f),
-                        size = Size(w - borderW, h - borderW),
-                        cornerRadius = CornerRadius(max(p.r - borderW / 2f, 0f)),
-                        style = Stroke(borderW)
-                    )
-                }
+                drawRoundRect(colors.paper, Offset.Zero, Size(w, h), CornerRadius(p.r))
+                drawRoundRect(
+                    color = colors.border,
+                    topLeft = Offset(borderW / 2f, borderW / 2f),
+                    size = Size(w - borderW, h - borderW),
+                    cornerRadius = CornerRadius(max(p.r - borderW / 2f, 0f)),
+                    style = Stroke(borderW)
+                )
             }
             .then(
                 if (isFront) Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
@@ -658,7 +581,7 @@ private fun SonarCard(
                     onDragStart = { dragAcc[0] = 0f },
                     onDragEnd = {
                         scope.launch {
-                            if (dragY.value <= -dragDismiss) {
+                            if (dragY.value >= dragDismiss) {
                                 PaperSonarController.dismiss(toast.uid)
                             }
                             dragY.animateTo(0f, spring(stiffness = 600f))
@@ -668,11 +591,11 @@ private fun SonarCard(
                     onVerticalDrag = { change, dy ->
                         change.consume()
                         dragAcc[0] += dy
-                        if (dragAcc[0] > dragFan && canFan && !fanned) {
+                        if (dragAcc[0] < -dragFan && canFan && !fanned) {
                             onFan(true)
                             dragAcc[0] = 0f
                         }
-                        scope.launch { dragY.snapTo(dragAcc[0].coerceAtMost(0f)) }
+                        scope.launch { dragY.snapTo(dragAcc[0].coerceAtLeast(0f)) }
                     }
                 )
             },

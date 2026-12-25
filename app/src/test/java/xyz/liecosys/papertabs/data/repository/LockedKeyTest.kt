@@ -1,5 +1,8 @@
 package xyz.liecosys.papertabs.data.repository
 
+import xyz.liecosys.papertabs.ui.board.RestoreChoice
+import xyz.liecosys.papertabs.reminder.ReminderPlan
+import xyz.liecosys.papertabs.reminder.RepeatRule
 import android.app.KeyguardManager
 import android.content.Context
 import android.database.sqlite.SQLiteFullException
@@ -36,9 +39,9 @@ import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
-import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
 import xyz.liecosys.papertabs.ui.board.folderHoldsLockedNote
 import xyz.liecosys.papertabs.ui.editor.NoteEditorViewModel
+import xyz.liecosys.papertabs.ui.editor.NoteLeft
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -148,11 +151,11 @@ class LockedKeyTest {
         assertEquals(0, offMain { repo.getAllNotesOnce() }.size)
         assertEquals(0, offMain { repo.getAllFoldersOnce() }.size)
 
-        assertEquals(NoteRepository.ImportResult(1, 1), offMain { repo.importBackupPayload(payload, skipLocked = true) })
+        assertEquals(NoteRepository.ImportResult(1, lockedLeftOut = 1, folders = 1), offMain { repo.importBackupPayload(payload, RestoreChoice(skipLocked = true)) })
         assertEquals("open", offMain { repo.getAllNotesOnce() }.single().note.title)
 
         LockedNoteVault.unseal(app)
-        assertEquals(NoteRepository.ImportResult(2, 0), offMain { repo.importBackupPayload(payload) })
+        assertEquals(NoteRepository.ImportResult(1, alreadyHere = 1), offMain { repo.importBackupPayload(payload) })
         val locked = offMain { repo.getAllNotesOnce() }.single { it.note.isLocked }
         assertTrue(LockedNoteVault.isWrapped(stored(locked.note.id)))
     }
@@ -183,10 +186,19 @@ class LockedKeyTest {
 
     private class FailingDao(private val inner: NoteDao) : NoteDao by inner {
         override suspend fun setPinned(noteId: Long, isPinned: Boolean): Unit = throw SQLiteFullException()
-        override suspend fun setReminder(noteId: Long, reminderAt: Long?, repeat: String?): Unit = throw SQLiteFullException()
+        override suspend fun setReminder(
+            noteId: Long,
+            reminderAt: Long?,
+            repeat: String?,
+            localTime: String?,
+            zone: String?,
+            shownAt: Long?,
+            snoozeUntil: Long?
+        ): Unit = throw SQLiteFullException()
+
         override suspend fun setDestruct(noteId: Long, destructAt: Long?, notifyMinutes: Int?): Unit = throw SQLiteFullException()
         override suspend fun softDeleteNoteById(noteId: Long, deletedAt: Long): Unit = throw SQLiteFullException()
-        override suspend fun getNextSortOrder(): Int = throw SQLiteFullException()
+        override suspend fun makeRoomAfter(sortOrder: Int): Unit = throw SQLiteFullException()
     }
 
     @Test
@@ -194,13 +206,11 @@ class LockedKeyTest {
         val editor = open(note("text"), NoteRepository(app.database, FailingDao(dao), app))
         val results = mutableListOf<Boolean>()
         editor.togglePin { worked, _ -> results += worked }
-        editor.setReminder(System.currentTimeMillis() + 60_000, "daily") { results += it }
+        editor.setReminder(ReminderPlan.of(System.currentTimeMillis() + 60_000, RepeatRule.DAILY)) { results += it }
         editor.setDestruct(System.currentTimeMillis() + 60_000, 5) { results += it }
         editor.duplicateNote({ results += true }) { results += false }
         waitUntil("four results", runTimers = true) { results.size == 4 }
-        editor.deleteNote({ results += true }) { results += false }
-        waitUntil("five results", runTimers = true) { results.size == 5 }
-        assertEquals(List(5) { false }, results)
+        assertEquals(List(4) { false }, results)
         val state = editor.uiState.value
         assertFalse(state.isPinned)
         assertNull(state.reminderAt)
@@ -208,16 +218,9 @@ class LockedKeyTest {
         assertNull(state.destructAt)
         editor.updateLineText(state.lines.single().clientKey, "still works")
         assertEquals("still works", editor.uiState.value.lines.single().text)
-    }
-
-    @Test
-    fun aFailedDuplicateOnTheBoardIsReported() {
-        val board = MainBoardViewModel(NoteRepository(app.database, FailingDao(dao), app))
-        val results = mutableListOf<Long?>()
-        val id = note("text")
-        board.duplicateNote(id) { results += it }
-        waitUntil("result", runTimers = true) { results.isNotEmpty() }
-        assertNull(results.single())
+        val left = editor.deleteNote() as NoteLeft.Trashed
+        waitUntil("delete tried") { left.written.isCompleted }
+        assertFalse(offMain { left.written.await() })
     }
 
     private class SlowDao(private val inner: NoteDao, private val gate: CompletableDeferred<Unit>) : NoteDao by inner {
@@ -238,7 +241,7 @@ class LockedKeyTest {
         editor.updateLineText(editor.uiState.value.lines.single().clientKey, "text two")
         editor.togglePin()
         val at = System.currentTimeMillis() + 3_600_000
-        editor.setReminder(at)
+        editor.setReminder(ReminderPlan.of(at, null))
         store.clear()
         gate.complete(Unit)
         waitUntil("stored") { offMain { dao.getNote(id) }!!.let { it.isPinned && it.reminderAt == at } }

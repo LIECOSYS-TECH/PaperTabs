@@ -4,19 +4,28 @@ package xyz.liecosys.papertabs.widget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
 
-data class OptimisticLine(val checked: Boolean, val morphing: Boolean)
+private const val SETTLE_MS = 2_000L
 
-object WidgetOptimistic {
-    private val _lines = MutableStateFlow<Map<Long, OptimisticLine>>(emptyMap())
-    val lines: StateFlow<Map<Long, OptimisticLine>> = _lines.asStateFlow()
+internal object WidgetOptimistic {
+    private val _ticks = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
+    val ticks: StateFlow<Map<Long, Boolean>> = _ticks.asStateFlow()
 
-    fun set(lineId: Long, value: OptimisticLine) = _lines.update { it + (lineId to value) }
+    fun set(lineId: Long, isChecked: Boolean) = _ticks.update { it + (lineId to isChecked) }
 
-    fun clear(lineId: Long) = _lines.update { it - lineId }
+    fun clear(lineId: Long) = _ticks.update { it - lineId }
 
-    fun clearIfSettled(lineId: Long, checked: Boolean) = _lines.update {
-        if (it[lineId]?.checked == checked) it - lineId else it
+    fun shown(lines: List<NoteLineEntity>) = _ticks.update { ticks ->
+        val settled = lines.filter { ticks[it.id] == it.isChecked }
+        if (settled.isEmpty()) ticks else ticks - settled.map { it.id }.toSet()
+    }
+
+    suspend fun awaitShown(lineId: Long, isChecked: Boolean) {
+        withTimeoutOrNull(SETTLE_MS) { ticks.first { it[lineId] != isChecked } }
+            ?: _ticks.update { if (it[lineId] == isChecked) it - lineId else it }
     }
 }

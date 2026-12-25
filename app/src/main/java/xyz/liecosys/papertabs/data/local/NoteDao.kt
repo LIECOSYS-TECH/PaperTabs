@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.local
 
+import xyz.liecosys.papertabs.ui.editor.sortCheckedWithinBlocks
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -9,6 +10,8 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
+
+data class BoxCount(val noteId: Long, val total: Int, val ticked: Int)
 
 @Dao
 interface NoteDao {
@@ -21,13 +24,17 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
     suspend fun getAllNotesWithLinesOnce(nowMs: Long = System.currentTimeMillis()): List<NoteWithLines>
 
-    @Transaction
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
-    fun observeUnlockedNotesWithLines(): Flow<List<NoteWithLines>>
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC LIMIT :limit")
+    suspend fun getFirstOpenNotes(limit: Int, nowMs: Long = System.currentTimeMillis()): List<NoteEntity>
 
-    @Transaction
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY isPinned DESC, sortOrder ASC, updatedAt DESC")
-    suspend fun getUnlockedNotesWithLinesOnce(nowMs: Long = System.currentTimeMillis()): List<NoteWithLines>
+    @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs)")
+    suspend fun countOpenNotes(nowMs: Long = System.currentTimeMillis()): Int
+
+    @Query("SELECT id, noteId, text, isChecklist, isChecked, lineOrder, lineType FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY noteId ORDER BY lineOrder) AS place FROM note_lines WHERE noteId IN (:noteIds) AND text != '') WHERE place <= 3 ORDER BY noteId, lineOrder")
+    suspend fun getFirstLines(noteIds: List<Long>): List<NoteLineEntity>
+
+    @Query("SELECT noteId, COUNT(*) AS total, SUM(isChecked) AS ticked FROM note_lines WHERE isChecklist = 1 AND text != '' AND noteId IN (:noteIds) GROUP BY noteId")
+    suspend fun countBoxes(noteIds: List<Long>): List<BoxCount>
 
     @Transaction
     @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
@@ -57,11 +64,8 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs) ORDER BY updatedAt DESC LIMIT 1")
     suspend fun getMostRecentNoteWithLines(nowMs: Long = System.currentTimeMillis()): NoteWithLines?
 
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND reminderAt IS NOT NULL AND reminderAt > :nowMs")
-    suspend fun getUpcomingReminderNotes(nowMs: Long): List<NoteEntity>
-
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND reminderAt IS NOT NULL AND reminderAt <= :nowMs")
-    suspend fun getOverdueReminderNotes(nowMs: Long): List<NoteEntity>
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (reminderAt IS NOT NULL OR snoozeUntil IS NOT NULL)")
+    suspend fun getNotesWithReminder(): List<NoteEntity>
 
     @Query("SELECT * FROM notes WHERE destructAt IS NOT NULL AND destructAt > :nowMs")
     suspend fun getUpcomingDestructNotes(nowMs: Long): List<NoteEntity>
@@ -78,8 +82,20 @@ interface NoteDao {
     @Query("DELETE FROM notes WHERE id = :noteId AND destructAt IS NOT NULL AND destructAt <= :nowMs")
     suspend fun deleteIfExpired(noteId: Long, nowMs: Long): Int
 
-    @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM notes")
-    suspend fun getNextSortOrder(): Int
+    @Query("SELECT COALESCE(MIN(sortOrder), 1) - 1 FROM notes")
+    suspend fun getFirstSortOrder(): Int
+
+    @Query("UPDATE notes SET sortOrder = sortOrder + 1 WHERE sortOrder > :sortOrder")
+    suspend fun makeRoomAfter(sortOrder: Int)
+
+    @Query("DELETE FROM notes WHERE title = '' AND reminderAt IS NULL AND destructAt IS NULL AND createdAt < :beforeMs AND updatedAt < :beforeMs AND NOT EXISTS (SELECT 1 FROM note_lines WHERE noteId = notes.id AND text != '')")
+    suspend fun deleteBlankNotes(beforeMs: Long): Int
+
+    @Query("UPDATE notes SET folderId = NULL WHERE folderId IS NOT NULL AND folderId NOT IN (SELECT id FROM folders)")
+    suspend fun forgetMissingFolders()
+
+    @Query("SELECT id, folderId FROM notes WHERE folderId IN (:folderIds)")
+    suspend fun getNotesInFolders(folderIds: List<Long>): List<NoteInFolder>
 
     @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL AND (destructAt IS NULL OR destructAt > :nowMs)")
     suspend fun getActiveNoteCountOnce(nowMs: Long = System.currentTimeMillis()): Int
@@ -144,8 +160,28 @@ interface NoteDao {
     @Query("UPDATE notes SET isLocked = :isLocked WHERE id = :noteId")
     suspend fun setLocked(noteId: Long, isLocked: Boolean)
 
-    @Query("UPDATE notes SET reminderAt = :reminderAt, reminderRepeat = :repeat WHERE id = :noteId")
-    suspend fun setReminder(noteId: Long, reminderAt: Long?, repeat: String?)
+    @Query("UPDATE notes SET reminderAt = :reminderAt, reminderRepeat = :repeat, reminderLocalTime = :localTime, reminderZone = :zone, reminderShownAt = :shownAt, snoozeUntil = :snoozeUntil WHERE id = :noteId")
+    suspend fun setReminder(
+        noteId: Long,
+        reminderAt: Long?,
+        repeat: String?,
+        localTime: String?,
+        zone: String?,
+        shownAt: Long? = null,
+        snoozeUntil: Long? = null
+    )
+
+    @Query("UPDATE notes SET reminderAt = :reminderAt WHERE id = :noteId")
+    suspend fun setReminderMoment(noteId: Long, reminderAt: Long)
+
+    @Query("UPDATE notes SET reminderAt = :reminderAt, reminderLocalTime = :localTime, reminderZone = :zone WHERE id = :noteId")
+    suspend fun moveReminder(noteId: Long, reminderAt: Long, localTime: String, zone: String)
+
+    @Query("UPDATE notes SET reminderShownAt = :shownAt WHERE id = :noteId")
+    suspend fun setReminderShown(noteId: Long, shownAt: Long)
+
+    @Query("UPDATE notes SET snoozeUntil = :snoozeUntil, reminderShownAt = :shownAt WHERE id = :noteId")
+    suspend fun setSnooze(noteId: Long, snoozeUntil: Long?, shownAt: Long?)
 
     @Query("UPDATE notes SET destructAt = :destructAt, destructNotifyMinutes = :notifyMinutes WHERE id = :noteId")
     suspend fun setDestruct(noteId: Long, destructAt: Long?, notifyMinutes: Int?)
@@ -168,22 +204,31 @@ interface NoteDao {
     @Query("DELETE FROM notes WHERE id = :noteId")
     suspend fun permanentlyDeleteById(noteId: Long)
 
-    @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL")
-    suspend fun emptyTrash()
+    @Query("SELECT id FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :beforeMs")
+    suspend fun getTrashedIds(beforeMs: Long = Long.MAX_VALUE): List<Long>
 
-    @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :cutoffMs")
-    suspend fun purgeExpiredTrash(cutoffMs: Long)
+    @Query("DELETE FROM notes WHERE id IN (:noteIds) AND deletedAt IS NOT NULL")
+    suspend fun deleteTrashed(noteIds: List<Long>)
 
-    @Query("UPDATE note_lines SET isChecked = NOT isChecked WHERE id = :lineId AND noteId = :noteId AND noteId IN (SELECT id FROM notes WHERE id = :noteId AND isLocked = 0 AND deletedAt IS NULL)")
-    suspend fun toggleLineChecked(noteId: Long, lineId: Long)
+    @Query("UPDATE note_lines SET isChecked = :isChecked WHERE id = :lineId AND noteId = :noteId AND isChecked != :isChecked AND noteId IN (SELECT id FROM notes WHERE id = :noteId AND isLocked = 0 AND deletedAt IS NULL)")
+    suspend fun setLineChecked(noteId: Long, lineId: Long, isChecked: Boolean): Int
+
+    @Query("UPDATE note_lines SET lineOrder = :lineOrder WHERE id = :lineId")
+    suspend fun setLineOrder(lineId: Long, lineOrder: Int)
 
     @Query("UPDATE notes SET updatedAt = :updatedAt WHERE id = :noteId")
     suspend fun touchNoteUpdated(noteId: Long, updatedAt: Long)
 
     @Transaction
-    suspend fun toggleWidgetLine(noteId: Long, lineId: Long, updatedAt: Long) {
-        toggleLineChecked(noteId, lineId)
+    suspend fun setWidgetLineChecked(noteId: Long, lineId: Long, isChecked: Boolean, sorts: Boolean, updatedAt: Long): Boolean {
+        if (setLineChecked(noteId, lineId, isChecked) == 0) return false
+        if (sorts) {
+            sortCheckedWithinBlocks(getLinesForNote(noteId), { it.isChecklist }, { it.isChecked }).forEachIndexed { index, line ->
+                if (line.lineOrder != index) setLineOrder(line.id, index)
+            }
+        }
         touchNoteUpdated(noteId, updatedAt)
+        return true
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -204,14 +249,11 @@ interface NoteDao {
         return insertedId
     }
 
-    @Query("SELECT * FROM note_lines WHERE noteId = :noteId")
+    @Query("SELECT * FROM note_lines WHERE noteId = :noteId ORDER BY lineOrder, id")
     suspend fun getLinesForNote(noteId: Long): List<NoteLineEntity>
 
     @Query("SELECT title FROM notes WHERE id = :noteId")
     suspend fun getNoteTitle(noteId: Long): String?
-
-    @Query("SELECT EXISTS(SELECT 1 FROM notes WHERE id = :noteId AND deletedAt IS NULL AND isLocked = 0)")
-    suspend fun isNoteOpenlyReadable(noteId: Long): Boolean
 
     @Query("SELECT id, noteId, length(text) AS length FROM note_lines WHERE length(text) > :maxLength")
     suspend fun getOversizedLines(maxLength: Int): List<OversizedLine>
@@ -275,6 +317,21 @@ interface NoteDao {
         return resultIds
     }
 
+    @Query("SELECT * FROM quick_capture_draft WHERE id != :exceptId ORDER BY savedAt DESC, id DESC LIMIT 1")
+    suspend fun getLatestDraft(exceptId: Int): QuickCaptureDraftEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM quick_capture_draft WHERE id != :exceptId)")
+    suspend fun hasDraft(exceptId: Int): Boolean
+
+    @Query("SELECT COALESCE(MAX(id), 0) + 1 FROM quick_capture_draft")
+    suspend fun getNextDraftId(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveDraft(draft: QuickCaptureDraftEntity)
+
+    @Query("DELETE FROM quick_capture_draft WHERE id = :draftId")
+    suspend fun deleteDraft(draftId: Int)
+
     @Query("SELECT * FROM folders ORDER BY sortOrder ASC, createdAt ASC")
     fun observeAllFolders(): Flow<List<FolderEntity>>
 
@@ -309,6 +366,11 @@ interface NoteDao {
     suspend fun bulkSetNoteFolder(noteIds: List<Long>, folderId: Long?)
 
 }
+
+data class NoteInFolder(
+    val id: Long,
+    val folderId: Long
+)
 
 data class OversizedLine(
     val id: Long,

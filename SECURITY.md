@@ -32,7 +32,8 @@ Protection of data at rest depends on the Android Keystore key that wraps the va
 - **Removing your phone's screen lock destroys the locked-note key.** Android deletes screen-lock-bound keys when the screen lock is removed. Locked notes then cannot be opened again on that phone. Keep an encrypted `.ptabs` backup if you rely on locked notes. Enrolling a new fingerprint does not affect the key.
 - **Recently opened notes are cached in memory as plaintext** while you use the app. The cache is cleared when the app goes to the background, when the screen turns off and when storage is erased.
 - **Text copied from a locked note** is marked as private and cleared from the clipboard after one minute. A keyboard that keeps its own clipboard history may still hold it.
-- **Restoring a backup adds its notes** to what is already there. Restoring the same backup twice creates duplicates.
+- **Restoring a backup adds its notes** to what is already there. By default only notes that are missing are added.
+- **Trash is not in the backup.** Deleted notes stay on this phone until they are removed for good.
 - **Screenshots and screen recording** are blocked by `FLAG_SECURE`, which is on by default; if you turn it off in Settings, screenshots and the recent-apps preview show note content. With app lock on, or while a locked note is open, the recent-apps preview is blank.
 - **A weak backup passphrase weakens the backup**, whatever the cipher stack. Weak passphrases are refused when you export, and the app can suggest a strong one.
 - **Plain exports are not encrypted.** Markdown .zip exports, PNG shares and shared text leave the app as ordinary files that other apps can read.

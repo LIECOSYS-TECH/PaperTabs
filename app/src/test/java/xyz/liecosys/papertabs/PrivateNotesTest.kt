@@ -23,7 +23,7 @@ import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.security.BackupSettingsDto
 import xyz.liecosys.papertabs.reminder.DestructWarning
-import xyz.liecosys.papertabs.reminder.NoteReminderScheduler
+import xyz.liecosys.papertabs.reminder.ReminderNotices
 import xyz.liecosys.papertabs.ui.board.byTitle
 import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
@@ -59,8 +59,7 @@ class PrivateNotesTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val manager = app.getSystemService(NotificationManager::class.java)
         fun shown(id: Long): Notification {
-            val notificationId = NoteReminderScheduler.destructWarnNotificationIdFor(id)
-            return manager.activeNotifications.single { it.id == notificationId }.notification
+            return manager.activeNotifications.single { it.id == ReminderNotices.idFor(id) }.notification
         }
         DestructWarning.show(app, NoteEntity(id = 1, title = "Plan", destructAt = Long.MAX_VALUE))
         DestructWarning.show(app, NoteEntity(id = 2, title = "Bank", isLocked = true, destructAt = Long.MAX_VALUE))

@@ -1,7 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs
 
-import xyz.liecosys.papertabs.reminder.DestructWarning
+import xyz.liecosys.papertabs.widget.PhoneTheme
+import xyz.liecosys.papertabs.widget.WidgetPreviews
+import xyz.liecosys.papertabs.widget.WidgetTextRenderer
 import android.app.Application
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -38,7 +40,7 @@ private const val BACKUP_WAIT_MS = 60_000L
 
 class PaperTabsApp : Application() {
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _vaultState = MutableStateFlow<VaultInitState?>(null)
     val vaultState: StateFlow<VaultInitState?> = _vaultState.asStateFlow()
@@ -57,7 +59,8 @@ class PaperTabsApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        ThemeBootstrap.apply(this, FontStyleStore.getThemeModeSync(this))
+        FontStyleStore.load(this)
+        ThemeBootstrap.apply(this, FontStyleStore.themeMode.value)
         AppLockSession.sealer = ::sealAfterSaves
         ContextCompat.registerReceiver(
             this,
@@ -70,6 +73,8 @@ class PaperTabsApp : Application() {
             IntentFilter(Intent.ACTION_SCREEN_OFF),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+
+        PhoneTheme.watch(this, ::refreshWidgets)
 
         appScope.launch(Dispatchers.IO) { runCatching { database.openHelper.readableDatabase } }
         appScope.launch {
@@ -111,12 +116,15 @@ class PaperTabsApp : Application() {
 
     private suspend fun openVault() {
         val state = NoteCryptoVault.checkVaultState(applicationContext)
-        if (state == VaultInitState.Ready) repository.makeReadable()
+        if (state == VaultInitState.Ready) {
+            repository.makeReadable()
+            repository.tidyUp()
+        }
         _vaultState.value = state
         if (state != VaultInitState.Ready) return
         runCatching { repository.cleanupExpiredDestructNotes() }
         repository.fillNewFields()
-        runCatching { DestructWarning.rebuildShownOnce(applicationContext, repository) }
+        repository.checkReminders()
     }
 
     suspend fun awaitVault(): VaultInitState = vaultState.filterNotNull().first()
@@ -147,10 +155,10 @@ class PaperTabsApp : Application() {
         runCatching { FontStyleStore.setAppIconColor(appCtx, AppIconColor.BLUE) }
         appCtx.getSharedPreferences(AppStorage.PREFS_NAME, MODE_PRIVATE).edit().clear().commit()
         appCtx.getSharedPreferences(AppStorage.WIDGET_PREFS_NAME, MODE_PRIVATE).edit().clear().commit()
-        appCtx.getSharedPreferences(AppStorage.SNOOZE_PREFS_NAME, MODE_PRIVATE).edit().clear().commit()
         appCtx.filesDir.deleteRecursively()
         appCtx.cacheDir.deleteRecursively()
 
-        runCatching { PaperNoteWidgetUpdater.updateAll(appCtx) }
+        WidgetTextRenderer.forget()
+        runCatching { WidgetPreviews.showNothing(appCtx) }
     }
 }

@@ -1,0 +1,74 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.board
+
+import android.content.res.Resources
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.TextLimits
+import xyz.liecosys.papertabs.data.repository.NewNote
+import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.ui.editor.parseNote
+
+internal class FileProblem(val name: String, val reason: String)
+
+internal class ImportReport(
+    val noteIds: List<Long>,
+    val chosen: Int,
+    val problems: List<FileProblem>
+)
+
+internal class FileImport(
+    private val repository: NoteRepository,
+    private val read: (Uri) -> Result<TextFile>,
+    private val nameOf: (Uri) -> String
+) {
+    suspend fun run(uris: List<Uri>, folderId: Long?, onProgress: (Int, Int) -> Unit): ImportReport =
+        withContext(Dispatchers.IO) {
+            val problems = mutableListOf<FileProblem>()
+            val total = uris.size.coerceAtMost(TextLimits.FILES)
+            val notes = uris.take(TextLimits.FILES).mapIndexedNotNull { index, uri ->
+                onProgress(index + 1, total)
+                read(uri).mapCatching { file ->
+                    val parsed = parseNote(file.name, file.text)
+                    if (parsed.isCut) problems += FileProblem(file.name, text(R.string.file_cut))
+                    NewNote(
+                        title = parsed.title,
+                        lines = parsed.lines.map { NoteRepository.QuickCaptureLineInput(it.text, it.lineType, it.isChecked) }
+                    )
+                }.getOrElse { failure ->
+                    if (failure is CancellationException) throw failure
+                    problems += FileProblem(nameOf(uri), failure.message ?: text(R.string.file_unreadable))
+                    null
+                }
+            }
+            uris.drop(TextLimits.FILES).forEach {
+                problems += FileProblem(nameOf(it), repository.text(R.string.file_over_limit, TextLimits.FILES))
+            }
+            ImportReport(repository.importNotes(notes, folderId), uris.size, problems)
+        }
+
+    private fun text(id: Int) = repository.text(id)
+
+    companion object {
+        fun from(context: Context, repository: NoteRepository) = FileImport(
+            repository,
+            read = { readTextFile(context, it) },
+            nameOf = { resolveBoardImportName(context, it) }
+        )
+    }
+}
+
+internal fun importMessage(resources: Resources, report: ImportReport): String {
+    val made = report.noteIds.size
+    val problem = report.problems.singleOrNull()
+    val imported = when {
+        made == 0 && problem != null -> null
+        made < report.chosen -> resources.getString(R.string.imported_some, made, report.chosen)
+        else -> resources.getQuantityString(R.plurals.imported_notes, made, made)
+    }
+    return listOfNotNull(imported, problem?.let { resources.getString(R.string.file_problem, it.name, it.reason) }).joinToString(". ")
+}

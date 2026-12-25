@@ -1,26 +1,20 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
-import xyz.liecosys.papertabs.data.security.LockedNoteVault
-import xyz.liecosys.papertabs.data.security.LockedKeyException
-import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import xyz.liecosys.papertabs.data.local.NoteEntity
-import xyz.liecosys.papertabs.data.local.NoteLineEntity
-import xyz.liecosys.papertabs.data.local.NoteWithLines
-import xyz.liecosys.papertabs.data.repository.NoteGoneException
-import xyz.liecosys.papertabs.data.repository.NoteRepository
-import xyz.liecosys.papertabs.data.repository.waitUntilTime
-import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import java.time.LocalDateTime
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,8 +28,33 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.LongText
-import java.util.concurrent.atomic.AtomicLong
+import xyz.liecosys.papertabs.data.TextLimits
+import xyz.liecosys.papertabs.data.cutTo
+import xyz.liecosys.papertabs.data.local.FolderEntity
+import xyz.liecosys.papertabs.data.local.NoteEntity
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.repository.NoteGoneException
+import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.waitUntilTime
+import xyz.liecosys.papertabs.data.security.LockedKeyException
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.reminder.ReminderPlan
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+
+private fun NoteLineEntity.toEditableLine(key: Long) = EditableLine(
+    clientKey = key,
+    dbId = id,
+    text = text,
+    lineType = effectiveType(),
+    isChecked = isChecked
+)
 
 data class EditableLine(
     val clientKey: Long,
@@ -68,14 +87,27 @@ private data class PersistedContentSnapshot(
 
 enum class NoteClosed { SelfDestructed, InTrash }
 
+sealed interface NoteLeft {
+    data object Kept : NoteLeft
+    data object Removed : NoteLeft
+    class Trashed(val noteId: Long, val written: Deferred<Boolean>) : NoteLeft
+}
+
+class ShownChange(val key: Long?)
+
+internal class CursorPlace(val key: Long?, val index: Int, val offset: Int, val load: Int)
+
 data class NoteEditorUiState(
     val noteId: Long = 0L,
     val title: String = "",
     val colorHex: String = PaperPalette.DefaultColorHex,
+    val folderId: Long? = null,
     val isPinned: Boolean = false,
     val isLocked: Boolean = false,
     val reminderAt: Long? = null,
     val reminderRepeat: String? = null,
+    val reminderFirst: LocalDateTime? = null,
+    val snoozeUntil: Long? = null,
     val destructAt: Long? = null,
     val destructNotifyMinutes: Int? = null,
     val createdAt: Long = 0L,
@@ -89,7 +121,8 @@ data class NoteEditorUiState(
     val saveError: String? = null,
     val saveNeedsUnlock: Boolean = false,
     val pendingFocusKey: Long? = null,
-    val pendingFocusAtEnd: Boolean = false,
+    val pendingFocusOffset: Int = 0,
+    val shownChange: ShownChange? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false
 )
@@ -97,11 +130,15 @@ data class NoteEditorUiState(
 @OptIn(FlowPreview::class)
 class NoteEditorViewModel(
     private val noteId: Long,
-    private val repository: NoteRepository
-) : ViewModel() {
+    private val repository: NoteRepository,
+    onBoard: NoteWithLines? = null
+) : ViewModel(), LineEditor {
 
     private val nextKey = AtomicLong(1L)
     private fun allocateKey(): Long = nextKey.getAndIncrement()
+    private val carry = EnterCarry(::allocateKey)
+
+    private val shownFirst: Map<Long, Long>
 
     private val _uiState = MutableStateFlow(NoteEditorUiState(noteId = noteId))
     val uiState: StateFlow<NoteEditorUiState> = _uiState.asStateFlow()
@@ -110,6 +147,11 @@ class NoteEditorViewModel(
     private val saveMutex = Mutex()
     @Volatile
     private var isDeleted = false
+
+    @Volatile
+    private var isLeaving = false
+    private var hadText = false
+    private var textAtOpening: EditorSnapshot? = null
     private var lastPersistedContent: PersistedContentSnapshot? = null
     private var savedNote: SavedNote? = null
     private var savedRow: NoteEntity? = null
@@ -123,7 +165,6 @@ class NoteEditorViewModel(
     private val redoStack = ArrayDeque<EditorSnapshot>()
     private var lastTextPushMs = 0L
     private var lastEditWasText = false
-    private var consecutiveRewindCount = 0
 
     private fun computeContentSnapshot(
         title: String,
@@ -138,6 +179,17 @@ class NoteEditorViewModel(
     private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
+        val preview = onBoard?.takeIf { !it.note.isLocked && !it.hasDecryptError && !it.isSealed }
+        val lines = preview?.sortedLines().orEmpty().map { it.toEditableLine(allocateKey()) }
+        shownFirst = lines.associate { it.dbId to it.clientKey }
+        _uiState.value = NoteEditorUiState(
+            noteId = noteId,
+            title = preview?.note?.title.orEmpty(),
+            colorHex = onBoard?.note?.colorHex ?: PaperPalette.DefaultColorHex,
+            isPinned = onBoard?.note?.isPinned == true,
+            updatedAt = preview?.note?.updatedAt ?: 0L,
+            lines = lines
+        )
         AppLockSession.addNoteHolder(noteHolder)
         viewModelScope.launch {
             saveMutex.withLock { load(verified = false) }
@@ -147,9 +199,7 @@ class NoteEditorViewModel(
             saveTrigger
                 .drop(1)
                 .debounce(150L)
-                .collectLatest {
-                    persistCurrentState()
-                }
+                .collect { persistCurrentState() }
         }
 
         viewModelScope.launch {
@@ -168,7 +218,7 @@ class NoteEditorViewModel(
     }
 
     private val isOver: Boolean
-        get() = isDeleted || _uiState.value.closed != null || _uiState.value.notFoundError
+        get() = isDeleted || isLeaving || _uiState.value.closed != null || _uiState.value.notFoundError
 
     private suspend fun follow(row: NoteEntity?) {
         val state = _uiState.value
@@ -201,6 +251,7 @@ class NoteEditorViewModel(
             lineDragBase = null
             lastPersistedContent = null
             savedNote = null
+            textAtOpening = null
             runWaiting(false)
         }
     }
@@ -212,10 +263,13 @@ class NoteEditorViewModel(
         savedRow = row
         _uiState.update {
             it.copy(
+                folderId = if (row.folderId == before.folderId) it.folderId else row.folderId,
                 isPinned = if (row.isPinned == before.isPinned) it.isPinned else row.isPinned,
                 isLocked = if (row.isLocked == before.isLocked) it.isLocked else row.isLocked,
                 reminderAt = if (row.reminderAt == before.reminderAt) it.reminderAt else row.reminderAt,
                 reminderRepeat = if (row.reminderRepeat == before.reminderRepeat) it.reminderRepeat else row.reminderRepeat,
+                reminderFirst = if (row.reminderLocalTime == before.reminderLocalTime) it.reminderFirst else row.firstReminder,
+                snoozeUntil = if (row.snoozeUntil == before.snoozeUntil) it.snoozeUntil else row.snoozeUntil,
                 destructAt = if (row.destructAt == before.destructAt) it.destructAt else row.destructAt,
                 destructNotifyMinutes = if (row.destructNotifyMinutes == before.destructNotifyMinutes) {
                     it.destructNotifyMinutes
@@ -284,24 +338,19 @@ class NoteEditorViewModel(
             val editableLines = if (sorted.isEmpty()) {
                 listOf(EditableLine(clientKey = allocateKey()))
             } else {
-                sorted.map {
-                    EditableLine(
-                        clientKey = allocateKey(),
-                        dbId = it.id,
-                        text = it.text,
-                        lineType = it.effectiveType(),
-                        isChecked = it.isChecked
-                    )
-                }
+                sorted.map { it.toEditableLine(shownFirst[it.id].takeIf { loads == 0 } ?: allocateKey()) }.let { lines -> if (loaded.hasDecryptError) lines else splitOldListLines(lines, ::allocateKey) }
             }
             _uiState.value = NoteEditorUiState(
                 noteId = loaded.note.id,
                 title = loaded.note.title,
                 colorHex = loaded.note.colorHex,
+                folderId = loaded.note.folderId,
                 isPinned = loaded.note.isPinned,
                 isLocked = loaded.note.isLocked,
                 reminderAt = loaded.note.reminderAt,
                 reminderRepeat = loaded.note.reminderRepeat,
+                reminderFirst = loaded.note.firstReminder,
+                snoozeUntil = loaded.note.snoozeUntil,
                 destructAt = loaded.note.destructAt,
                 destructNotifyMinutes = loaded.note.destructNotifyMinutes,
                 createdAt = loaded.note.createdAt,
@@ -310,8 +359,13 @@ class NoteEditorViewModel(
                 isLoaded = true,
                 decryptionError = loaded.hasDecryptError
             )
+            loads++
             savedRow = row
             if (!loaded.hasDecryptError) {
+                if (loaded.note.title.isNotBlank() || editableLines.any { it.text.isNotBlank() }) {
+                    hadText = true
+                    textAtOpening = EditorSnapshot(loaded.note.title, loaded.note.colorHex, editableLines)
+                }
                 savedNote = loaded.toSavedNote()
                 lastPersistedContent = computeContentSnapshot(
                     loaded.note.title,
@@ -346,6 +400,7 @@ class NoteEditorViewModel(
                             lineDragBase = null
                             lastPersistedContent = null
                             savedNote = null
+                            textAtOpening = null
                             _uiState.update {
                                 it.copy(
                                     title = "",
@@ -396,13 +451,12 @@ class NoteEditorViewModel(
     private val canEdit: Boolean
         get() {
             val s = _uiState.value
-            return s.isLoaded && !s.requiresUnlock && !s.decryptionError && !s.notFoundError && !isDeleted
+            return s.isLoaded && !s.requiresUnlock && !s.decryptionError && !s.notFoundError && !isDeleted && !isLeaving
         }
 
     private fun pushUndoSnapshot(isTextEdit: Boolean = false) {
         val state = _uiState.value
         if (!state.isLoaded || state.decryptionError || state.notFoundError) return
-        consecutiveRewindCount = 0
         val now = System.currentTimeMillis()
         if (isTextEdit && lastEditWasText && (now - lastTextPushMs) < 900L) {
             return
@@ -421,43 +475,65 @@ class NoteEditorViewModel(
         _uiState.update { it.copy(canUndo = undoStack.isNotEmpty(), canRedo = false) }
     }
 
-    fun undo(): Int {
-        if (!canEdit) return 0
-        val prev = undoStack.removeLastOrNull() ?: return 0
-        val cur = _uiState.value
-        redoStack.addLast(EditorSnapshot(cur.title, cur.colorHex, cur.lines))
-        lastEditWasText = false
-        consecutiveRewindCount += 1
-        _uiState.update {
-            it.copy(
-                title = prev.title,
-                colorHex = prev.colorHex,
-                lines = prev.lines,
-                canUndo = undoStack.isNotEmpty(),
-                canRedo = redoStack.isNotEmpty()
-            )
-        }
-        markDirty()
-        return consecutiveRewindCount
-    }
+    fun undo(withCursor: Boolean = false) = travel(undoStack, redoStack, withCursor)
 
-    fun redo() {
+    fun redo(withCursor: Boolean = false) = travel(redoStack, undoStack, withCursor)
+
+    private fun travel(from: ArrayDeque<EditorSnapshot>, to: ArrayDeque<EditorSnapshot>, withCursor: Boolean) {
         if (!canEdit) return
-        val next = redoStack.removeLastOrNull() ?: return
+        val next = from.removeLastOrNull() ?: return
+        carry.clear()
         val cur = _uiState.value
-        undoStack.addLast(EditorSnapshot(cur.title, cur.colorHex, cur.lines))
+        to.addLast(EditorSnapshot(cur.title, cur.colorHex, cur.lines))
         lastEditWasText = false
-        consecutiveRewindCount = 0
         _uiState.update {
             it.copy(
                 title = next.title,
                 colorHex = next.colorHex,
-                lines = next.lines,
                 canUndo = undoStack.isNotEmpty(),
                 canRedo = redoStack.isNotEmpty()
-            )
+            ).showing(next.lines, withCursor, isTitleNew = it.title != next.title)
         }
         markDirty()
+    }
+
+    private fun NoteEditorUiState.showing(
+        next: List<EditableLine>,
+        withCursor: Boolean,
+        isTitleNew: Boolean = false
+    ): NoteEditorUiState {
+        val spot = changedSpot(lines, next)
+        return copy(
+            lines = next,
+            pendingFocusKey = spot?.key?.takeIf { withCursor },
+            pendingFocusOffset = spot?.offset ?: 0,
+            shownChange = if (spot != null || isTitleNew) ShownChange(spot?.key) else shownChange
+        )
+    }
+
+    private var loads = 0
+    private var cursor: CursorPlace? = null
+
+    fun keepCursor(key: Long?, offset: Int) {
+        cursor = CursorPlace(key, _uiState.value.lines.indexOfFirst { it.clientKey == key }, offset, loads)
+    }
+
+    fun forgetCursor() {
+        cursor = null
+        clearPendingFocus()
+    }
+
+    internal fun putCursorBack(): Boolean {
+        val place = cursor ?: return false
+        if (!canEdit) return false
+        cursor = null
+        if (place.key == null) return true
+        val lines = _uiState.value.lines
+        val line = lines.firstOrNull { it.clientKey == place.key }
+        val near = line ?: lines.getOrNull(if (place.load != loads) place.index else (place.index - 1).coerceAtLeast(0)) ?: return false
+        val offset = if (line == null && place.load == loads) near.text.length else place.offset.coerceAtMost(near.text.length)
+        _uiState.update { it.copy(pendingFocusKey = near.clientKey, pendingFocusOffset = offset) }
+        return false
     }
 
     private fun markDirty() {
@@ -466,10 +542,31 @@ class NoteEditorViewModel(
     }
 
     fun updateTitle(newTitle: String) {
-        if (!canEdit) return
+        if (!canEdit || newTitle == _uiState.value.title) return
+        if ('\n' in newTitle || '\r' in newTitle) {
+            val paste = pasteIntoTitle(newTitle, _uiState.value.lines, ::allocateKey)
+            pushUndoSnapshot()
+            _uiState.update { it.copy(title = limitTitle(paste.title), lines = paste.lines) }
+            markDirty()
+            return
+        }
+        val title = limitTitle(newTitle)
+        if (title == _uiState.value.title) return
         pushUndoSnapshot(isTextEdit = true)
-        _uiState.update { it.copy(title = newTitle) }
+        _uiState.update { it.copy(title = title) }
         markDirty()
+    }
+
+    private fun limitTitle(title: String): String {
+        if (title.length <= TextLimits.TITLE || title.length < _uiState.value.title.length) return title
+        PaperSonarController.show(repository.text(R.string.title_limit), tone = SonarTone.WARNING, key = "text-limit")
+        return title.cutTo(TextLimits.TITLE)
+    }
+
+    private fun fits(lines: List<EditableLine>): Boolean {
+        val fits = lines.size <= TextLimits.LINES || lines.size <= _uiState.value.lines.size
+        if (!fits) PaperSonarController.show(repository.text(R.string.lines_limit), tone = SonarTone.WARNING, key = "text-limit")
+        return fits
     }
 
     fun selectColor(hex: String) {
@@ -512,25 +609,68 @@ class NoteEditorViewModel(
         ) { repository.setPinned(noteId, pinned) }
     }
 
+    val folders: Flow<List<FolderEntity>> = repository.observeAllFolders()
+
+    fun moveToFolder(folderId: Long?, onResult: (Boolean) -> Unit = {}) {
+        val before = _uiState.value.folderId
+        change(
+            show = { it.copy(folderId = folderId) },
+            undo = { if (it.folderId == folderId) it.copy(folderId = before) else it },
+            onResult = onResult
+        ) { repository.setNoteFolder(noteId, folderId) }
+    }
+
+    fun moveToNewFolder(name: String, onResult: (Boolean) -> Unit) {
+        if (!canEdit) return
+        viewModelScope.launch {
+            val folder = runCatching { repository.createFolder(name) }.getOrElse {
+                if (it is CancellationException) throw it
+                null
+            }
+            if (folder == null) onResult(false) else moveToFolder(folder, onResult)
+        }
+    }
+
     fun setLocked(locked: Boolean, onResult: (Boolean) -> Unit = {}) = change(
         show = { it.copy(isLocked = locked) },
         undo = { if (it.isLocked == locked) it.copy(isLocked = !locked) else it },
         onResult = onResult
     ) { repository.setLocked(noteId, locked) }
 
-    fun setReminder(reminderAt: Long?, repeat: String? = null, onResult: (Boolean) -> Unit = {}) {
+    fun setReminder(plan: ReminderPlan?, onResult: (Boolean) -> Unit = {}) {
         val before = _uiState.value
         change(
-            show = { it.copy(reminderAt = reminderAt, reminderRepeat = repeat) },
+            show = {
+                it.copy(
+                    reminderAt = plan?.at,
+                    reminderRepeat = plan?.repeat,
+                    reminderFirst = plan?.first,
+                    snoozeUntil = null
+                )
+            },
             undo = {
-                if (it.reminderAt == reminderAt && it.reminderRepeat == repeat) {
-                    it.copy(reminderAt = before.reminderAt, reminderRepeat = before.reminderRepeat)
+                if (it.reminderAt == plan?.at && it.reminderRepeat == plan?.repeat) {
+                    it.copy(
+                        reminderAt = before.reminderAt,
+                        reminderRepeat = before.reminderRepeat,
+                        reminderFirst = before.reminderFirst,
+                        snoozeUntil = before.snoozeUntil
+                    )
                 } else {
                     it
                 }
             },
             onResult = onResult
-        ) { repository.setReminder(noteId, reminderAt, repeat) }
+        ) { repository.setReminderByUser(noteId, plan) }
+    }
+
+    fun cancelSnooze(onResult: (Boolean) -> Unit = {}) {
+        val before = _uiState.value.snoozeUntil
+        change(
+            show = { it.copy(snoozeUntil = null) },
+            undo = { if (it.snoozeUntil == null) it.copy(snoozeUntil = before) else it },
+            onResult = onResult
+        ) { repository.cancelSnooze(noteId) }
     }
 
     fun setDestruct(destructAt: Long?, notifyMinutes: Int?, onResult: (Boolean) -> Unit = {}) {
@@ -548,15 +688,15 @@ class NoteEditorViewModel(
         ) { repository.setDestruct(noteId, destructAt, notifyMinutes) }
     }
 
-    fun duplicateNote(onDuplicated: (Long) -> Unit, onFailed: () -> Unit = {}) {
+    fun duplicateNote(onDuplicated: (NoteRepository.Duplicate) -> Unit, onFailed: () -> Unit = {}) {
         if (!canEdit) return
         viewModelScope.launch {
             persistCurrentState()
-            val newId = runCatching { repository.duplicateNote(noteId) }.getOrElse {
+            val copy = runCatching { repository.duplicateNote(noteId) }.getOrElse {
                 if (it is CancellationException) throw it
                 null
             }
-            if (newId != null) onDuplicated(newId) else onFailed()
+            if (copy != null) onDuplicated(copy) else onFailed()
         }
     }
 
@@ -585,85 +725,14 @@ class NoteEditorViewModel(
         isDeleted = true
     }
 
-    fun formatAsShareText(): String = formatAsPlainText()
-
-    fun formatAsPlainText(): String {
-        val state = _uiState.value
-        val sb = StringBuilder()
-        val cleanTitle = state.title.trim()
-        if (cleanTitle.isNotEmpty()) {
-            sb.append(cleanTitle).append("\n\n")
-        }
-        var numberCounter = 0
-        state.lines
-            .filter { it.text.isNotBlank() }
-            .forEach { line ->
-                if (line.lineType == NoteLineEntity.TYPE_NUMBER) {
-                    numberCounter += 1
-                } else {
-                    numberCounter = 0
-                }
-                when (line.lineType) {
-                    NoteLineEntity.TYPE_CHECKBOX -> {
-                        val mark = if (line.isChecked) "x" else " "
-                        sb.append("- [$mark] ").append(line.text).append('\n')
-                    }
-                    NoteLineEntity.TYPE_BULLET -> {
-                        sb.append("• ").append(line.text).append('\n')
-                    }
-                    NoteLineEntity.TYPE_NUMBER -> {
-                        sb.append("$numberCounter. ").append(line.text).append('\n')
-                    }
-                    else -> {
-                        sb.append(line.text).append('\n')
-                    }
-                }
-            }
-        return sb.toString().trim()
+    internal fun written(style: NoteText): String = _uiState.value.let { state ->
+        writeNote(state.title, state.lines.map { MarkedLine(it.lineType, it.text, it.isChecked) }, style)
     }
 
-    fun formatAsMarkdown(): String {
-        val state = _uiState.value
-        val sb = StringBuilder()
-        val cleanTitle = state.title.trim()
-        if (cleanTitle.isNotEmpty()) {
-            sb.append("# ").append(cleanTitle).append("\n\n")
-        }
-        var numberCounter = 0
-        state.lines
-            .filter { it.text.isNotBlank() }
-            .forEach { line ->
-                if (line.lineType == NoteLineEntity.TYPE_NUMBER) {
-                    numberCounter += 1
-                } else {
-                    numberCounter = 0
-                }
-                when (line.lineType) {
-                    NoteLineEntity.TYPE_CHECKBOX -> {
-                        val mark = if (line.isChecked) "x" else " "
-                        sb.append("- [$mark] ").append(line.text).append('\n')
-                    }
-                    NoteLineEntity.TYPE_BULLET -> {
-                        sb.append("- ").append(line.text).append('\n')
-                    }
-                    NoteLineEntity.TYPE_NUMBER -> {
-                        sb.append("$numberCounter. ").append(line.text).append('\n')
-                    }
-                    else -> {
-                        sb.append(line.text).append("\n\n")
-                    }
-                }
-            }
-        return sb.toString().trim()
-    }
+    fun suggestedExportBaseName(): String = noteFileName(_uiState.value.title, noteId)
 
-    fun suggestedExportBaseName(): String {
-        val raw = _uiState.value.title.trim().ifEmpty { "papertabs-note-$noteId" }
-        return raw.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(48).ifBlank { "papertabs-note" }
-    }
-
-    fun updateLineText(clientKey: Long, newText: String) {
-        if (!canEdit) return
+    override fun updateLineText(clientKey: Long, newText: String) {
+        if (!canEdit || lineText(clientKey) == newText) return
         if (newText.length > LongText.MAX_LINE_CHARS) {
             splitLongLine(clientKey, newText)
             return
@@ -694,7 +763,7 @@ class NoteEditorViewModel(
                 lines = state.lines.subList(0, index) + line.copy(text = parts.first()) + added +
                     state.lines.subList(index + 1, state.lines.size),
                 pendingFocusKey = keys.last(),
-                pendingFocusAtEnd = true
+                pendingFocusOffset = parts.last().length
             )
         }
         repository.announceSplit(parts)
@@ -703,86 +772,82 @@ class NoteEditorViewModel(
 
     fun focusFirstLine() {
         _uiState.update { state ->
-            state.copy(
-                pendingFocusKey = state.lines.firstOrNull()?.clientKey,
-                pendingFocusAtEnd = true
-            )
+            val first = state.lines.firstOrNull() ?: return@update state
+            state.copy(pendingFocusKey = first.clientKey, pendingFocusOffset = first.text.length)
         }
     }
 
-    fun handleListLineInput(clientKey: Long, newText: String) {
-        if (!canEdit) return
-        if (!newText.contains('\n')) {
-            updateLineText(clientKey, newText)
-            return
-        }
-        val currentLine = _uiState.value.lines.firstOrNull { it.clientKey == clientKey } ?: return
-        if (currentLine.lineType == NoteLineEntity.TYPE_TEXT) {
-            updateLineText(clientKey, newText)
-            return
-        }
+    override fun line(clientKey: Long): EditableLine? =
+        _uiState.value.lines.firstOrNull { it.clientKey == clientKey }
 
-        pushUndoSnapshot()
+    fun lineText(clientKey: Long): String? = line(clientKey)?.text
 
-        val normalized = newText.replace("\r\n", "\n")
-        if (currentLine.text.isEmpty() && normalized.all { it == '\n' }) {
-            _uiState.update { state ->
-                state.copy(
-                    lines = state.lines.map {
-                        if (it.clientKey == clientKey) {
-                            it.copy(lineType = NoteLineEntity.TYPE_TEXT, text = "", isChecked = false)
-                        } else {
-                            it
-                        }
-                    },
-                    pendingFocusKey = clientKey,
-                    pendingFocusAtEnd = false
-                )
-            }
-            markDirty()
-            return
-        }
+    private fun shown(): JoinResult? =
+        _uiState.value.let { state -> state.pendingFocusKey?.let { JoinResult(state.lines, it, state.pendingFocusOffset) } }
 
-        val typedParts = normalized.split('\n')
-        val parts = typedParts.flatMap { part -> LongText.split(part).also(repository::announceSplit) }
-        val firstPart = parts.firstOrNull().orEmpty()
-        val rawExtra = parts.drop(1)
-        val extraParts = if (rawExtra.size > 1 && rawExtra.all { it.isEmpty() }) {
-            listOf("")
-        } else {
-            rawExtra
-        }
-        val preAllocatedKeys = List(extraParts.size) { allocateKey() }
+    private fun show(result: JoinResult) {
+        if (!fits(result.lines)) return
         _uiState.update { state ->
-            val idx = state.lines.indexOfFirst { it.clientKey == clientKey }
-            if (idx == -1) return@update state
-            val mutable = state.lines.toMutableList()
-            mutable[idx] = mutable[idx].copy(text = firstPart)
-            var lastNewKey = clientKey
-            extraParts.forEachIndexed { offset, partText ->
-                val key = preAllocatedKeys[offset]
-                lastNewKey = key
-                mutable.add(
-                    idx + 1 + offset,
-                    EditableLine(
-                        clientKey = key,
-                        text = partText,
-                        lineType = currentLine.lineType,
-                        isChecked = false
-                    )
-                )
-            }
+            val ids = state.lines.associate { it.clientKey to it.dbId }
             state.copy(
-                lines = mutable,
-                pendingFocusKey = lastNewKey,
-                pendingFocusAtEnd = !extraParts.lastOrNull().isNullOrEmpty()
+                lines = result.lines.map { line -> ids[line.clientKey]?.let { line.copy(dbId = it) } ?: line },
+                pendingFocusKey = result.focusKey,
+                pendingFocusOffset = result.focusOffset
             )
         }
         markDirty()
     }
 
+    override fun breakListLine(clientKey: Long, newText: String, caret: Int) {
+        if (!canEdit) return
+        val result = carry.start(_uiState.value.lines, clientKey, newText, caret) ?: return
+        pushUndoSnapshot()
+        show(result)
+        newText.split('\n').forEach { repository.announceSplit(LongText.split(it)) }
+    }
+
+    override fun pasteMarkedList(clientKey: Long, newText: String, caret: Int): Boolean {
+        if (!canEdit) return false
+        val result = pasteMarkedRows(_uiState.value.lines, clientKey, newText, caret, ::allocateKey) ?: return false
+        carry.clear()
+        pushUndoSnapshot()
+        show(result)
+        return true
+    }
+
+    override fun isEnterWaiting(clientKey: Long, isSettled: Boolean): Boolean =
+        _uiState.value.pendingFocusKey != null && carry.carriesFrom(clientKey, isSettled)
+
+    override fun typeWhileEnterWaits(newText: String, caret: Int, isSettled: Boolean) {
+        if (!canEdit) return
+        shown()?.let { carry.more(it, newText, caret, isSettled) }?.let(::show)
+    }
+
+    override fun backspaceAtLineStart(clientKey: Long, isSettled: Boolean): Boolean {
+        if (!canEdit) return false
+        if (isEnterWaiting(clientKey, isSettled)) {
+            shown()?.let(carry::back)?.let(::show)
+            return true
+        }
+        val result = backspaceAtStart(_uiState.value.lines, clientKey) ?: return false
+        carry.clear()
+        pushUndoSnapshot()
+        show(result)
+        return true
+    }
+
+    override fun deleteAtLineEnd(clientKey: Long): Boolean {
+        val lines = _uiState.value.lines
+        val below = lines.getOrNull(lines.indexOfFirst { it.clientKey == clientKey } + 1) ?: return false
+        return below.clientKey != lines.first().clientKey && backspaceAtLineStart(below.clientKey, isSettled = true)
+    }
+
     fun appendLineAtEnd() {
         if (!canEdit) return
+        if (_uiState.value.lines.size >= TextLimits.LINES) {
+            fits(_uiState.value.lines + EditableLine(clientKey = 0L))
+            return
+        }
         pushUndoSnapshot()
         _uiState.update { state ->
             val lastType = state.lines.lastOrNull()?.lineType ?: NoteLineEntity.TYPE_TEXT
@@ -796,52 +861,39 @@ class NoteEditorViewModel(
             state.copy(
                 lines = state.lines + newLine,
                 pendingFocusKey = newKey,
-                pendingFocusAtEnd = false
+                pendingFocusOffset = 0
             )
         }
         markDirty()
     }
 
-    fun removeEmptyLineOnBackspace(clientKey: Long) {
-        if (!canEdit) return
-        pushUndoSnapshot()
-        _uiState.update { state ->
-            if (state.lines.size <= 1) return@update state
-            val idx = state.lines.indexOfFirst { it.clientKey == clientKey }
-            if (idx == -1 || state.lines[idx].text.isNotEmpty()) return@update state
-            val mutable = state.lines.toMutableList()
-            mutable.removeAt(idx)
-            val focusTarget = mutable.getOrNull((idx - 1).coerceAtLeast(0))?.clientKey
-            state.copy(lines = mutable, pendingFocusKey = focusTarget, pendingFocusAtEnd = true)
+    fun cycleLineType(clientKey: Long): Boolean {
+        if (!canEdit) return false
+        val line = _uiState.value.lines.firstOrNull { it.clientKey == clientKey } ?: return false
+        val nextType = when (line.lineType) {
+            NoteLineEntity.TYPE_TEXT -> NoteLineEntity.TYPE_CHECKBOX
+            NoteLineEntity.TYPE_CHECKBOX -> NoteLineEntity.TYPE_BULLET
+            NoteLineEntity.TYPE_BULLET -> NoteLineEntity.TYPE_NUMBER
+            else -> NoteLineEntity.TYPE_TEXT
         }
-        markDirty()
-    }
-
-    fun cycleLineType(clientKey: Long) {
-        if (!canEdit) return
+        val rows = rowsOf(line, nextType, ::allocateKey)
         pushUndoSnapshot()
         _uiState.update { state ->
-            state.copy(
-                lines = state.lines.map { line ->
-                    if (line.clientKey == clientKey) {
-                        val nextType = when (line.lineType) {
-                            NoteLineEntity.TYPE_TEXT -> NoteLineEntity.TYPE_CHECKBOX
-                            NoteLineEntity.TYPE_CHECKBOX -> NoteLineEntity.TYPE_BULLET
-                            NoteLineEntity.TYPE_BULLET -> NoteLineEntity.TYPE_NUMBER
-                            else -> NoteLineEntity.TYPE_TEXT
-                        }
-                        line.copy(
-                            lineType = nextType,
-                            isChecked = if (nextType == NoteLineEntity.TYPE_CHECKBOX) line.isChecked else false
-                        )
-                    } else {
-                        line
-                    }
-                }
-            )
+            state.copy(lines = state.lines.flatMap { if (it.clientKey == clientKey) rows else listOf(it) })
         }
         flushSave()
+        return nextType == NoteLineEntity.TYPE_TEXT && plainNeighbours(_uiState.value.lines, clientKey) != null
     }
+
+    fun joinPlainLines(clientKey: Long) {
+        if (!canEdit) return
+        val range = plainNeighbours(_uiState.value.lines, clientKey) ?: return
+        pushUndoSnapshot()
+        _uiState.update { it.copy(lines = joinPlain(it.lines, range)) }
+        flushSave()
+    }
+
+    private val sorter = CheckedSorter()
 
     fun toggleLineChecked(clientKey: Long) {
         if (!canEdit) return
@@ -855,12 +907,7 @@ class NoteEditorViewModel(
                     line
                 }
             }
-            val finalLines = if (autoSort) {
-                val (checked, unchecked) = toggled.partition { it.isChecklist && it.isChecked }
-                unchecked + checked
-            } else {
-                toggled
-            }
+            val finalLines = if (autoSort) sorter.afterToggle(state.lines, toggled, clientKey) else toggled
             state.copy(lines = finalLines)
         }
         flushSave()
@@ -879,17 +926,29 @@ class NoteEditorViewModel(
         flushSave()
     }
 
-    fun clearCompletedChecklistLines() {
+    fun clearCompletedChecklistLines(): List<IndexedValue<EditableLine>> {
+        if (!canEdit) return emptyList()
+        val removed = _uiState.value.lines.withIndex().filter { it.value.isChecklist && it.value.isChecked }
+        if (removed.isEmpty()) return removed
+        pushUndoSnapshot()
+        val remaining = _uiState.value.lines.filterNot { it.isChecklist && it.isChecked }.ifEmpty {
+            listOf(EditableLine(clientKey = allocateKey(), lineType = NoteLineEntity.TYPE_CHECKBOX))
+        }
+        _uiState.update { it.showing(remaining, withCursor = false) }
+        flushSave()
+        return removed
+    }
+
+    fun putLinesBack(removed: List<IndexedValue<EditableLine>>) {
         if (!canEdit) return
+        val there = _uiState.value.lines.mapTo(HashSet()) { it.clientKey }
+        val missing = removed.filterNot { it.value.clientKey in there }
+        if (missing.isEmpty()) return
         pushUndoSnapshot()
         _uiState.update { state ->
-            val remaining = state.lines.filterNot { it.isChecklist && it.isChecked }
-            val normalized = if (remaining.isEmpty()) {
-                listOf(EditableLine(clientKey = allocateKey(), lineType = NoteLineEntity.TYPE_CHECKBOX))
-            } else {
-                remaining
-            }
-            state.copy(lines = normalized)
+            val lines = if (state.lines.all { it.text.isBlank() }) ArrayList() else state.lines.toMutableList()
+            missing.forEach { (index, line) -> lines.add(index.coerceAtMost(lines.size), line) }
+            state.copy(lines = lines)
         }
         flushSave()
     }
@@ -932,7 +991,8 @@ class NoteEditorViewModel(
     }
 
     fun clearPendingFocus() {
-        _uiState.update { it.copy(pendingFocusKey = null, pendingFocusAtEnd = false) }
+        carry.clear()
+        _uiState.update { it.copy(pendingFocusKey = null, pendingFocusOffset = 0) }
     }
 
     fun flushSave() {
@@ -949,40 +1009,57 @@ class NoteEditorViewModel(
         }
     }
 
-    fun flushOrDiscardEmpty() {
+    private val isBlank: Boolean
+        get() = _uiState.value.let { state -> state.title.isBlank() && state.lines.all { it.text.isBlank() } }
+
+    fun leave(): NoteLeft {
         val state = _uiState.value
-        if (state.isLoaded &&
-            !state.decryptionError &&
-            !state.notFoundError &&
-            !isDeleted &&
-            state.title.isBlank() &&
-            state.lines.all { it.text.isBlank() } &&
-            state.reminderAt == null &&
-            state.destructAt == null
-        ) {
-            isDeleted = true
-            flushScope.launch {
-                withContext(NonCancellable) {
-                    runCatching { repository.permanentlyDelete(noteId) }
-                }
-            }
-            return
+        if (canEdit && isBlank && state.reminderAt == null && state.destructAt == null) {
+            return if (hadText) trash(bringTextBack = true) else remove()
         }
         flushSave()
+        return NoteLeft.Kept
     }
 
-    fun deleteNote(onDeleted: (NoteWithLines?) -> Unit, onFailed: () -> Unit = {}) {
-        if (isDeleted) return
+    fun deleteNote(): NoteLeft? {
+        if (isOver) return null
+        val state = _uiState.value
+        val isUntouched = canEdit && isBlank && !hadText && state.reminderAt == null && state.destructAt == null
+        return if (isUntouched) remove() else trash(bringTextBack = canEdit && isBlank)
+    }
+
+    private fun remove(): NoteLeft {
         isDeleted = true
-        viewModelScope.launch {
-            runCatching { repository.moveToTrash(noteId) }
-                .onSuccess(onDeleted)
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    isDeleted = false
-                    onFailed()
-                }
+        repository.saves.begin()
+        flushScope.launch {
+            try {
+                runCatching { repository.permanentlyDelete(noteId) }
+            } finally {
+                repository.saves.end()
+            }
         }
+        return NoteLeft.Removed
+    }
+
+    private fun trash(bringTextBack: Boolean): NoteLeft {
+        isLeaving = true
+        repository.saves.begin()
+        val written = flushScope.async {
+            try {
+                saveMutex.withLock {
+                    val before = textAtOpening
+                    if (bringTextBack && before != null) {
+                        _uiState.update { it.copy(title = before.title, colorHex = before.colorHex, lines = before.lines) }
+                    }
+                    persistHoldingLock()
+                    isDeleted = true
+                    runCatching { repository.moveToTrash(noteId) }.isSuccess
+                }
+            } finally {
+                repository.saves.end()
+            }
+        }
+        return NoteLeft.Trashed(noteId, written)
     }
 
     private suspend fun <T> tracked(block: suspend () -> T): T {
@@ -1065,6 +1142,7 @@ class NoteEditorViewModel(
                 )
             }
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             if (err is NoteGoneException) return@onFailure
             _uiState.update { cur ->
                 if (err is LockedKeyException) {
@@ -1085,11 +1163,12 @@ class NoteEditorViewModel(
 
     class Factory(
         private val noteId: Long,
-        private val repository: NoteRepository
+        private val repository: NoteRepository,
+        private val onBoard: () -> NoteWithLines? = { null }
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return NoteEditorViewModel(noteId, repository) as T
+            return NoteEditorViewModel(noteId, repository, onBoard()) as T
         }
     }
 }

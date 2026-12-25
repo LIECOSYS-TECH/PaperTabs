@@ -1,0 +1,243 @@
+package xyz.liecosys.papertabs.ui.board
+
+import android.net.Uri
+import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.local.NoteDao
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.NewNote
+import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.data.security.BackupSettingsDto
+import xyz.liecosys.papertabs.data.security.TooLongForBackup
+import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
+import xyz.liecosys.papertabs.support.forgetDatabase
+import xyz.liecosys.papertabs.support.forgetVault
+import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.waitForVault
+import xyz.liecosys.papertabs.support.waitUntil
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+
+private const val PASSPHRASE = "correct horse battery staple"
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class BackupTransferTest {
+    private val app get() = ApplicationProvider.getApplicationContext<PaperTabsApp>()
+    private val repo get() = app.repository
+    private val uri = Uri.parse("content://files/backup.ptabs")
+    private lateinit var board: MainBoardViewModel
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun keyStore() = FakeAndroidKeyStore.install()
+    }
+
+    @Before
+    fun start() {
+        waitForVault(app)
+        waitUntil("first check") { repo.reminders.lastCheck() != null }
+        FontStyleStore.init(app)
+        board = MainBoardViewModel(repo)
+    }
+
+    @After
+    fun forget() {
+        board.viewModelScope.cancel()
+        forgetVault()
+        forgetDatabase()
+        FakeAndroidKeyStore.keys.clear()
+    }
+
+    private fun text(vararg lines: String) = lines.map { NoteRepository.QuickCaptureLineInput(it, NoteLineEntity.TYPE_TEXT) }
+    private fun add(title: String, vararg lines: String, folder: Long? = null, repository: NoteRepository = repo) =
+        offMain { repository.importNotes(listOf(NewNote(title, text(*lines))), folder).single() }
+
+    private fun count() = offMain { repo.getActiveNoteCountOnce() }
+    private inline fun <reified T : BackupStage> waitFor(): T {
+        waitUntil(T::class.simpleName!!, timeoutMs = 60_000) {
+            (board.backup.stage.value as? BackupStage.Failed)?.takeIf { T::class != BackupStage.Failed::class }?.let { throw it.problem }
+            board.backup.stage.value is T
+        }
+        return board.backup.stage.value as T
+    }
+
+    private fun saved(): ByteArray {
+        val out = ByteArrayOutputStream()
+        board.backup.prepare(PASSPHRASE)
+        waitFor<BackupStage.Ready>()
+        val resolver = shadowOf(app.contentResolver)
+        resolver.registerOutputStream(uri, out)
+        resolver.registerInputStreamSupplier(uri) { ByteArrayInputStream(out.toByteArray()) }
+        board.backup.save(app, uri)
+        waitFor<BackupStage.Done>()
+        board.backup.reset()
+        return out.toByteArray()
+    }
+
+    private fun open(): BackupPreview {
+        board.backup.open(app, uri, PASSPHRASE)
+        return waitFor<BackupStage.Opened>().preview
+    }
+
+    private fun restore(choice: RestoreChoice = RestoreChoice()) {
+        board.backup.restore(app, uri, PASSPHRASE, choice)
+        waitFor<BackupStage.Done>()
+        board.backup.reset()
+    }
+
+    @Test
+    fun restoringTwiceAddsNothingTwice() {
+        val folder = offMain { repo.createFolder("Work") }
+        add("Plan", "one", "two", folder = folder)
+        val second = add("Shopping", "milk")
+        saved()
+        offMain { repo.permanentlyDelete(second) }
+        val preview = open()
+        assertEquals(listOf(2, 1, 1), listOf(preview.notes, preview.folders, preview.missing))
+        assertTrue(preview.exportedAt != null)
+        restore()
+        assertEquals(2, count())
+        assertEquals(0, open().missing)
+        restore()
+        assertEquals(2, count())
+        assertEquals(1, offMain { repo.getAllFoldersOnce() }.size)
+        open()
+        restore(RestoreChoice(onlyMissing = false))
+        assertEquals(4, count())
+        assertEquals(2, offMain { repo.getAllFoldersOnce() }.size)
+    }
+
+    @Test
+    fun settingsComeBackOnlyWhenAsked() {
+        add("Plan", "one")
+        FontStyleStore.setHapticsEnabled(app, false)
+        assertTrue(FontStyleStore.hasCustomSettings())
+        saved()
+        FontStyleStore.setHapticsEnabled(app, true)
+        open()
+        restore()
+        assertTrue(FontStyleStore.hapticsEnabled.value)
+        open()
+        restore(RestoreChoice(withSettings = true))
+        assertFalse(FontStyleStore.hapticsEnabled.value)
+        FontStyleStore.applyBackupSettings(app, BackupSettingsDto())
+        assertFalse(FontStyleStore.hapticsEnabled.value)
+        FontStyleStore.setHapticsEnabled(app, true)
+    }
+
+    @Test
+    fun aFileThatDiffersIsNotCalledSaved() {
+        add("Plan", "one")
+        board.backup.prepare(PASSPHRASE)
+        waitFor<BackupStage.Ready>()
+        val resolver = shadowOf(app.contentResolver)
+        resolver.registerOutputStream(uri, ByteArrayOutputStream())
+        resolver.registerInputStreamSupplier(uri) { ByteArrayInputStream(ByteArray(3)) }
+        board.backup.save(app, uri)
+        waitFor<BackupStage.Failed>()
+        board.backup.settle()
+        assertEquals(BackupStage.Idle, board.backup.stage.value)
+        board.backup.save(app, uri)
+        waitFor<BackupStage.Failed>()
+    }
+
+    @Test
+    fun aNoteThatIsTooLongIsNamed() {
+        add("Fine", "one")
+        val id = add("x".repeat(2_001), "one")
+        board.backup.prepare(PASSPHRASE)
+        val problem = waitFor<BackupStage.Failed>().problem as TooLongForBackup
+        assertEquals(id, problem.noteId)
+    }
+
+    private class NoLines(private val inner: NoteDao) : NoteDao by inner {
+        override suspend fun saveNoteWithLines(
+            noteId: Long,
+            encryptedTitle: String,
+            colorHex: String,
+            updatedAt: Long,
+            lines: List<NoteLineEntity>,
+            stored: List<NoteLineEntity>
+        ): List<Long> = throw IllegalStateException("full")
+    }
+
+    @Test
+    fun aFailedImportLeavesNoEmptyNote() {
+        val broken = NoteRepository(app.database, NoLines(app.database.noteDao()), app)
+        assertTrue(runCatching { add("Plan", "one", repository = broken) }.isFailure)
+        assertEquals(0, count())
+    }
+
+    @Test
+    fun everyFileIsAccountedFor() {
+        val files = FileImport(
+            repo,
+            read = { uri ->
+                when (val name = uri.lastPathSegment!!) {
+                    "3.txt" -> Result.failure(IllegalStateException("broken"))
+                    "4.md" -> Result.success(TextFile(name, "# Title\n\n- [x] done\n1990. Born"))
+                    else -> Result.success(TextFile(name, "text of $name"))
+                }
+            },
+            nameOf = { it.lastPathSegment!! }
+        )
+        val folder = offMain { repo.createFolder("Inbox") }
+        val chosen = List(25) { Uri.parse("content://files/$it.${if (it == 4) "md" else "txt"}") }
+        val steps = mutableListOf<Int>()
+        val report = offMain { board.importFiles(files, chosen, folder) { done, _ -> steps += done } }
+        assertEquals(19, report.noteIds.size)
+        assertEquals(6, report.problems.size)
+        assertEquals("3.txt" to "broken", report.problems.first().let { it.name to it.reason })
+        assertEquals((1..20).toList(), steps)
+        assertTrue(importMessage(app.resources, report).contains("19 of 25"))
+        val notes = offMain { repo.getAllNotesOnce() }
+        assertEquals("0", notes.first().note.title)
+        assertTrue(notes.all { it.note.folderId == folder })
+        assertEquals(listOf("done", "1990. Born"), notes.single { it.note.title == "Title" }.sortedLines().map { it.text })
+    }
+
+    @Test
+    fun theZipNamesWhatWasLeftOut() {
+        val folder = offMain { repo.createFolder("..") }
+        add("سلام", "one", folder = folder)
+        add("Same", "a")
+        add("same", "b")
+        val locked = add("Secret", "x")
+        offMain { app.database.noteDao().setLocked(locked, true) }
+        val out = ByteArrayOutputStream()
+        val result = offMain { writeMarkdownZip(repo, out, withLocked = false) { _, _ -> } }
+        assertEquals(listOf(3, 1, 0), listOf(result.written, result.lockedLeftOut, result.unreadable))
+        val names = ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
+            generateSequence { zip.nextEntry?.name }.toList()
+        }
+        assertEquals(setOf("Folder/سلام.md", "Same_2.md", "same.md"), names.toSet())
+    }
+
+    @Test
+    fun onlyRealBackupsAreRecognised() {
+        fun starts(bytes: ByteArray) = BackupCryptoManager.startsLikeBackup(bytes)
+        assertTrue(starts("SNBK1".toByteArray()))
+        assertFalse(starts("SNBK".toByteArray()))
+        assertFalse(starts("ftypm".toByteArray()))
+        assertNull(runCatching { isBackupFile(app, Uri.parse("content://none/x")) }.getOrDefault(true).takeIf { it })
+    }
+}

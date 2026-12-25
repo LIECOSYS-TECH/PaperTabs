@@ -4,6 +4,7 @@ package xyz.liecosys.papertabs.data.local
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.time.LocalDateTime
 import java.util.UUID
 
 @Entity(
@@ -33,5 +34,13 @@ data class NoteEntity(
     val trashedFolderName: String? = null,
     val uuid: String? = UUID.randomUUID().toString()
 ) {
+    val firstReminder: LocalDateTime?
+        get() = reminderLocalTime?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+
+    fun isSnoozed(nowMs: Long = System.currentTimeMillis()): Boolean = snoozeUntil != null && snoozeUntil > nowMs
+
+    fun isOverdue(nowMs: Long = System.currentTimeMillis()): Boolean =
+        reminderAt != null && reminderAt <= nowMs && !isSnoozed(nowMs)
+
     fun hasExpired(nowMs: Long = System.currentTimeMillis()): Boolean = destructAt != null && destructAt <= nowMs
 }

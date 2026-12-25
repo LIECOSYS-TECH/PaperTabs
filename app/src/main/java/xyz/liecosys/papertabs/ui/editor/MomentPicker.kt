@@ -5,20 +5,29 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -32,6 +41,7 @@ import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperDatePickerDialog
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 internal fun startingMoment(current: Long?, now: Long, zone: ZoneId): LocalDateTime =
     if (current != null && current > now) {
@@ -65,7 +75,10 @@ internal fun MomentPicker(
             override fun isSelectableYear(year: Int) = year >= today.year
         }
     }
+    val isSmall = LocalConfiguration.current.run { screenWidthDp < 360 || screenHeightDp < 600 }
+    val dateMode = if (isSmall) DisplayMode.Input else DisplayMode.Picker
     val dateState = rememberDatePickerState(
+        initialDisplayMode = dateMode,
         initialSelectedDateMillis = pickerDate(start),
         yearRange = today.year..today.year + 100,
         selectableDates = dates
@@ -75,12 +88,13 @@ internal fun MomentPicker(
         initialMinute = start.minute,
         is24Hour = DateFormat.is24HourFormat(context)
     )
+    LaunchedEffect(dateMode) { dateState.displayMode = dateMode }
     var pickingTime by remember { mutableStateOf(false) }
     var isPast by remember { mutableStateOf(false) }
 
     if (!pickingTime) {
         PaperDatePickerDialog(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             onDismissRequest = onDismiss,
             confirmButton = {
                 PaperButton(
@@ -93,20 +107,24 @@ internal fun MomentPicker(
                 PaperButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
             }
         ) {
-            DatePicker(state = dateState)
+            DatePicker(state = dateState, colors = DatePickerDefaults.colors(containerColor = Color.Transparent))
         }
         return
     }
 
     val date = dateState.selectedDateMillis ?: return
     PaperAlertDialog(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.pick_time)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 PaperButton(onClick = { pickingTime = false }) {
                     Text(
                         DateUtils.formatDateTime(
@@ -116,7 +134,7 @@ internal fun MomentPicker(
                         )
                     )
                 }
-                TimePicker(state = timeState)
+                if (isSmall) TimeInput(state = timeState) else TimePicker(state = timeState)
                 if (isPast) {
                     Text(
                         text = stringResource(R.string.pick_future_time),

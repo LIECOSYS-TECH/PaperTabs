@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:drawable="@drawable/widget_box_empty">
+    <target android:name="ring">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="150"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="pathData"
+                    android:valueFrom="M13,7 L19,7 C22.314,7 25,9.686 25,13 L25,19 C25,22.314 22.314,25 19,25 L13,25 C9.686,25 7,22.314 7,19 L7,13 C7,9.686 9.686,7 13,7 Z M13,8.7 L19,8.7 C21.375,8.7 23.3,10.625 23.3,13 L23.3,19 C23.3,21.375 21.375,23.3 19,23.3 L13,23.3 C10.625,23.3 8.7,21.375 8.7,19 L8.7,13 C8.7,10.625 10.625,8.7 13,8.7 Z"
+                    android:valueTo="M13,7 L19,7 C22.314,7 25,9.686 25,13 L25,19 C25,22.314 22.314,25 19,25 L13,25 C9.686,25 7,22.314 7,19 L7,13 C7,9.686 9.686,7 13,7 Z M15.99,15.98 L16.01,15.98 C16.016,15.98 16.02,15.984 16.02,15.99 L16.02,16.01 C16.02,16.016 16.016,16.02 16.01,16.02 L15.99,16.02 C15.984,16.02 15.98,16.016 15.98,16.01 L15.98,15.99 C15.98,15.984 15.984,15.98 15.99,15.98 Z"
+                    android:valueType="pathType" />
+                <objectAnimator
+                    android:duration="60"
+                    android:propertyName="fillAlpha"
+                    android:startOffset="140"
+                    android:valueFrom="1"
+                    android:valueTo="0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="ticked">
+        <aapt:attr name="android:animation">
+                <objectAnimator
+                    android:duration="60"
+                    android:propertyName="fillAlpha"
+                    android:startOffset="140"
+                    android:valueFrom="0"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

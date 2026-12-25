@@ -6,6 +6,7 @@ import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import xyz.liecosys.papertabs.data.AppStorage
 
 @Database(
@@ -50,10 +51,17 @@ abstract class PaperTabsDatabase : RoomDatabase() {
                     AppStorage.DATABASE_NAME
                 )
                     .openHelperFactory(WideRowOpenHelperFactory())
+                    .addCallback(NewIdsAfterWipe)
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .build()
                     .also { INSTANCE = it }
             }
         }
+    }
+}
+
+private object NewIdsAfterWipe : RoomDatabase.Callback() {
+    override fun onCreate(db: SupportSQLiteDatabase) {
+        db.execSQL("INSERT INTO sqlite_sequence(name, seq) VALUES('notes', ${System.currentTimeMillis() / 1_000})")
     }
 }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:name="ring"
+        android:fillAlpha="0"
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M13,7 L19,7 C22.314,7 25,9.686 25,13 L25,19 C25,22.314 22.314,25 19,25 L13,25 C9.686,25 7,22.314 7,19 L7,13 C7,9.686 9.686,7 13,7 Z M15.99,15.98 L16.01,15.98 C16.016,15.98 16.02,15.984 16.02,15.99 L16.02,16.01 C16.02,16.016 16.016,16.02 16.01,16.02 L15.99,16.02 C15.984,16.02 15.98,16.016 15.98,16.01 L15.98,15.99 C15.98,15.984 15.984,15.98 15.99,15.98 Z" />
+    <path
+        android:name="ticked"
+        android:fillAlpha="1"
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M13,7 L19,7 C22.314,7 25,9.686 25,13 L25,19 C25,22.314 22.314,25 19,25 L13,25 C9.686,25 7,22.314 7,19 L7,13 C7,9.686 9.686,7 13,7 Z M12.642,15.658 L14.841,17.856 L19.503,12.417 A1.05,1.05 0 0 1 21.097,13.783 L15.697,20.083 A1.05,1.05 0 0 1 14.158,20.142 L11.158,17.142 A1.05,1.05 0 0 1 12.642,15.658 Z" />
+</vector>

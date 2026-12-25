@@ -2,7 +2,6 @@
 package xyz.liecosys.papertabs.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
@@ -22,6 +21,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 @Composable
 fun PaperIconButton(
@@ -44,7 +44,7 @@ fun PaperIconButton(
             }
             .paperPress(enabled = enabled, pressScale = 0.88f, onClick = onClick)
             .clip(CircleShape)
-            .background(if (selected) PaperPalette.AccentBg else PaperPalette.LineBoxFill)
+            .background(if (selected) PaperPalette.AccentBg else PaperPalette.CanvasWell)
             .paperBorder(
                 1.dp,
                 if (selected) PaperPalette.AccentTint.copy(alpha = 0.55f) else PaperPalette.CardBorder,
@@ -71,4 +71,4 @@ fun paperTextFieldColors(): TextFieldColors =
         unfocusedContainerColor = Color.Transparent
     )
 
-val PaperFieldShape = RoundedCornerShape(16.dp)
+val PaperFieldShape = RoundedCornerShape(PaperTokens.CornerMedium)

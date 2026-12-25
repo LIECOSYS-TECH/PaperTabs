@@ -1,23 +1,20 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
-import xyz.liecosys.papertabs.ui.security.ignoreCoveredTouches
-import xyz.liecosys.papertabs.ui.components.paperBorder
-import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -25,11 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import xyz.liecosys.papertabs.ui.components.PaperButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,25 +33,51 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import xyz.liecosys.papertabs.ui.security.BiometricHelper
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import java.util.concurrent.TimeUnit
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
 import xyz.liecosys.papertabs.ui.components.MorphIcon
-import xyz.liecosys.papertabs.ui.components.paperPress
-import xyz.liecosys.papertabs.ui.components.paperButtonSurface
-import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
+import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.momentText
+import xyz.liecosys.papertabs.ui.components.paperBorder
+import xyz.liecosys.papertabs.ui.components.paperButtonSurface
+import xyz.liecosys.papertabs.ui.components.paperPageWidth
+import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.components.screenInsets
+import xyz.liecosys.papertabs.ui.security.BiometricHelper
+import xyz.liecosys.papertabs.ui.security.ignoreCoveredTouches
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import java.util.concurrent.TimeUnit
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
+
+internal sealed interface TrashLeaves {
+    data class SelfDestructs(val at: Long) : TrashLeaves
+    data class InDays(val days: Int) : TrashLeaves
+}
+
+internal fun trashLeaves(note: NoteEntity, retentionDays: Int, now: Long): TrashLeaves {
+    val deletedAt = note.deletedAt ?: now
+    val destructAt = note.destructAt
+    if (destructAt != null && destructAt < deletedAt + TimeUnit.DAYS.toMillis(retentionDays.toLong())) {
+        return TrashLeaves.SelfDestructs(destructAt)
+    }
+    val elapsed = TimeUnit.MILLISECONDS.toDays((now - deletedAt).coerceAtLeast(0L)).toInt()
+    return TrashLeaves.InDays((retentionDays - elapsed).coerceAtLeast(0))
+}
 
 @Composable
 fun TrashScreen(
@@ -74,7 +95,8 @@ fun TrashScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(PaperPalette.BoardCanvas)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(screenInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .paperPageWidth()
     ) {
         Row(
             modifier = Modifier
@@ -85,8 +107,8 @@ fun TrashScreen(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
                     .paperPress(pressScale = 0.92f, onClick = onNavigateBack)
+                    .clip(CircleShape)
                     .paperButtonSurface()
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -145,7 +167,12 @@ fun TrashScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = 16.dp + screenInsets().asPaddingValues().calculateBottomPadding()
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -168,20 +195,15 @@ fun TrashScreen(
                             item.sortedLines().firstOrNull { it.text.isNotBlank() }?.text.orEmpty()
                         }
                     }
-                    val daysLeft = remember(item.note.deletedAt) {
-                        val deletedAt = item.note.deletedAt ?: System.currentTimeMillis()
-                        val elapsedDays = TimeUnit.MILLISECONDS.toDays(
-                            (System.currentTimeMillis() - deletedAt).coerceAtLeast(0L)
-                        )
-                        (30L - elapsedDays).coerceIn(1L, 30L)
-                    }
+                    val now = System.currentTimeMillis()
+                    val leaves = trashLeaves(item.note, trashRetentionDays, now)
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(PaperTokens.CornerMedium))
                             .background(cardColor)
-                            .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(18.dp))
+                            .paperBorder(1.dp, PaperPalette.edgeOf(cardColor), RoundedCornerShape(PaperTokens.CornerMedium))
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -220,7 +242,11 @@ fun TrashScreen(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Deletes in ${daysLeft}d",
+                                text = when {
+                                    leaves is TrashLeaves.SelfDestructs -> stringResource(R.string.self_destructs, momentText(context, leaves.at))
+                                    leaves is TrashLeaves.InDays && leaves.days > 0 -> stringResource(R.string.deletes_in_days, leaves.days)
+                                    else -> stringResource(R.string.deletes_today)
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 12.sp,
                                     color = PaperPalette.MutedOliveTaupe
@@ -233,8 +259,6 @@ fun TrashScreen(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(PaperPalette.ChecklistActiveBg)
                                 .paperPress(pressScale = 0.88f) {
                                     val doRestore = {
                                         viewModel.restoreFromTrash(item.note.id)
@@ -265,7 +289,9 @@ fun TrashScreen(
                                     } else {
                                         doRestore()
                                     }
-                                },
+                                }
+                                .clip(CircleShape)
+                                .background(PaperPalette.ChecklistActiveBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -281,11 +307,11 @@ fun TrashScreen(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(PaperPalette.DeleteIconBg)
                                 .paperPress(pressScale = 0.88f) {
                                     pendingDeleteNote = item.note.id to isLocked
-                                },
+                                }
+                                .clip(CircleShape)
+                                .background(PaperPalette.DeleteIconBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -304,7 +330,7 @@ fun TrashScreen(
     if (showEmptyTrashConfirm) {
         val anyLockedInTrash = uiState.trashedNotes.any { it.note.isLocked }
         PaperAlertDialog(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = { showEmptyTrashConfirm = false },
@@ -367,7 +393,7 @@ fun TrashScreen(
 
     pendingDeleteNote?.let { (targetId, isLockedTarget) ->
         PaperAlertDialog(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(PaperTokens.CornerLarge),
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
             onDismissRequest = { pendingDeleteNote = null },

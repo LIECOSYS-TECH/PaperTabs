@@ -5,5 +5,5 @@ object AppStorage {
     const val DATABASE_NAME = "papertabs_local.db"
     const val PREFS_NAME = "papertabs_prefs"
     const val WIDGET_PREFS_NAME = "papertabs_widget_prefs"
-    const val SNOOZE_PREFS_NAME = "papertabs_snoozes"
+    const val OLD_SNOOZE_PREFS_NAME = "papertabs_snoozes"
 }

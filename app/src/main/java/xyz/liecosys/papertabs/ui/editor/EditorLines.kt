@@ -1,19 +1,19 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
-import xyz.liecosys.papertabs.ui.components.PaperKeyboard
-import androidx.compose.runtime.SideEffect
+import android.content.res.Resources
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.verticalDrag
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -51,6 +52,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -59,10 +61,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,7 +70,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
@@ -81,19 +81,22 @@ import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.ui.components.CursorKeeper
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperCheckbox
 import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.awaitHold
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 private const val ITEMS_ABOVE_LINES = 1
 private const val MIN_EDGE_SPEED = 0.25f
@@ -101,46 +104,22 @@ private const val KEY_HEADER = "header"
 private const val KEY_FOOTER = "footer"
 private const val FOCUS_TIMEOUT_MS = 1_500L
 
-internal class LineField(text: String) {
-    val focus = FocusRequester()
-    var value by mutableStateOf(TextFieldValue(text, TextRange(text.length)))
-        private set
-    private var lastModelText = text
-    private val typed = ArrayDeque<String>()
-
-    fun type(next: TextFieldValue) {
-        if (next.text != value.text) typed.addLast(next.text)
-        value = next
-    }
-
-    fun place(text: String, cursor: Int) {
-        typed.clear()
-        value = TextFieldValue(text, TextRange(cursor.coerceIn(0, text.length)))
-    }
-
-    fun follow(modelText: String) {
-        if (modelText == lastModelText) return
-        lastModelText = modelText
-        val index = typed.lastIndexOf(modelText)
-        if (index >= 0) {
-            repeat(index + 1) { typed.removeFirst() }
-        } else if (modelText != value.text) {
-            place(modelText, modelText.length)
-        } else {
-            typed.clear()
-        }
-    }
-}
-
 internal class EditorLinesController(
     private val viewModel: NoteEditorViewModel,
     val list: LazyListState,
     private val scope: CoroutineScope,
     private val haptics: HapticFeedback,
+    private val resources: Resources,
     private val edgePx: Float,
     private val maxScrollPerSecond: Float,
     private val clearancePx: Float
-) {
+) : CursorKeeper {
+    val titleFocus = FocusRequester()
+    var isTitleFocused by mutableStateOf(false)
+    var isKeyboardOpen: () -> Boolean = { false }
+    var flashingKey by mutableStateOf<Long?>(null)
+        private set
+    val flash = Animatable(0f)
     val fields = mutableStateMapOf<Long, LineField>()
     var draggingKey by mutableStateOf<Long?>(null)
         private set
@@ -149,6 +128,37 @@ internal class EditorLinesController(
     private var dragged = 0f
 
     private val lines get() = viewModel.uiState.value.lines
+
+    val isTyping get() = (focusedKey != null || isTitleFocused) && isKeyboardOpen()
+
+    override fun keep() {
+        if (!isTyping) return viewModel.forgetCursor()
+        val key = focusedKey
+        viewModel.keepCursor(key, key?.let { fields[it] }?.value?.selection?.end ?: 0)
+    }
+
+    override fun giveBack() {
+        if (viewModel.putCursorBack()) runCatching { titleFocus.requestFocus() }
+    }
+
+    fun undo() = viewModel.undo(withCursor = isTyping)
+
+    fun redo() = viewModel.redo(withCursor = isTyping)
+
+    suspend fun showChange(change: ShownChange) {
+        val key = change.key
+        if (key == null) {
+            list.animateScrollToItem(0)
+            return
+        }
+        val row = rowOf(key)
+        val height = list.layoutInfo.viewportSize.height
+        if (row == null || row.offset < 0 || row.offset + minOf(row.size, height / 3) > height) scrollTo(key)
+        flashingKey = key
+        flash.snapTo(0.25f)
+        flash.animateTo(0f, tween(durationMillis = 500))
+        flashingKey = null
+    }
 
     private fun buzz(type: HapticFeedbackType) {
         if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(type)
@@ -162,39 +172,21 @@ internal class EditorLinesController(
         return row.offset < info.viewportEndOffset && row.offset + row.size > 0
     }
 
-    fun type(line: EditableLine, field: LineField, next: TextFieldValue) {
-        if (line.lineType != NoteLineEntity.TYPE_TEXT && next.text.contains('\n')) {
-            enterInList(line, field, next.text)
-            return
-        }
-        val before = field.value.text
-        field.type(next)
-        if (next.text != before) {
-            viewModel.updateLineText(line.clientKey, next.text)
-            bringBack(line.clientKey)
-        }
+    fun type(key: Long, field: LineField, next: TextFieldValue) {
+        if (viewModel.type(key, field, next)) bringBack(key)
     }
 
-    private fun enterInList(line: EditableLine, field: LineField, text: String) {
-        if (viewModel.uiState.value.pendingFocusKey != null) return
-        val first = text.substringBefore('\n')
-        field.place(first, first.length)
-        viewModel.handleListLineInput(line.clientKey, text)
-    }
+    fun backspaceAtStart(key: Long, field: LineField): Boolean =
+        viewModel.backspaceAtLineStart(key, field.isSettled)
 
-    fun onKey(line: EditableLine, field: LineField, event: KeyEvent): Boolean {
-        if (event.type != KeyEventType.KeyDown) return false
-        if (event.key == Key.Enter && line.lineType != NoteLineEntity.TYPE_TEXT) {
-            val current = field.value
-            val at = current.selection.start.coerceIn(0, current.text.length)
-            enterInList(line, field, current.text.substring(0, at) + "\n" + current.text.substring(at))
-            return true
+    fun onKey(line: EditableLine, field: LineField, event: KeyEvent): Boolean = viewModel.onLineKey(line, field, event)
+
+    fun onShortcut(event: KeyEvent): Boolean {
+        val shortcut = event.undoShortcut() ?: return false
+        if (event.type == KeyEventType.KeyDown) {
+            if (shortcut == UndoShortcut.Undo) undo() else redo()
         }
-        if (event.key == Key.Backspace && field.value.text.isEmpty() && lines.size > 1) {
-            viewModel.removeEmptyLineOnBackspace(line.clientKey)
-            return true
-        }
-        return false
+        return true
     }
 
     fun toggleChecked(key: Long) {
@@ -202,7 +194,19 @@ internal class EditorLinesController(
         viewModel.toggleLineChecked(key)
     }
 
-    fun cycleType(key: Long) = viewModel.cycleLineType(key)
+    fun changeType(key: Long) {
+        if (!viewModel.cycleLineType(key)) return
+        PaperSonarController.show(
+            message = resources.getString(R.string.line_now_plain),
+            actionLabel = resources.getString(R.string.join_lines),
+            onAction = { viewModel.joinPlainLines(key) },
+            key = "line-type"
+        )
+    }
+
+    fun cycleFocusedType() {
+        focusedKey?.let(::changeType)
+    }
 
     private fun bringBack(key: Long) {
         if (rowOf(key)?.let(::isInView) == true) return
@@ -223,25 +227,17 @@ internal class EditorLinesController(
         }
     }
 
-    suspend fun focusPending() {
+    suspend fun bringPendingIntoReach(key: Long) {
+        if (rowOf(key)?.let(::isInView) != true && fields[key] == null) scrollTo(key)
+        delay(FOCUS_TIMEOUT_MS)
+        if (viewModel.uiState.value.pendingFocusKey == key) viewModel.clearPendingFocus()
+    }
+
+    suspend fun landFocus(key: Long, field: LineField) {
         val state = viewModel.uiState.value
-        val key = state.pendingFocusKey ?: return
-        try {
-            if (rowOf(key)?.let(::isInView) != true && fields[key] == null) scrollTo(key)
-            val field = fields[key] ?: withTimeoutOrNull(FOCUS_TIMEOUT_MS) {
-                snapshotFlow { fields[key] }.filterNotNull().first()
-            } ?: return
-            val text = lines.firstOrNull { it.clientKey == key }?.text ?: return
-            field.place(text, if (state.pendingFocusAtEnd) text.length else 0)
-            var focused = runCatching { field.focus.requestFocus() }.getOrDefault(false)
-            repeat(3) {
-                if (focused) return@repeat
-                withFrameNanos { }
-                focused = runCatching { field.focus.requestFocus() }.getOrDefault(false)
-            }
-        } finally {
-            if (viewModel.uiState.value.pendingFocusKey == key) viewModel.clearPendingFocus()
-        }
+        if (state.pendingFocusKey != key) return
+        field.takeFocus(viewModel.lineText(key) ?: return, state.pendingFocusOffset)
+        if (viewModel.uiState.value.pendingFocusKey == key) viewModel.clearPendingFocus()
     }
 
     suspend fun keepFocusedRowClear() {
@@ -350,10 +346,11 @@ internal fun rememberEditorLinesController(viewModel: NoteEditorViewModel): Edit
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val resources = LocalResources.current
     val density = LocalDensity.current
     return remember(viewModel) {
         with(density) {
-            EditorLinesController(viewModel, list, scope, haptics, 56.dp.toPx(), 900.dp.toPx(), 28.dp.toPx())
+            EditorLinesController(viewModel, list, scope, haptics, resources, 56.dp.toPx(), 900.dp.toPx(), 28.dp.toPx())
         }
     }
 }
@@ -369,9 +366,11 @@ internal fun EditorLines(
     val numbers = remember(lines) { lineNumbers(lines) }
     val pendingKey = state.value.pendingFocusKey
     LaunchedEffect(pendingKey) {
-        if (pendingKey != null) controller.focusPending()
+        if (pendingKey != null) controller.bringPendingIntoReach(pendingKey)
     }
     LaunchedEffect(controller) { controller.keepFocusedRowClear() }
+    val change = state.value.shownChange
+    LaunchedEffect(change) { if (change != null) controller.showChange(change) }
     val shownLines = remember { arrayOf(lines) }
     SideEffect {
         if (shownLines[0] !== lines) {
@@ -381,8 +380,8 @@ internal fun EditorLines(
     }
     LazyColumn(
         state = controller.list,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 140.dp),
-        modifier = Modifier.fillMaxSize()
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 72.dp),
+        modifier = Modifier.fillMaxSize().onPreviewKeyEvent(controller::onShortcut)
     ) {
         item(key = KEY_HEADER, contentType = KEY_HEADER) { header() }
         itemsIndexed(lines, key = { _, line -> line.clientKey }, contentType = { _, _ -> "line" }) { index, line ->
@@ -391,6 +390,7 @@ internal fun EditorLines(
                 number = numbers[index],
                 isOnlyLine = lines.size == 1,
                 isDragging = controller.draggingKey == line.clientKey,
+                focusAt = if (pendingKey == line.clientKey) state.value.pendingFocusOffset else null,
                 controller = controller
             )
         }
@@ -412,11 +412,14 @@ private fun LazyItemScope.EditorLineRow(
     number: Int,
     isOnlyLine: Boolean,
     isDragging: Boolean,
+    focusAt: Int?,
     controller: EditorLinesController
 ) {
     val key = line.clientKey
     val field = remember(key) { LineField(line.text) }
     remember(field, line.text) { line.text.also(field::follow) }
+    val shown = field.value
+    SideEffect { field.onDrawn(shown, line.text) }
     DisposableEffect(key) {
         controller.fields[key] = field
         onDispose { if (controller.fields[key] === field) controller.fields.remove(key) }
@@ -481,8 +484,9 @@ private fun LazyItemScope.EditorLineRow(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(PaperPalette.LineBoxFill)
+                .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+                .background(PaperPalette.NoteWell)
+                .drawBehind { if (controller.flashingKey == key) drawRect(PaperPalette.AccentTint.copy(alpha = controller.flash.value)) }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -499,10 +503,10 @@ private fun LazyItemScope.EditorLineRow(
                     )
                 }
                 val isDone = line.isChecklist && line.isChecked
-                PaperKeyboard {
+                PaperKeyboard(onBackspaceAtStart = { controller.backspaceAtStart(key, field) }) {
                     BasicTextField(
-                        value = field.value,
-                        onValueChange = { controller.type(line, field, it) },
+                        value = shown,
+                        onValueChange = { controller.type(key, field, it) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 15.sp,
@@ -526,8 +530,17 @@ private fun LazyItemScope.EditorLineRow(
                 }
             }
 
+            LaunchedEffect(focusAt) {
+                if (focusAt != null) controller.landFocus(key, field)
+            }
+
             Spacer(modifier = Modifier.width(6.dp))
-            LineTypeButton(line.lineType, onClick = { controller.cycleType(key) })
+            LineTypeButton(
+                line.lineType,
+                onClick = {
+                    controller.changeType(key)
+                }
+            )
         }
     }
 }
@@ -575,9 +588,9 @@ private fun LineTypeButton(lineType: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(28.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(background)
-            .paperPress(pressScale = 0.86f, onClick = onClick),
+            .paperPress(pressScale = 0.86f, onClick = onClick)
+            .clip(RoundedCornerShape(PaperTokens.CornerSmall))
+            .background(background),
         contentAlignment = Alignment.Center
     ) {
         MorphIcon(

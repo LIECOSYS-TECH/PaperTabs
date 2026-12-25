@@ -7,14 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 object BrandColors {
@@ -47,20 +44,13 @@ fun brandText(text: String, night: Boolean): AnnotatedString = buildAnnotatedStr
 }
 
 @Composable
-fun rememberNightTheme(): Boolean {
-    val context = LocalContext.current
-    val mode by FontStyleStore.themeMode.collectAsStateWithLifecycle()
-    return remember(mode, context) { PaperPalette.isDarkThemeActive(context, mode) }
-}
-
-@Composable
 fun BrandText(
     text: String,
     modifier: Modifier = Modifier,
     style: TextStyle = TextStyle.Default,
     color: Color = PaperPalette.PrimaryInk
 ) {
-    val night = rememberNightTheme()
+    val night = PaperPalette.isDarkMode
     Text(
         text = remember(text, night) { brandText(text, night) },
         modifier = modifier,

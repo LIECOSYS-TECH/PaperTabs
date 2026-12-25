@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.security
 
+import xyz.liecosys.papertabs.data.TextLimits
 import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
@@ -265,25 +266,25 @@ class BackupCryptoManagerTest {
     @Test
     fun export_rejectsOversizedTitleLineAndFolderName() {
         val longTitle = NoteWithLines(
-            NoteEntity(id = 1L, title = "t".repeat(BackupCryptoManager.MAX_TITLE_CHARS + 1), colorHex = PaperPalette.DefaultColorHex),
+            NoteEntity(id = 1L, title = "t".repeat(TextLimits.TITLE + 1), colorHex = PaperPalette.DefaultColorHex),
             emptyList()
         )
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(TooLongForBackup::class.java) {
             BackupCryptoManager.encryptBackup(listOf(longTitle), passphrase, emptyList(), null)
         }
 
         val longLine = NoteWithLines(
             NoteEntity(id = 2L, title = "ok", colorHex = PaperPalette.DefaultColorHex),
-            listOf(NoteLineEntity(id = 1, noteId = 2, text = "x".repeat(BackupCryptoManager.MAX_LINE_CHARS + 1)))
+            listOf(NoteLineEntity(id = 1, noteId = 2, text = "x".repeat(TextLimits.LINE + 1)))
         )
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(TooLongForBackup::class.java) {
             BackupCryptoManager.encryptBackup(listOf(longLine), passphrase, emptyList(), null)
         }
 
         val longFolder = listOf(
-            FolderEntity(id = 1L, name = "f".repeat(BackupCryptoManager.MAX_FOLDER_NAME_CHARS + 1), parentId = null, sortOrder = 0, createdAt = 0L)
+            FolderEntity(id = 1L, name = "f".repeat(TextLimits.FOLDER + 1), parentId = null, sortOrder = 0, createdAt = 0L)
         )
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(TooLongForBackup::class.java) {
             BackupCryptoManager.encryptBackup(emptyList(), passphrase, longFolder, null)
         }
     }

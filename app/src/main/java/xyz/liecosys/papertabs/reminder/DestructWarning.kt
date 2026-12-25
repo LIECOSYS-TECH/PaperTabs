@@ -1,99 +1,97 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.reminder
 
-import android.Manifest
-import android.app.NotificationManager
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.text.format.DateUtils
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import xyz.liecosys.papertabs.MainActivity
+import xyz.liecosys.papertabs.OwnIntents
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.local.NoteEntity
-import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.ui.components.momentText
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 object DestructWarning {
-    private const val KEY_REBUILT = "destruct_warnings_ask_to_unlock"
-
     fun show(context: Context, note: NoteEntity) {
-        val canNotify = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!canNotify) return
-        NoteReminderScheduler.ensureNotificationChannel(context)
+        val destructAt = note.destructAt ?: return
+        if (!ReminderNotices.canShow(context, ReminderNotices.SELF_DESTRUCT)) return
+        ReminderNotices.ensureChannels(context)
         FontStyleStore.init(context)
 
-        val id = NoteReminderScheduler.destructWarnNotificationIdFor(note.id)
         val title = when {
-            note.isLocked && FontStyleStore.hideLockedTitles.value -> "Private Note"
-            note.isLocked -> "Locked note expires soon"
-            FontStyleStore.appLockEnabled.value -> "A note expires soon"
-            else -> "\"${note.title.trim().ifEmpty { "PaperTab" }}\" expires soon"
+            note.isLocked && FontStyleStore.hideLockedTitles.value -> context.getString(R.string.private_note)
+            note.isLocked -> context.getString(R.string.destruct_notice_locked)
+            FontStyleStore.appLockEnabled.value -> context.getString(R.string.destruct_notice_any)
+            else -> context.getString(
+                R.string.destruct_notice_named,
+                note.title.trim().ifEmpty { context.getString(R.string.app_name) }
+            )
         }
-        val destructAt = note.destructAt ?: return
-        val dateFlag = if (DateUtils.isToday(destructAt)) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
-        val moment = DateUtils.formatDateTime(context, destructAt, DateUtils.FORMAT_SHOW_TIME or dateFlag)
-        val notification = NotificationCompat.Builder(context, NoteReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_note)
+        val publicVersion = builder(context)
+            .setContentTitle(context.getString(R.string.destruct_notice_any))
+            .setContentText(context.getString(R.string.destruct_notice_public))
+            .build()
+        val notification = builder(context)
             .setContentTitle(title)
-            .setContentText(context.getString(R.string.destruct_warning_text, moment))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentText(context.getString(R.string.destruct_warning_text, momentText(context, destructAt)))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setLocalOnly(true)
+            .setPublicVersion(publicVersion)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-            .setContentIntent(openApp(context, id, MainActivity.EXTRA_NOTE_ID, note.id))
+            .setContentIntent(openApp(context, note.id, "warned") { putExtra(MainActivity.EXTRA_NOTE_ID, note.id) })
             .addAction(
-                NotificationCompat.Action.Builder(0, "Keep Note", keepNote(context, id, note))
+                NotificationCompat.Action.Builder(0, context.getString(R.string.keep_note), keepNote(context, note, destructAt))
                     .setAuthenticationRequired(true)
                     .build()
             )
             .build()
-        context.getSystemService(NotificationManager::class.java)?.notify(id, notification)
+        ReminderNotices.showDestruct(context, note.id, notification)
     }
 
-    private fun keepNote(context: Context, id: Int, note: NoteEntity): PendingIntent {
-        if (note.isLocked) return openApp(context, id + 1, MainActivity.EXTRA_KEEP_NOTE_ID, note.id)
-        val intent = Intent(context, ReminderActionReceiver::class.java).apply {
-            action = ReminderActionReceiver.ACTION_KEEP_DESTRUCT
-            putExtra(ReminderActionReceiver.EXTRA_NOTE_ID, note.id)
-            putExtra(ReminderActionReceiver.EXTRA_NOTIF_ID, id)
-        }
-        return PendingIntent.getBroadcast(
+    fun sayDeleted(context: Context, noteId: Long, destructAt: Long) {
+        FontStyleStore.init(context)
+        if (!FontStyleStore.tellsAfterDestruct.value) return
+        if (!ReminderNotices.canShow(context, ReminderNotices.SELF_DESTRUCT)) return
+        ReminderNotices.ensureChannels(context)
+        ReminderNotices.showDestruct(
             context,
-            id + 1,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            noteId,
+            builder(context)
+                .setContentTitle(context.getString(R.string.destruct_happened, momentText(context, destructAt)))
+                .setSilent(true)
+                .setAutoCancel(true)
+                .setContentIntent(openApp(context, noteId, "gone"))
+                .build()
         )
     }
 
-    private fun openApp(context: Context, requestCode: Int, extra: String, noteId: Long): PendingIntent =
+    private fun builder(context: Context) = NotificationCompat.Builder(context, ReminderNotices.SELF_DESTRUCT)
+        .setSmallIcon(R.drawable.ic_notification_note)
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setCategory(Notification.CATEGORY_ALARM)
+        .setLocalOnly(true)
+
+    private fun keepNote(context: Context, note: NoteEntity, destructAt: Long): PendingIntent =
+        if (note.isLocked) {
+            openApp(context, note.id, "keep") {
+                putExtra(MainActivity.EXTRA_KEEP_NOTE_ID, note.id)
+                putExtra(MainActivity.EXTRA_KEEP_TIME, destructAt)
+            }
+        } else {
+            ReminderAlert.button(context, note.id, ReminderActionReceiver.ACTION_KEEP_DESTRUCT, destructAt)
+        }
+
+    private fun openApp(context: Context, noteId: Long, kind: String, extras: Intent.() -> Unit = {}): PendingIntent =
         PendingIntent.getActivity(
             context,
-            requestCode,
-            Intent(context, MainActivity::class.java).apply {
+            0,
+            OwnIntents.mark(context, Intent(context, MainActivity::class.java)).apply {
+                data = NoteReminderScheduler.addressOf(noteId, kind)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(extra, noteId)
+                extras()
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
-    suspend fun rebuildShownOnce(context: Context, repository: NoteRepository) {
-        val prefs = context.getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_REBUILT, false)) return
-        val shown = context.getSystemService(NotificationManager::class.java)
-            ?.activeNotifications.orEmpty().map { it.id }.toSet()
-        if (shown.isNotEmpty()) {
-            repository.getNotesWithTimer()
-                .filter { NoteReminderScheduler.destructWarnNotificationIdFor(it.id) in shown }
-                .forEach { show(context, it) }
-        }
-        prefs.edit().putBoolean(KEY_REBUILT, true).apply()
-    }
 }

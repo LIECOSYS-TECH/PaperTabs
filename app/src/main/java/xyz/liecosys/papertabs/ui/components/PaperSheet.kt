@@ -1,12 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -16,20 +14,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -44,7 +44,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,37 +54,47 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
-private val DrawerEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
-private const val DRAWER_MS = 500
 private const val FLICK_DP_PER_MS = 0.4f
 private const val CLOSE_SHARE = 0.25f
 
-val LocalPaperSheets = staticCompositionLocalOf { false }
+enum class SheetExit { TapOutside, Swipe, Back }
+
+private const val HELD_GIVE_DP = 24f
 
 @Stable
 internal class SheetEntry(val id: Long) {
@@ -94,21 +103,95 @@ internal class SheetEntry(val id: Long) {
     var container by mutableStateOf(Color.Unspecified)
     var attached by mutableStateOf(true)
     var keepOnLock = false
-    var progress by mutableFloatStateOf(0f)
-    var requestClose: (() -> Unit)? = null
+    var isForTyping = false
+    var canDismiss: () -> Boolean = { true }
+    var onHeld: (SheetExit) -> Unit = {}
+    var tap: Tap? = null
+    val growth = Growth()
+    val panel = TapSource()
+    val host = TapHost(panel, standsIn = false)
+    var leavesDown = false
+    var speed = 0f
 }
 
 internal object PaperSheetRegistry {
+    private val open = CopyOnWriteArraySet<PaperSheetList>()
+
+    fun add(list: PaperSheetList) {
+        open.add(list)
+    }
+
+    fun remove(list: PaperSheetList) {
+        open.remove(list)
+    }
+
+    fun closeForLock() = open.forEach { it.closeForLock() }
+}
+
+private val sheetIds = AtomicLong(0)
+
+internal val LocalPaperSheets = staticCompositionLocalOf<PaperSheetList?> { null }
+
+internal interface CursorKeeper {
+    fun keep()
+    fun giveBack()
+}
+
+@Stable
+internal class FocusKeeper(private val isKeyboardOpen: () -> Boolean) : CursorKeeper {
+    private var here: FocusRequester? = null
+    private var kept: FocusRequester? = null
+
+    fun onFocus(field: FocusRequester, isFocused: Boolean) {
+        if (isFocused) here = field else if (here === field) here = null
+    }
+
+    override fun keep() {
+        kept = here.takeIf { isKeyboardOpen() }
+    }
+
+    override fun giveBack() {
+        kept?.let { runCatching { it.requestFocus() } }
+        kept = null
+    }
+}
+
+@Composable
+internal fun KeepCursorUnderSheets(keeper: CursorKeeper) {
+    val sheets = LocalPaperSheets.current ?: return
+    DisposableEffect(sheets, keeper) {
+        sheets.cursor = keeper
+        onDispose { if (sheets.cursor === keeper) sheets.cursor = null }
+    }
+}
+
+@Stable
+internal class PaperSheetList {
     val entries = mutableStateListOf<SheetEntry>()
-    private val ids = AtomicLong(0)
-    fun create() = SheetEntry(ids.incrementAndGet())
+    var cursor: CursorKeeper? = null
+    var clearFocus: () -> Unit = {}
+    private var isCovered = false
+
+    fun cover() {
+        if (isCovered) return
+        isCovered = true
+        cursor?.keep()
+        clearFocus()
+    }
+
+    fun uncover() {
+        if (!isCovered || entries.any { !it.isForTyping }) return
+        isCovered = false
+        cursor?.giveBack()
+    }
+
+    fun takesOver(tap: Tap?): Boolean =
+        tap?.host != null && !tap.host.standsIn && entries.none { it.panel === tap.host.panel && it.attached }
+
+    fun sourceOf(tap: Tap): TapSource? = if (takesOver(tap)) tap.host?.panel else tap.source
+
     fun closeForLock() {
         entries.filter { it.attached && !it.keepOnLock }.forEach { it.onDismiss() }
-    }
-    fun progress(): Float {
-        var p = 0f
-        for (e in entries) p = max(p, e.progress)
-        return p
     }
 }
 
@@ -117,17 +200,30 @@ fun PaperSheet(
     onDismissRequest: () -> Unit,
     containerColor: Color = Color.Unspecified,
     keepOnLock: Boolean = false,
+    canDismiss: () -> Boolean = { true },
+    onHeld: (SheetExit) -> Unit = { onDismissRequest() },
+    isForTyping: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val entry = remember { PaperSheetRegistry.create() }
+    val sheets = checkNotNull(LocalPaperSheets.current)
+    val entry = remember {
+        SheetEntry(sheetIds.incrementAndGet()).also { entry ->
+            entry.tap = LastTap.take()
+            entry.tap?.host?.panel?.heir = entry.growth
+        }
+    }
     SideEffect {
         entry.content = content
         entry.onDismiss = onDismissRequest
         entry.container = containerColor
         entry.keepOnLock = keepOnLock
+        entry.canDismiss = canDismiss
+        entry.onHeld = onHeld
     }
     DisposableEffect(Unit) {
-        PaperSheetRegistry.entries.add(entry)
+        entry.isForTyping = isForTyping
+        if (!isForTyping) sheets.cover()
+        sheets.entries.add(entry)
         onDispose { entry.attached = false }
     }
 }
@@ -136,59 +232,48 @@ fun PaperSheet(
 fun PaperSheetProvider(pill: Boolean = false, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val topInset = WindowInsets.statusBars.getTop(density)
-    CompositionLocalProvider(LocalPaperSheets provides true) {
+    val sheets = remember { PaperSheetList() }
+    DisposableEffect(sheets) {
+        PaperSheetRegistry.add(sheets)
+        onDispose { PaperSheetRegistry.remove(sheets) }
+    }
+    val focus = LocalFocusManager.current
+    SideEffect { sheets.clearFocus = { focus.clearFocus() } }
+    CompositionLocalProvider(LocalPaperSheets provides sheets) {
         Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val p = PaperSheetRegistry.progress()
-                        if (p > 0f) {
-                            val s = 1f - (16.dp.toPx() / max(size.width, 1f)) * p
-                            scaleX = s
-                            scaleY = s
-                            transformOrigin = TransformOrigin(0.5f, 0f)
-                            translationY = (14.dp.toPx() + topInset) * p
-                            shape = RoundedCornerShape(12.dp.toPx() * p)
-                            clip = true
-                        }
-                    }
-            ) { content() }
-            PaperSheetHost()
+            Box(Modifier.fillMaxSize()) { content() }
+            val top = sheets.entries.lastOrNull { it.attached }
+            for (e in sheets.entries.toList()) key(e.id) { SheetLayer(e, isTop = e === top, sheets) }
             if (pill) PaperSonarHost(Modifier.fillMaxSize())
         }
     }
 }
 
 @Composable
-private fun PaperSheetHost() {
-    val entries = PaperSheetRegistry.entries
-    for (e in entries.toList()) key(e.id) { SheetLayer(e) }
-    val top = entries.lastOrNull { it.attached }
-    BackHandler(enabled = top != null) { top?.requestClose?.invoke() }
-}
-
-@Composable
-private fun SheetLayer(entry: SheetEntry) {
+private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList) {
     val density = LocalDensity.current
     val dp = density.density
     val reduced = rememberReducedMotion()
-    val night = rememberNightTheme()
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     var panelH by remember { mutableIntStateOf(0) }
     var shown by remember { mutableStateOf(false) }
+    var isTyping by remember { mutableStateOf(entry.isForTyping) }
     val y = remember { Animatable(0f) }
     val fade = remember { Animatable(0f) }
     val raw = remember { floatArrayOf(0f) }
     val flags = remember { booleanArrayOf(false, false) }
+    val isHeld = remember { booleanArrayOf(false) }
 
     fun progress(): Float {
         if (!shown || panelH <= 0) return 0f
-        return 1f - y.value.coerceIn(0f, panelH.toFloat()) / panelH
+        val open = if (entry.growth.isSolid) 1f else entry.growth.share.value.coerceIn(0f, 1f)
+        return open * (1f - y.value.coerceIn(0f, panelH.toFloat()) / panelH)
     }
 
     fun display(r: Float): Float =
-        if (r >= 0f) r else -(max(0f, 8f * (ln(-r / dp + 1f) - 2f)) * dp)
+        if (r >= 0f && isHeld[0]) HELD_GIVE_DP * dp * (1f - exp(-r / (HELD_GIVE_DP * 3f * dp)))
+        else if (r >= 0f) r else -(max(0f, 8f * (ln(-r / dp + 1f) - 2f)) * dp)
 
     fun applyRaw(r: Float) {
         raw[0] = r
@@ -197,25 +282,32 @@ private fun SheetLayer(entry: SheetEntry) {
 
     fun beginDrag() {
         flags[0] = true
+        isHeld[0] = !entry.canDismiss()
         scope.launch(start = CoroutineStart.UNDISPATCHED) { y.stop() }
         raw[0] = max(y.value, 0f)
     }
 
-    fun requestClose() {
-        if (flags[1]) return
+    fun springBack() {
+        scope.launch { y.animateTo(0f, PaperMotion.sheetIn()) }
+    }
+
+    fun requestClose(exit: SheetExit, speed: Float = 0f) {
+        if (flags[1] || !entry.attached) return
+        if (!entry.canDismiss()) {
+            if (FontStyleStore.hapticsEnabled.value) haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            springBack()
+            entry.onHeld(exit)
+            return
+        }
         flags[1] = true
+        entry.leavesDown = exit == SheetExit.Swipe
+        entry.speed = speed
+        entry.onDismiss()
         scope.launch {
-            if (reduced) {
-                fade.animateTo(0f, tween(150))
-            } else {
-                y.animateTo(panelH.toFloat(), tween(DRAWER_MS, easing = DrawerEasing))
-            }
-            entry.onDismiss()
-            delay(48)
+            delay(64)
             if (entry.attached) {
                 flags[1] = false
-                if (reduced) fade.animateTo(1f, tween(150))
-                else y.animateTo(0f, tween(DRAWER_MS, easing = DrawerEasing))
+                springBack()
             }
         }
     }
@@ -226,16 +318,15 @@ private fun SheetLayer(entry: SheetEntry) {
         raw[0] = 0f
         val flick = velocityY / 1000f / dp > FLICK_DP_PER_MS
         if (r > 0f && (flick || r > panelH * CLOSE_SHARE)) {
-            requestClose()
+            requestClose(SheetExit.Swipe, max(velocityY, 0f))
         } else {
-            scope.launch { y.animateTo(0f, tween(DRAWER_MS, easing = DrawerEasing)) }
+            springBack()
         }
     }
 
-    SideEffect { entry.requestClose = ::requestClose }
-
-    LaunchedEffect(Unit) {
-        snapshotFlow { if (reduced) 0f else progress() }.collect { entry.progress = it }
+    PredictiveBackHandler(enabled = isTop) { progress ->
+        progress.collect { }
+        requestClose(SheetExit.Back)
     }
 
     LaunchedEffect(Unit) {
@@ -243,36 +334,58 @@ private fun SheetLayer(entry: SheetEntry) {
         if (!shown && entry.attached) {
             y.snapTo(0f)
             fade.snapTo(1f)
+            entry.growth.isShown = true
             shown = true
         }
     }
 
     LaunchedEffect(entry.attached, panelH > 0) {
+        val growth = entry.growth
         if (entry.attached) {
-            if (panelH > 0) {
-                if (reduced) {
-                    if (!shown) {
-                        fade.snapTo(0f)
-                        shown = true
-                    }
-                    if (fade.value < 1f && !flags[1]) fade.animateTo(1f, tween(150))
+            if (panelH == 0) return@LaunchedEffect
+            if (reduced) {
+                if (!shown) {
+                    fade.snapTo(0f)
+                    growth.isShown = true
+                    shown = true
+                }
+                if (fade.value < 1f && !flags[1]) fade.animateTo(1f, tween(150))
+                return@LaunchedEffect
+            }
+            if (!shown) {
+                val source = entry.tap?.let { sheets.sourceOf(it) }
+                val from = entry.panel.place?.let { source?.boundsIn(it) }
+                entry.panel.home = source
+                if (from != null) {
+                    if (sheets.takesOver(entry.tap)) growth.isSolid = true else source?.panel = growth
+                    growth.share.snapTo(0f)
+                    shown = true
+                    growth.open(from, PaperMotion.sheetIn())
                 } else {
-                    if (!shown) {
-                        y.snapTo(panelH.toFloat())
-                        shown = true
-                    }
-                    if (y.value != 0f && !flags[0] && !flags[1]) {
-                        y.animateTo(0f, tween(DRAWER_MS, easing = DrawerEasing))
-                    }
+                    y.snapTo(panelH.toFloat())
+                    growth.isShown = true
+                    shown = true
                 }
             }
+            if (growth.share.value < 1f) growth.finish(PaperMotion.sheetIn())
+            if (y.value != 0f && !flags[0] && !flags[1]) y.animateTo(0f, PaperMotion.sheetIn())
         } else {
-            if (shown && !flags[1]) {
-                if (reduced) fade.animateTo(0f, tween(150))
-                else y.animateTo(max(panelH.toFloat(), y.value), tween(DRAWER_MS, easing = DrawerEasing))
+            val heir = entry.panel.heir?.takeIf { !it.isShown }
+            val end = entry.panel.place?.takeIf { it.isAttached }?.let { entry.panel.home?.boundsIn(it) }
+            when {
+                heir != null -> withTimeoutOrNull(300) { snapshotFlow { heir.isShown }.first { it } }
+                !shown -> Unit
+                reduced -> fade.animateTo(0f, tween(150))
+                end != null && !entry.leavesDown -> growth.fold(end, PaperMotion.sheetOut())
+                else -> y.animateTo(panelH + 1f, PaperMotion.sheetOut(), initialVelocity = entry.speed)
             }
-            PaperSheetRegistry.entries.remove(entry)
+            entry.panel.home?.let { if (it.panel === growth) it.panel = null }
+            sheets.entries.remove(entry)
+            sheets.uncover()
         }
+    }
+    DisposableEffect(entry) {
+        onDispose { entry.panel.home?.let { if (it.panel === entry.growth) it.panel = null } }
     }
 
     val connection = remember(reduced) {
@@ -315,25 +428,26 @@ private fun SheetLayer(entry: SheetEntry) {
 
     val ink = PaperPalette.PrimaryInk
     val container = if (entry.container == Color.Unspecified) PaperPalette.BoardCanvas else entry.container
-    val borderColor = if (night) Color(0xFF303237) else Color(0xFFD0D3D8)
-    val topShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    val borderDp = with(density) { max(1, dp.roundToInt()).toDp() }
+    val borderColor = PaperPalette.SheetEdge
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxPanel = maxHeight * 0.9f
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = if (reduced) fade.value else progress() * 0.4f / 0.4f }
-                .background(ink.copy(alpha = 0.4f))
-                .pointerInput(Unit) { detectTapGestures { requestClose() } }
+                .graphicsLayer { alpha = if (reduced) fade.value else progress() }
+                .background(PaperPalette.Scrim)
+                .then(
+                    if (entry.attached) Modifier.pointerInput(Unit) { detectTapGestures { requestClose(SheetExit.TapOutside) } } else Modifier
+                )
         )
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .widthIn(max = 640.dp)
                 .fillMaxWidth()
-                .imePadding()
+                .onFocusChanged { if (it.hasFocus) isTyping = true }
+                .then(if (isTyping) Modifier.imePadding() else Modifier)
                 .graphicsLayer {
                     translationY = if (reduced) 0f else y.value
                     alpha = if (!shown) 0f else if (reduced) fade.value else 1f
@@ -351,9 +465,8 @@ private fun SheetLayer(entry: SheetEntry) {
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxPanel)
-                    .clip(topShape)
-                    .background(container)
-                    .border(borderDp, borderColor, topShape)
+                    .onPlaced { entry.panel.place = it }
+                    .growing(entry.growth, container, borderColor, PaperTokens.CornerLarge, bottomCorner = 0.dp, below = 48.dp)
                     .navigationBarsPadding()
             ) {
                 Box(
@@ -361,10 +474,10 @@ private fun SheetLayer(entry: SheetEntry) {
                         .align(Alignment.CenterHorizontally)
                         .padding(top = 10.dp, bottom = 4.dp)
                         .size(40.dp, 6.dp)
-                        .background(borderColor, RoundedCornerShape(50))
+                        .background(PaperPalette.SheetHandle, RoundedCornerShape(50))
                 )
                 Column(Modifier.weight(1f, fill = false)) {
-                    CompositionLocalProvider(LocalContentColor provides ink) {
+                    CompositionLocalProvider(LocalContentColor provides ink, LocalTapHost provides entry.host) {
                         entry.content.invoke(this)
                     }
                 }
@@ -382,15 +495,17 @@ fun PaperAlertDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(PaperTokens.CornerLarge),
     containerColor: Color = Color.Unspecified,
     iconContentColor: Color = Color.Unspecified,
     titleContentColor: Color = Color.Unspecified,
     textContentColor: Color = Color.Unspecified,
     tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
-    keepOnLock: Boolean = false
+    keepOnLock: Boolean = false,
+    canDismiss: () -> Boolean = { true },
+    onHeld: (SheetExit) -> Unit = { onDismissRequest() }
 ) {
-    if (!LocalPaperSheets.current) {
+    if (LocalPaperSheets.current == null) {
         AlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = confirmButton,
@@ -409,7 +524,7 @@ fun PaperAlertDialog(
         return
     }
     val ink = PaperPalette.PrimaryInk
-    PaperSheet(onDismissRequest, containerColor, keepOnLock) {
+    PaperSheet(onDismissRequest, containerColor, keepOnLock, canDismiss, onHeld) {
         Column(
             modifier
                 .fillMaxWidth()
@@ -435,19 +550,12 @@ fun PaperAlertDialog(
                 CompositionLocalProvider(
                     LocalContentColor provides (if (textContentColor == Color.Unspecified) ink else textContentColor)
                 ) {
-                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { text() }
+                    }
                 }
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                dismissButton?.invoke()
-                confirmButton()
-            }
+            SheetButtons(Modifier.padding(top = 20.dp), dismissButton, confirmButton)
         }
     }
 }
@@ -458,11 +566,11 @@ fun PaperDatePickerDialog(
     confirmButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(PaperTokens.CornerLarge),
     containerColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    if (!LocalPaperSheets.current) {
+    if (LocalPaperSheets.current == null) {
         DatePickerDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = confirmButton,
@@ -475,17 +583,12 @@ fun PaperDatePickerDialog(
     }
     PaperSheet(onDismissRequest, containerColor) {
         Column(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-            content()
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                dismissButton?.invoke()
-                confirmButton()
-            }
+            Column(
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content
+            )
+            SheetButtons(Modifier.padding(horizontal = 24.dp), dismissButton, confirmButton)
         }
     }
 }
@@ -494,12 +597,25 @@ fun PaperDatePickerDialog(
 fun PaperMenuSheet(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(PaperTokens.CornerLarge),
     containerColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!expanded) return
     PaperSheet(onDismissRequest, containerColor) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) { content() }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) { content() }
+    }
+}
+
+@Composable
+private fun SheetButtons(modifier: Modifier, dismiss: (@Composable () -> Unit)?, confirm: @Composable () -> Unit) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        dismiss?.invoke()
+        confirm()
     }
 }

@@ -1,12 +1,18 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.repository
 
+import xyz.liecosys.papertabs.widget.WidgetTextRenderer
+import xyz.liecosys.papertabs.ui.board.RestoreChoice
+import xyz.liecosys.papertabs.data.security.BackupNoteDto
+import xyz.liecosys.papertabs.data.cleanLine
+import xyz.liecosys.papertabs.data.TextLimits
 import kotlinx.coroutines.NonCancellable
 import xyz.liecosys.papertabs.data.security.LockedKeyException
 import android.content.Context
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.LongText
+import xyz.liecosys.papertabs.data.local.NoteInFolder
 import xyz.liecosys.papertabs.data.local.OversizedLine
 import xyz.liecosys.papertabs.data.local.VaultCanaryEntity
 import xyz.liecosys.papertabs.data.local.WideRows
@@ -25,7 +31,11 @@ import xyz.liecosys.papertabs.data.security.DecryptResult
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import java.time.ZoneId
+import xyz.liecosys.papertabs.reminder.DestructWarning
 import xyz.liecosys.papertabs.reminder.NoteReminderScheduler
+import xyz.liecosys.papertabs.reminder.ReminderNotices
+import xyz.liecosys.papertabs.reminder.ReminderPlan
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -38,12 +48,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.withContext
 
+class NewNote(
+    val title: String,
+    val lines: List<NoteRepository.QuickCaptureLineInput>,
+    val colorHex: String? = null
+)
+
+enum class NotesGo { ToUnfiled, ToParent, ToTrash }
+
 class NoteRepository(
     private val database: PaperTabsDatabase,
     private val noteDao: NoteDao,
     private val appContext: Context
 ) {
     val saves = SaveTracker()
+    val drafts = QuickDrafts(noteDao, appContext)
+
+    fun text(id: Int, vararg args: Any): String = appContext.getString(id, *args)
 
     private val vault: NoteCryptoVault by lazy { NoteCryptoVault.getInstance(appContext) }
 
@@ -126,6 +147,11 @@ class NoteRepository(
         runCatching { splitOversizedLines() }.onSuccess { allShort ->
             if (allShort) prefs.edit().putBoolean(KEY_LINES_ARE_SHORT, true).apply()
         }
+    }
+
+    suspend fun tidyUp() = withContext(Dispatchers.IO) {
+        runCatching { noteDao.deleteBlankNotes(System.currentTimeMillis() - BLANK_NOTE_MS) }
+        runCatching { noteDao.forgetMissingFolders() }
     }
 
     suspend fun fillNewFields() = withContext(Dispatchers.Default) {
@@ -263,10 +289,6 @@ class NoteRepository(
         noteDao.isNoteLocked(noteId) ?: false
     }
 
-    suspend fun getUnlockedNotesOnce(): List<NoteWithLines> = withContext(Dispatchers.Default) {
-        decryptNotes(noteDao.getUnlockedNotesWithLinesOnce())
-    }
-
     suspend fun getNoteWithLines(noteId: Long): NoteWithLines? = withContext(Dispatchers.Default) {
         noteDao.getNoteWithLines(noteId)?.let { decryptNote(it) }
     }
@@ -281,13 +303,13 @@ class NoteRepository(
 
     suspend fun getNoteRow(noteId: Long): NoteEntity? = noteDao.getNote(noteId)
 
-    suspend fun createNewNote(): Long = withContext(Dispatchers.IO) {
+    private suspend fun existingFolder(folderId: Long?): Long? = folderId?.takeIf { noteDao.getFolderById(it) != null }
+
+    suspend fun createNewNote(folderId: Long? = null): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val nextOrder = noteDao.getNextSortOrder()
         val newNote = NoteEntity(
             title = "",
             colorHex = FontStyleStore.defaultNoteColor.value,
-            sortOrder = nextOrder,
             createdAt = now,
             updatedAt = now
         )
@@ -298,8 +320,13 @@ class NoteRepository(
             isChecked = false,
             lineOrder = 0
         )
-        val newId = noteDao.insertNoteWithLines(newNote, listOf(initialLine))
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        val newId = database.withTransaction {
+            noteDao.insertNoteWithLines(
+                newNote.copy(sortOrder = noteDao.getFirstSortOrder(), folderId = existingFolder(folderId)),
+                listOf(initialLine)
+            )
+        }
+        PaperNoteWidgetUpdater.request(appContext)
         newId
     }
 
@@ -313,62 +340,46 @@ class NoteRepository(
         title: String,
         lines: List<QuickCaptureLineInput>,
         colorHex: String
-    ): Long = withContext(Dispatchers.Default) {
-        val cleanTitle = title.trim().take(MAX_QUICK_CAPTURE_TITLE_CHARS)
-        val boundedLines = lines.take(MAX_QUICK_CAPTURE_LINES).map {
-            it.copy(text = it.text.take(MAX_QUICK_CAPTURE_CHARS))
+    ): Long = importNotes(listOf(NewNote(title.trim(), lines, colorHex)), null).single()
+
+    suspend fun importNotes(notes: List<NewNote>, folderId: Long?): List<Long> = withContext(Dispatchers.Default) {
+        if (notes.isEmpty()) return@withContext emptyList()
+        val ids = database.withTransaction {
+            val folder = existingFolder(folderId)
+            val firstOrder = noteDao.getFirstSortOrder() - notes.size + 1
+            notes.mapIndexed { index, note -> insertWritten(note, folder, firstOrder + index) }
         }
-        val newId = database.withTransaction {
-            val now = System.currentTimeMillis()
-            val nextOrder = noteDao.getNextSortOrder()
-            val newNote = NoteEntity(
-                title = "",
-                colorHex = colorHex,
-                sortOrder = nextOrder,
-                createdAt = now,
-                updatedAt = now
-            )
-            val id = noteDao.insertNoteWithLines(newNote, emptyList())
-            val lineEntities = if (boundedLines.isEmpty()) {
-                listOf(
-                    NoteLineEntity(
-                        noteId = id,
-                        text = "",
-                        isChecklist = false,
-                        isChecked = false,
-                        lineOrder = 0,
-                        lineType = NoteLineEntity.TYPE_TEXT
-                    )
-                )
-            } else {
-                boundedLines.mapIndexed { idx, line ->
-                    val isCheck = line.lineType == NoteLineEntity.TYPE_CHECKBOX
-                    NoteLineEntity(
-                        noteId = id,
-                        text = line.text,
-                        isChecklist = isCheck,
-                        isChecked = if (isCheck) line.isChecked else false,
-                        lineOrder = idx,
-                        lineType = line.lineType
-                    )
-                }
-            }
-            val encryptedTitle = vault.encrypt(cleanTitle, "note:$id:title")
-            val encryptedLines = lineEntities.map { line ->
-                line.copy(text = encryptLineText(id, line.text, locked = false))
-            }
-            noteDao.saveNoteWithLines(
+        PaperNoteWidgetUpdater.request(appContext)
+        ids
+    }
+
+    private suspend fun insertWritten(note: NewNote, folderId: Long?, sortOrder: Int): Long {
+        val now = System.currentTimeMillis()
+        val color = note.colorHex ?: FontStyleStore.defaultNoteColor.value
+        val id = noteDao.insertNoteWithLines(
+            NoteEntity(title = "", colorHex = color, sortOrder = sortOrder, folderId = folderId, createdAt = now, updatedAt = now),
+            emptyList()
+        )
+        val lines = note.lines.ifEmpty { listOf(QuickCaptureLineInput("", NoteLineEntity.TYPE_TEXT)) }.mapIndexed { index, line ->
+            val isBox = line.lineType == NoteLineEntity.TYPE_CHECKBOX
+            NoteLineEntity(
                 noteId = id,
-                encryptedTitle = encryptedTitle,
-                colorHex = colorHex,
-                updatedAt = now,
-                lines = encryptedLines,
-                stored = emptyList()
+                text = line.text,
+                isChecklist = isBox,
+                isChecked = isBox && line.isChecked,
+                lineOrder = index,
+                lineType = line.lineType
             )
-            id
         }
-        PaperNoteWidgetUpdater.updateAll(appContext)
-        newId
+        noteDao.saveNoteWithLines(
+            noteId = id,
+            encryptedTitle = vault.encrypt(note.title, "note:$id:title"),
+            colorHex = color,
+            updatedAt = now,
+            lines = splitLongLines(lines).map { it.copy(text = encryptLineText(id, it.text, locked = false)) },
+            stored = emptyList()
+        )
+        return id
     }
 
     suspend fun saveNote(
@@ -418,7 +429,7 @@ class NoteRepository(
 
     suspend fun setPinned(noteId: Long, isPinned: Boolean) {
         noteDao.setPinned(noteId, isPinned)
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
     suspend fun setLocked(noteId: Long, isLocked: Boolean) = withContext(Dispatchers.Default) {
@@ -436,31 +447,20 @@ class NoteRepository(
                 if (line.text != raw.lines[index].text) noteDao.updateLine(line)
             }
         }
+        if (isLocked) WidgetTextRenderer.forget()
         PaperNoteWidgetUpdater.updateAll(appContext)
     }
 
+    val reminders = NoteReminders(noteDao, appContext, this)
 
-    suspend fun setReminder(noteId: Long, reminderAt: Long?, repeat: String? = null) {
-        val before = noteDao.getNote(noteId)
-        noteDao.setReminder(noteId, reminderAt, repeat)
-        runCatching {
-            if (reminderAt != null && reminderAt > System.currentTimeMillis()) {
-                NoteReminderScheduler.scheduleReminder(appContext, noteId, reminderAt)
-            } else {
-                NoteReminderScheduler.cancelReminder(appContext, noteId)
-            }
-        }.onFailure {
-            noteDao.setReminder(noteId, before?.reminderAt, before?.reminderRepeat)
-            throw it
-        }
-        PaperNoteWidgetUpdater.updateAll(appContext)
-    }
-
-    suspend fun clearReminderAfterFire(noteId: Long) {
-        noteDao.setReminder(noteId, null, null)
-        NoteReminderScheduler.cancelReminder(appContext, noteId)
-        PaperNoteWidgetUpdater.updateAll(appContext)
-    }
+    suspend fun checkReminders() = reminders.check()
+    suspend fun setReminderByUser(noteId: Long, plan: ReminderPlan?) = reminders.setByUser(noteId, plan)
+    suspend fun ringNextTime(note: NoteEntity) = reminders.ringNextTime(note)
+    suspend fun reminderCameDue(note: NoteEntity) = reminders.cameDue(note)
+    suspend fun snoozeCameDue(note: NoteEntity) = reminders.snoozeCameDue(note)
+    suspend fun snoozeReminder(noteId: Long, until: Long, about: Long?) = reminders.snooze(noteId, until, about)
+    suspend fun cancelSnooze(noteId: Long) = reminders.cancelSnooze(noteId)
+    suspend fun finishReminder(noteId: Long, about: Long?) = reminders.finish(noteId, about)
 
     suspend fun setDestruct(noteId: Long, destructAt: Long?, notifyMinutes: Int?) {
         val before = noteDao.getNote(noteId)
@@ -475,84 +475,45 @@ class NoteRepository(
             noteDao.setDestruct(noteId, before?.destructAt, before?.destructNotifyMinutes)
             throw it
         }
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        ReminderNotices.cancelDestruct(appContext, noteId)
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
-    private fun cancelNoteNotifications(noteId: Long) {
-        val nm = appContext.getSystemService(android.app.NotificationManager::class.java) ?: return
-        nm.cancel(NoteReminderScheduler.notificationIdFor(noteId))
-        nm.cancel(NoteReminderScheduler.destructWarnNotificationIdFor(noteId))
+    suspend fun keepNote(noteId: Long, about: Long?): Boolean {
+        val destructAt = noteDao.getNote(noteId)?.destructAt ?: return false
+        if (about != null && about != destructAt) return false
+        setDestruct(noteId, null, null)
+        return true
     }
 
-    suspend fun selfDestruct(noteId: Long): Boolean {
-        if (noteDao.deleteIfExpired(noteId, System.currentTimeMillis()) == 0) return false
+    private fun silence(noteId: Long) {
         NoteReminderScheduler.cancelReminder(appContext, noteId)
+        ReminderNotices.cancelReminder(appContext, noteId)
+        ReminderNotices.cancelDestruct(appContext, noteId)
+    }
+
+    private fun silenceForGood(noteId: Long) {
+        silence(noteId)
         NoteReminderScheduler.cancelDestruct(appContext, noteId)
-        cancelNoteNotifications(noteId)
+    }
+
+    suspend fun selfDestruct(noteId: Long, untilMs: Long = System.currentTimeMillis()): Boolean {
+        val destructAt = noteDao.getNote(noteId)?.destructAt ?: return false
+        if (noteDao.deleteIfExpired(noteId, untilMs) == 0) return false
+        silenceForGood(noteId)
+        DestructWarning.sayDeleted(appContext, noteId, destructAt)
         PaperNoteWidgetUpdater.updateAll(appContext)
         return true
     }
 
     suspend fun cleanupExpiredDestructNotes() {
-        val now = System.currentTimeMillis()
-        val expired = noteDao.getExpiredDestructNotes(now)
-        expired.forEach { note ->
-            NoteReminderScheduler.cancelReminder(appContext, note.id)
-            NoteReminderScheduler.cancelDestruct(appContext, note.id)
-            cancelNoteNotifications(note.id)
-            noteDao.deleteIfExpired(note.id, now)
-        }
-        if (expired.isNotEmpty()) {
-            PaperNoteWidgetUpdater.updateAll(appContext)
-        }
+        noteDao.getExpiredDestructNotes(System.currentTimeMillis()).forEach { selfDestruct(it.id) }
     }
 
-    suspend fun rescheduleUpcomingReminders() {
+    suspend fun rescheduleTimers() {
         val now = System.currentTimeMillis()
-        noteDao.getOverdueReminderNotes(now).forEach { note ->
-            val overdueIntent = android.content.Intent(
-                appContext,
-                xyz.liecosys.papertabs.reminder.NoteReminderReceiver::class.java
-            ).apply {
-                putExtra(NoteReminderScheduler.EXTRA_REMINDER_NOTE_ID, note.id)
-            }
-            appContext.sendBroadcast(overdueIntent)
-        }
-        noteDao.getUpcomingReminderNotes(now).forEach { note ->
-            val target = note.reminderAt ?: return@forEach
-            if (target > now) {
-                NoteReminderScheduler.scheduleReminder(appContext, note.id, target)
-            }
-        }
-        NoteReminderScheduler.pendingSnoozes(appContext).forEach { (snoozeNoteId, snoozeAt) ->
-            val snoozeNote = noteDao.getNoteWithLines(snoozeNoteId)?.note
-            if (snoozeNote == null) {
-                NoteReminderScheduler.removeSnoozeRecord(appContext, snoozeNoteId)
-            } else if (snoozeNote.deletedAt == null) {
-                if (snoozeAt > now) {
-                    NoteReminderScheduler.scheduleSnoozeReminder(appContext, snoozeNoteId, snoozeAt)
-                } else {
-                    val snoozeIntent = android.content.Intent(
-                        appContext,
-                        xyz.liecosys.papertabs.reminder.NoteReminderReceiver::class.java
-                    ).apply {
-                        putExtra(NoteReminderScheduler.EXTRA_REMINDER_NOTE_ID, snoozeNoteId)
-                        putExtra("extra_is_snooze", true)
-                    }
-                    appContext.sendBroadcast(snoozeIntent)
-                }
-            }
-        }
         noteDao.getUpcomingDestructNotes(now).forEach { note ->
-            val destructAt = note.destructAt ?: return@forEach
-            if (destructAt > now) {
-                NoteReminderScheduler.scheduleDestruct(
-                    appContext,
-                    note.id,
-                    destructAt,
-                    note.destructNotifyMinutes
-                )
-            }
+            NoteReminderScheduler.scheduleDestruct(appContext, note.id, note.destructAt ?: return@forEach, note.destructNotifyMinutes)
         }
         cleanupExpiredDestructNotes()
     }
@@ -560,43 +521,46 @@ class NoteRepository(
     suspend fun bulkSetPinned(noteIds: List<Long>, isPinned: Boolean) {
         if (noteIds.isEmpty()) return
         noteIds.chunked(500).forEach { noteDao.bulkSetPinned(it, isPinned) }
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
     suspend fun bulkUpdateColor(noteIds: List<Long>, colorHex: String) {
         if (noteIds.isEmpty()) return
         val now = System.currentTimeMillis()
         noteIds.chunked(500).forEach { noteDao.bulkUpdateColor(it, colorHex, now) }
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
     suspend fun bulkMoveToTrash(noteIds: List<Long>) {
         if (noteIds.isEmpty()) return
-        noteIds.forEach {
-            NoteReminderScheduler.cancelReminder(appContext, it)
-            cancelNoteNotifications(it)
-        }
+        noteIds.forEach(::silence)
         val now = System.currentTimeMillis()
         noteIds.chunked(500).forEach { noteDao.bulkSoftDelete(it, now) }
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
-    suspend fun duplicateNote(noteId: Long): Long? = withContext(Dispatchers.Default) {
+    class Duplicate(val noteId: Long, val hasTimer: Boolean, val leftReminder: Boolean)
+
+    suspend fun duplicateNote(noteId: Long): Duplicate? = withContext(Dispatchers.Default) {
         val source = getNoteWithLines(noteId) ?: return@withContext null
         if (source.hasDecryptError) return@withContext null
         val now = System.currentTimeMillis()
-        val nextOrder = noteDao.getNextSortOrder()
         val newNote = NoteEntity(
             title = "",
             colorHex = source.note.colorHex,
-            sortOrder = nextOrder,
             isPinned = false,
             isLocked = source.note.isLocked,
             folderId = source.note.folderId,
+            destructAt = source.note.destructAt,
+            destructNotifyMinutes = source.note.destructNotifyMinutes,
             createdAt = now,
             updatedAt = now
         )
-        val newId = noteDao.insertNoteWithLines(newNote, emptyList())
+        val newId = database.withTransaction {
+            val order = noteDao.getNote(noteId)?.sortOrder ?: source.note.sortOrder
+            noteDao.makeRoomAfter(order)
+            noteDao.insertNoteWithLines(newNote.copy(sortOrder = order + 1), emptyList())
+        }
         val copyTitle = if (source.note.title.isBlank()) "" else "${source.note.title} (copy)"
         runCatching {
             saveNote(
@@ -609,61 +573,62 @@ class NoteRepository(
             withContext(NonCancellable) { noteDao.permanentlyDeleteById(newId) }
             throw it
         }
-        newId
+        newNote.destructAt?.let {
+            NoteReminderScheduler.scheduleDestruct(appContext, newId, it, newNote.destructNotifyMinutes)
+        }
+        Duplicate(newId, hasTimer = newNote.destructAt != null, leftReminder = source.note.reminderAt != null)
     }
 
-    suspend fun moveToTrash(noteId: Long): NoteWithLines? {
-        val snapshot = getNoteWithLines(noteId)
-        NoteReminderScheduler.cancelReminder(appContext, noteId)
-        cancelNoteNotifications(noteId)
+    suspend fun moveToTrash(noteId: Long) {
+        silence(noteId)
         noteDao.softDeleteNoteById(noteId, System.currentTimeMillis())
-        PaperNoteWidgetUpdater.updateAll(appContext)
-        return snapshot
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
     suspend fun restoreFromTrash(noteId: Long) {
         noteDao.restoreFromTrash(noteId)
-        val restored = noteDao.getNoteWithLines(noteId)?.note
-        val now = System.currentTimeMillis()
-        val reminderAt = restored?.reminderAt
-        if (reminderAt != null && reminderAt > now) {
-            NoteReminderScheduler.scheduleReminder(appContext, noteId, reminderAt)
+        noteDao.getNote(noteId)?.let { restored ->
+            reminders.wake(restored)
+            val destructAt = restored.destructAt
+            if (destructAt != null && destructAt > System.currentTimeMillis()) {
+                NoteReminderScheduler.scheduleDestruct(appContext, noteId, destructAt, restored.destructNotifyMinutes)
+            }
         }
-        val destructAt = restored?.destructAt
-        if (destructAt != null && destructAt > now) {
-            NoteReminderScheduler.scheduleDestruct(appContext, noteId, destructAt, restored.destructNotifyMinutes)
-        }
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
     suspend fun permanentlyDelete(noteId: Long) {
-        NoteReminderScheduler.cancelReminder(appContext, noteId)
-        NoteReminderScheduler.cancelDestruct(appContext, noteId)
-        cancelNoteNotifications(noteId)
+        silenceForGood(noteId)
         noteDao.permanentlyDeleteById(noteId)
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
     suspend fun emptyTrash() {
-        noteDao.emptyTrash()
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        deleteTrashed(noteDao.getTrashedIds())
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
-    suspend fun purgeExpiredTrash(retentionDays: Long = 30L) {
-        val cutoff = System.currentTimeMillis() - retentionDays * 24L * 60L * 60L * 1000L
-        noteDao.purgeExpiredTrash(cutoff)
+    suspend fun purgeExpiredTrash(retentionDays: Long = 30L) =
+        deleteTrashed(noteDao.getTrashedIds(System.currentTimeMillis() - retentionDays * DAY_MS))
+
+    private suspend fun deleteTrashed(noteIds: List<Long>) = noteIds.chunked(500).forEach { ids ->
+        ids.forEach(::silenceForGood)
+        noteDao.deleteTrashed(ids)
     }
 
-    suspend fun toggleWidgetLine(noteId: Long, lineId: Long) {
-        noteDao.toggleWidgetLine(noteId, lineId, System.currentTimeMillis())
-        PaperNoteWidgetUpdater.updateAll(appContext)
+    suspend fun setWidgetLineChecked(noteId: Long, lineId: Long, isChecked: Boolean): Boolean {
+        val isSaved = noteDao.setWidgetLineChecked(
+            noteId, lineId, isChecked, FontStyleStore.autoSortChecked.value, System.currentTimeMillis()
+        )
+        if (isSaved) PaperNoteWidgetUpdater.updateAll(appContext)
+        return isSaved
     }
 
     suspend fun updateBoardOrder(orderedNoteIds: List<Long>) {
         if (orderedNoteIds.isEmpty()) return
         val orders = orderedNoteIds.mapIndexed { index, id -> id to index }
         noteDao.updateSortOrders(orders)
-        PaperNoteWidgetUpdater.updateAll(appContext)
+        PaperNoteWidgetUpdater.request(appContext)
     }
 
     private fun decryptFolder(folder: FolderEntity): FolderEntity {
@@ -683,7 +648,7 @@ class NoteRepository(
     }
 
     suspend fun createFolder(name: String, parentId: Long? = null): Long = withContext(Dispatchers.Default) {
-        val cleanName = name.trim().ifBlank { "New Folder" }
+        val cleanName = cleanLine(name, TextLimits.FOLDER).trim().ifBlank { "New Folder" }
         val resolvedParentId = if (parentId != null) {
             val parent = noteDao.getFolderById(parentId)
 
@@ -709,7 +674,7 @@ class NoteRepository(
     }
 
     suspend fun renameFolder(folderId: Long, newName: String) = withContext(Dispatchers.Default) {
-        val cleanName = newName.trim()
+        val cleanName = cleanLine(newName, TextLimits.FOLDER).trim()
         if (cleanName.isBlank()) return@withContext
         val encryptedName = vault.encrypt(cleanName, "folder:$folderId:name")
         noteDao.updateFolderName(folderId, encryptedName)
@@ -732,66 +697,111 @@ class NoteRepository(
         return result
     }
 
-    suspend fun deleteFolderMoveToRoot(folderId: Long) = withContext(Dispatchers.IO) {
-        database.withTransaction {
+    class DeletedFolder internal constructor(
+        internal val folders: List<FolderEntity>,
+        internal val notes: List<NoteInFolder>,
+        internal val trashed: List<Long>
+    )
+
+    suspend fun deleteFolder(folderId: Long, notesGo: NotesGo): DeletedFolder = withContext(Dispatchers.IO) {
+        val deleted = database.withTransaction {
             val ids = collectFolderSubtreeIds(folderId)
+            val folders = noteDao.getAllFoldersOnce().filter { it.id in ids }
+            val notes = ids.chunked(500).flatMap { noteDao.getNotesInFolders(it) }
+            val target = if (notesGo == NotesGo.ToParent) folders.firstOrNull { it.id == folderId }?.parentId else null
+            val trashed = if (notesGo == NotesGo.ToTrash) {
+                ids.chunked(500).flatMap { noteDao.getActiveNoteIdsInFolders(it) }
+            } else {
+                emptyList()
+            }
+            val now = System.currentTimeMillis()
+            trashed.chunked(500).forEach { noteDao.bulkSoftDelete(it, now) }
             ids.chunked(500).forEach { chunk ->
-                noteDao.moveNotesToFolder(chunk, null)
+                noteDao.moveNotesToFolder(chunk, target)
                 noteDao.deleteFoldersByIds(chunk)
             }
+            DeletedFolder(folders, notes, trashed)
         }
+        deleted.trashed.forEach(::silence)
+        PaperNoteWidgetUpdater.request(appContext)
+        deleted
     }
 
-    suspend fun deleteFolderMoveToParent(folderId: Long) = withContext(Dispatchers.IO) {
+    suspend fun restoreFolder(deleted: DeletedFolder) = withContext(Dispatchers.IO) {
         database.withTransaction {
-            val targetParent = noteDao.getFolderById(folderId)?.parentId
-            val ids = collectFolderSubtreeIds(folderId)
-            ids.chunked(500).forEach { chunk ->
-                noteDao.moveNotesToFolder(chunk, targetParent)
-                noteDao.deleteFoldersByIds(chunk)
+            deleted.folders.forEach { noteDao.insertFolder(it) }
+            deleted.notes.groupBy { it.folderId }.forEach { (folderId, notes) ->
+                notes.map { it.id }.chunked(500).forEach { noteDao.bulkSetNoteFolder(it, folderId) }
             }
         }
+        deleted.trashed.forEach { restoreFromTrash(it) }
     }
 
-    suspend fun deleteFolderAndTrashNotes(folderId: Long) = withContext(Dispatchers.IO) {
-        val ids = collectFolderSubtreeIds(folderId)
-        val noteIds = ids.chunked(500).flatMap { noteDao.getActiveNoteIdsInFolders(it) }
-        noteIds.forEach { id ->
-            NoteReminderScheduler.cancelReminder(appContext, id)
-            cancelNoteNotifications(id)
-        }
-        val now = System.currentTimeMillis()
-        database.withTransaction {
-            noteIds.chunked(500).forEach { chunk ->
-                noteDao.bulkSoftDelete(chunk, now)
-            }
-            ids.chunked(500).forEach { chunk ->
-                noteDao.moveNotesToFolder(chunk, null)
-                noteDao.deleteFoldersByIds(chunk)
-            }
-        }
-        PaperNoteWidgetUpdater.updateAll(appContext)
-    }
-
-    suspend fun setNoteFolder(noteId: Long, folderId: Long?) = withContext(Dispatchers.IO) {
-        noteDao.setNoteFolder(noteId, folderId)
-    }
+    suspend fun setNoteFolder(noteId: Long, folderId: Long?) = bulkSetNoteFolder(listOf(noteId), folderId)
 
     suspend fun bulkSetNoteFolder(noteIds: List<Long>, folderId: Long?) = withContext(Dispatchers.IO) {
         if (noteIds.isEmpty()) return@withContext
-        noteIds.chunked(500).forEach { noteDao.bulkSetNoteFolder(it, folderId) }
+        database.withTransaction {
+            if (folderId != existingFolder(folderId)) return@withTransaction
+            noteIds.chunked(500).forEach { noteDao.bulkSetNoteFolder(it, folderId) }
+        }
     }
 
-    data class ImportResult(val imported: Int, val leftOut: Int)
+    data class ImportResult(
+        val imported: Int,
+        val lockedLeftOut: Int = 0,
+        val alreadyHere: Int = 0,
+        val expired: Int = 0,
+        val folders: Int = 0,
+        val settings: Boolean = false
+    )
+
+    private data class LineKey(val text: String, val type: String, val isChecked: Boolean)
+
+    private data class NoteKey(val title: String, val createdAt: Long, val lines: List<LineKey>)
+
+    private class NotesHere(val whole: Set<NoteKey>, val sealed: Set<Pair<String, Long>>)
+
+    private suspend fun notesHere(): NotesHere {
+        val (sealed, whole) = getAllNotesOnce().partition { it.hasDecryptError }
+        return NotesHere(
+            whole.mapTo(HashSet()) { item ->
+                NoteKey(item.note.title, item.note.createdAt, item.sortedLines().map { LineKey(it.text, it.lineType, it.isChecked) })
+            },
+            sealed.mapTo(HashSet()) { it.note.title to it.note.createdAt }
+        )
+    }
+
+    private fun NotesHere.has(note: BackupNoteDto): Boolean {
+        val lines = note.lines
+            .flatMap { line -> LongText.split(line.text).map { LineKey(it, line.lineType, line.isChecked) } }
+            .ifEmpty { listOf(LineKey("", NoteLineEntity.TYPE_TEXT, false)) }
+        return NoteKey(note.title, note.createdAt, lines) in whole || (note.title to note.createdAt) in sealed
+    }
+
+    suspend fun countMissing(payload: BackupPayload): Int = withContext(Dispatchers.Default) {
+        val here = notesHere()
+        payload.notes.count { !here.has(it) }
+    }
 
     suspend fun importBackupPayload(
         payload: BackupPayload,
-        skipLocked: Boolean = false
+        choice: RestoreChoice = RestoreChoice(),
+        onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): ImportResult = withContext(Dispatchers.Default) {
         val startedAt = System.currentTimeMillis()
-        val lockedCount = payload.notes.count { it.isLocked && (it.destructAt ?: Long.MAX_VALUE) > startedAt }
-        if (lockedCount > 0 && !skipLocked && !LockedNoteVault.isUnsealed()) throw LockedKeyException()
-        val scheduledReminders = mutableListOf<Pair<Long, Long>>()
+        val here = if (choice.onlyMissing) notesHere() else null
+        val (gone, running) = payload.notes.partition { (it.destructAt ?: Long.MAX_VALUE) <= startedAt }
+        val wanted = running.filter { here?.has(it) != true }
+        val lockedCount = wanted.count { it.isLocked }
+        if (lockedCount > 0 && !choice.skipLocked && !LockedNoteVault.isUnsealed()) throw LockedKeyException()
+        val foldersHere = if (choice.onlyMissing) {
+            getAllFoldersOnce().associate { (it.name to it.parentId) to it.id }
+        } else {
+            emptyMap()
+        }
+        var newFolders = 0
+        val rowsToWake = mutableListOf<Long>()
         val scheduledDestructs = mutableListOf<Triple<Long, Long, Int?>>()
 
         val imported = database.withTransaction {
@@ -800,28 +810,27 @@ class NoteRepository(
 
             BackupCryptoManager.normalizeFolders(payload.folders).forEach { f ->
                 val mappedParent = f.parentId?.let { folderIdMap[it] }
-                val newFid = noteDao.insertFolder(
+                val name = f.name.trim().ifBlank { "Folder" }
+                folderIdMap[f.id] = foldersHere[name to mappedParent] ?: noteDao.insertFolder(
                     FolderEntity(
                         name = "",
                         parentId = mappedParent,
                         sortOrder = nextFolderOrder++,
                         createdAt = f.createdAt
                     )
-                )
-                noteDao.updateFolderName(newFid, vault.encrypt(f.name.trim().ifBlank { "Folder" }, "folder:$newFid:name"))
-                folderIdMap[f.id] = newFid
+                ).also { newFid ->
+                    noteDao.updateFolderName(newFid, vault.encrypt(name, "folder:$newFid:name"))
+                    newFolders++
+                }
             }
 
             var count = 0
-            var nextOrder = noteDao.getNextSortOrder()
+            var nextOrder = noteDao.getFirstSortOrder() - wanted.size + 1
             val now = System.currentTimeMillis()
-            for (dto in payload.notes) {
-                if (dto.destructAt != null && dto.destructAt <= now) continue
-                if (dto.isLocked && skipLocked) continue
-                val validReminder = dto.reminderAt?.let { at ->
-                    if (at > now) at
-                    else NoteReminderScheduler.computeNextOccurrence(at, dto.reminderRepeat)
-                }
+            val zone = ZoneId.systemDefault().id
+            wanted.forEachIndexed { index, dto ->
+                onProgress(index + 1, wanted.size)
+                if (dto.isLocked && choice.skipLocked) return@forEachIndexed
                 val validDestruct = dto.destructAt?.takeIf { it > now }
                 val mappedFolderId = dto.folderId?.let { folderIdMap[it] }
                 val newNote = NoteEntity(
@@ -831,8 +840,10 @@ class NoteRepository(
                     isPinned = dto.isPinned,
                     isLocked = dto.isLocked,
                     folderId = mappedFolderId,
-                    reminderAt = validReminder,
-                    reminderRepeat = if (validReminder != null) dto.reminderRepeat else null,
+                    reminderAt = dto.reminderAt,
+                    reminderRepeat = dto.reminderRepeat.takeIf { dto.reminderAt != null },
+                    reminderLocalTime = dto.reminderLocalTime,
+                    reminderZone = zone.takeIf { dto.reminderLocalTime != null },
                     destructAt = validDestruct,
                     destructNotifyMinutes = if (validDestruct != null) dto.destructNotifyMinutes else null,
                     createdAt = dto.createdAt,
@@ -866,28 +877,34 @@ class NoteRepository(
                     lines = encryptedLines,
                     stored = emptyList()
                 )
-                if (validReminder != null) scheduledReminders.add(newId to validReminder)
+                if (dto.reminderAt != null) rowsToWake.add(newId)
                 if (validDestruct != null) scheduledDestructs.add(Triple(newId, validDestruct, dto.destructNotifyMinutes))
                 count++
             }
             count
         }
 
-        scheduledReminders.forEach { (id, at) -> NoteReminderScheduler.scheduleReminder(appContext, id, at) }
+        rowsToWake.forEach { id -> noteDao.getNote(id)?.let { reminders.wake(it) } }
         scheduledDestructs.forEach { (id, at, notifyMins) -> NoteReminderScheduler.scheduleDestruct(appContext, id, at, notifyMins) }
-        payload.settings?.let { restoredSettings ->
+        payload.settings?.takeIf { choice.withSettings }?.let { restoredSettings ->
             withContext(Dispatchers.Main) {
                 FontStyleStore.applyBackupSettings(appContext, restoredSettings)
             }
         }
-        PaperNoteWidgetUpdater.updateAll(appContext)
-        ImportResult(imported, if (skipLocked) lockedCount else 0)
+        PaperNoteWidgetUpdater.request(appContext)
+        ImportResult(
+            imported = imported,
+            lockedLeftOut = if (choice.skipLocked) lockedCount else 0,
+            alreadyHere = running.size - wanted.size,
+            expired = gone.size,
+            folders = newFolders,
+            settings = payload.settings != null && choice.withSettings
+        )
     }
 
     companion object {
-        private const val MAX_QUICK_CAPTURE_TITLE_CHARS = 500
-        private const val MAX_QUICK_CAPTURE_CHARS = 50_000
-        private const val MAX_QUICK_CAPTURE_LINES = 500
+        private const val BLANK_NOTE_MS = 60L * 60L * 1000L
+        private const val DAY_MS = 24L * 60L * 60L * 1000L
         private const val DECRYPT_CHUNK = 250
         private const val PREVIEW_LINES = 8
         private const val PREVIEW_ABOVE_LINES = 200

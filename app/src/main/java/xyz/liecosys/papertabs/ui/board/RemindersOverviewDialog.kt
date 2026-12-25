@@ -1,137 +1,123 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
-import xyz.liecosys.papertabs.ui.components.paperBorder
-import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import xyz.liecosys.papertabs.ui.components.PaperButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
+import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.daysUntil
+import xyz.liecosys.papertabs.ui.components.momentText
+import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.components.untilText
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
+
+internal enum class ReminderGroup(val label: Int) {
+    Overdue(R.string.group_overdue),
+    Today(R.string.group_today),
+    Tomorrow(R.string.group_tomorrow),
+    Later(R.string.group_later)
+}
+
+internal fun NoteEntity.nextMoment(now: Long): Long? {
+    val reminder = if (isSnoozed(now)) snoozeUntil else reminderAt
+    return listOfNotNull(reminder, destructAt).minOrNull()
+}
+
+internal fun groupReminders(notes: List<NoteWithLines>, now: Long): Map<ReminderGroup, List<NoteWithLines>> =
+    notes.mapNotNull { item -> item.note.nextMoment(now)?.let { item to it } }
+        .sortedBy { it.second }
+        .groupBy({ (item, at) ->
+            when {
+                item.note.isOverdue(now) -> ReminderGroup.Overdue
+                daysUntil(at, now) <= 0L -> ReminderGroup.Today
+                daysUntil(at, now) == 1L -> ReminderGroup.Tomorrow
+                else -> ReminderGroup.Later
+            }
+        }, { it.first })
+        .toSortedMap()
 
 @Composable
 fun RemindersOverviewDialog(
     notes: List<NoteWithLines>,
     onOpenNote: (NoteWithLines) -> Unit,
+    onDone: (NoteEntity) -> Unit,
+    onSnooze: (NoteEntity) -> Unit,
+    onCancelSnooze: (NoteEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    val now = remember { System.currentTimeMillis() }
+    val now = System.currentTimeMillis()
     val hideLocked by FontStyleStore.hideLockedTitles.collectAsStateWithLifecycle()
-    val is24 = DateFormat.is24HourFormat(context)
-    val fmt = remember(is24) {
-        SimpleDateFormat(if (is24) "MMM d, HH:mm" else "MMM d, h:mm a", Locale.getDefault())
-    }
-
-    val scheduled = remember(notes) {
-        notes.filter { it.note.reminderAt != null || it.note.destructAt != null }
-            .sortedBy { it.note.reminderAt ?: it.note.destructAt ?: Long.MAX_VALUE }
-    }
-    val overdue = remember(scheduled, now) {
-        scheduled.filter { (it.note.reminderAt ?: Long.MAX_VALUE) <= now }
-    }
-    val upcoming = remember(scheduled, now) {
-        scheduled.filter { (it.note.reminderAt ?: Long.MAX_VALUE) > now }
-    }
+    val groups = groupReminders(notes, now)
 
     PaperAlertDialog(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = onDismiss,
         containerColor = PaperPalette.BoardCanvas,
         title = {
             Text(
-                text = "Reminders & Timers",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 20.sp,
-                    color = PaperPalette.PrimaryInk
-                )
+                text = stringResource(R.string.reminders_and_timers),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, color = PaperPalette.PrimaryInk)
             )
         },
         text = {
-            if (scheduled.isEmpty()) {
+            if (groups.isEmpty()) {
                 Text(
-                    text = "No active reminders or self-destruct timers.",
+                    text = stringResource(R.string.no_reminders),
                     fontSize = 14.sp,
                     color = PaperPalette.MutedOliveTaupe
                 )
             } else {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp)
-                        .verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (overdue.isNotEmpty()) {
+                    groups.forEach { (group, items) ->
+                        val isOverdue = group == ReminderGroup.Overdue
                         Text(
-                            text = "Overdue (${overdue.size})",
+                            text = stringResource(R.string.group_count, stringResource(group.label), items.size),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = PaperPalette.DeleteIconTint
+                            color = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.ChecklistActiveTint
                         )
-                        overdue.forEach { item ->
-                            ReminderOverviewRow(
+                        items.forEach { item ->
+                            ReminderRow(
                                 item = item,
-                                isOverdue = true,
+                                now = now,
                                 hideLocked = hideLocked,
-                                fmt = fmt,
                                 onClick = {
                                     onDismiss()
                                     onOpenNote(item)
-                                }
-                            )
-                        }
-                    }
-                    if (upcoming.isNotEmpty()) {
-                        Text(
-                            text = "Upcoming (${upcoming.size})",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PaperPalette.ChecklistActiveTint,
-                            modifier = Modifier.padding(top = if (overdue.isNotEmpty()) 6.dp else 0.dp)
-                        )
-                        upcoming.forEach { item ->
-                            ReminderOverviewRow(
-                                item = item,
-                                isOverdue = false,
-                                hideLocked = hideLocked,
-                                fmt = fmt,
-                                onClick = {
-                                    onDismiss()
-                                    onOpenNote(item)
-                                }
+                                },
+                                onDone = { onDone(item.note) },
+                                onSnooze = { onSnooze(item.note) },
+                                onCancelSnooze = { onCancelSnooze(item.note) }
                             )
                         }
                     }
@@ -139,63 +125,73 @@ fun RemindersOverviewDialog(
             }
         },
         confirmButton = {
-            PaperButton(primary = true, onClick = onDismiss) {
-                Text("Close", color = PaperPalette.PrimaryInk)
-            }
+            PaperButton(primary = true, onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReminderOverviewRow(
+private fun ReminderRow(
     item: NoteWithLines,
-    isOverdue: Boolean,
+    now: Long,
     hideLocked: Boolean,
-    fmt: SimpleDateFormat,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDone: () -> Unit,
+    onSnooze: () -> Unit,
+    onCancelSnooze: () -> Unit
 ) {
-    val displayTitle = when {
-        item.note.isLocked && hideLocked -> "Private Note"
-        item.note.title.isNotBlank() -> item.note.title.trim()
-        item.note.isLocked -> "Locked Note"
-        else -> item.sortedLines().firstOrNull { it.text.isNotBlank() }?.text ?: "Untitled Note"
+    val context = LocalContext.current
+    val note = item.note
+    val title = when {
+        note.isLocked && (hideLocked || note.title.isBlank()) -> stringResource(R.string.private_note)
+        note.title.isNotBlank() -> note.title.trim()
+        else -> item.sortedLines().firstOrNull { it.text.isNotBlank() }?.text ?: stringResource(R.string.untitled_note)
     }
-    val timeLabel = buildString {
-        item.note.reminderAt?.let {
-            append(if (isOverdue) "Overdue · " else "")
-            append(fmt.format(Date(it)))
-        }
-        item.note.destructAt?.let {
-            if (isNotEmpty()) append(" · ")
-            append("⏳ ").append(fmt.format(Date(it)))
-        }
-    }
+    val isOverdue = note.isOverdue(now)
+    val isSnoozed = note.isSnoozed(now)
+    val times = listOfNotNull(
+        note.snoozeUntil?.takeIf { isSnoozed }?.let { stringResource(R.string.snoozed_until, untilText(context, it)) }
+            ?: note.reminderAt?.let { stringResource(if (isOverdue) R.string.reminder_since else R.string.reminder_at, momentText(context, it)) },
+        note.destructAt?.let { stringResource(R.string.self_destructs, momentText(context, it)) }
+    )
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(PaperPalette.colorFromHex(item.note.colorHex))
-            .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(16.dp))
             .paperPress(pressScale = 0.97f, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+            .background(PaperPalette.colorFromHex(note.colorHex))
+            .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = PaperPalette.PrimaryInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        times.forEach { time ->
             Text(
-                text = displayTitle,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = PaperPalette.PrimaryInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = timeLabel,
+                text = time,
                 fontSize = 12.sp,
                 color = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.MutedOliveTaupe
             )
+        }
+        if (isOverdue || isSnoozed) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 6.dp)
+            ) {
+                if (isOverdue) {
+                    PaperButton(onClick = onDone) { Text(stringResource(R.string.done)) }
+                    PaperButton(onClick = onSnooze) { Text(stringResource(R.string.snooze_1h)) }
+                } else {
+                    PaperButton(onClick = onCancelSnooze) { Text(stringResource(R.string.cancel_snooze)) }
+                }
+            }
         }
     }
 }

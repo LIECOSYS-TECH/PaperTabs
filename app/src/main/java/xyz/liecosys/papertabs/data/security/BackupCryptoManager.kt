@@ -1,6 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.security
 
+import xyz.liecosys.papertabs.data.cutTo
+import xyz.liecosys.papertabs.data.cleanText
+import xyz.liecosys.papertabs.data.cleanLine
+import xyz.liecosys.papertabs.data.TextLimits
+import java.time.LocalDateTime
+import xyz.liecosys.papertabs.reminder.RepeatRule
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
@@ -44,13 +50,16 @@ data class BackupSettingsDto(
     val hideLockedTitles: Boolean? = null,
     val defaultNoteColor: String? = null,
     val trashRetentionDays: Int? = null,
-    val isListView: Boolean? = null
+    val isListView: Boolean? = null,
+    val hapticsEnabled: Boolean? = null,
+    val tellsAfterDestruct: Boolean? = null
 )
 
 data class BackupPayload(
     val folders: List<BackupFolderDto> = emptyList(),
     val notes: List<BackupNoteDto> = emptyList(),
-    val settings: BackupSettingsDto? = null
+    val settings: BackupSettingsDto? = null,
+    val exportedAt: Long? = null
 )
 
 data class BackupNoteDto(
@@ -60,6 +69,7 @@ data class BackupNoteDto(
     val isLocked: Boolean = false,
     val reminderAt: Long? = null,
     val reminderRepeat: String? = null,
+    val reminderLocalTime: String? = null,
     val destructAt: Long? = null,
     val destructNotifyMinutes: Int? = null,
     val folderId: Long? = null,
@@ -67,6 +77,13 @@ data class BackupNoteDto(
     val updatedAt: Long,
     val lines: List<BackupLineDto>
 )
+
+class TooLongForBackup(
+    val noteId: Long? = null,
+    val folderId: Long? = null,
+    val name: String,
+    val isLocked: Boolean = false
+) : Exception()
 
 object BackupCryptoManager {
 
@@ -85,13 +102,10 @@ object BackupCryptoManager {
     const val MIN_PASSPHRASE_LENGTH = 12
     const val MAX_BACKUP_BYTES = 64 * 1024 * 1024
     const val MAX_BACKUP_NOTES = 20_000
-    const val MAX_LINES_PER_NOTE = 50_000
-    const val MAX_TITLE_CHARS = 2_000
-    const val MAX_LINE_CHARS = 100_000
-    const val MAX_FOLDER_NAME_CHARS = 200
     const val MAX_FOLDERS = 10_000
+    val HEADER_BYTES = MAGIC.size
 
-    private val VALID_REPEATS = setOf("DAILY", "WEEKDAYS", "WEEKLY")
+    fun startsLikeBackup(start: ByteArray): Boolean = start.contentEquals(MAGIC)
 
     internal fun normalizeFolders(folders: List<BackupFolderDto>): List<BackupFolderDto> {
         val unique = LinkedHashMap<Long, BackupFolderDto>()
@@ -125,24 +139,12 @@ object BackupCryptoManager {
         require(folders.size <= MAX_FOLDERS) {
             "Too many folders to back up in one file (max $MAX_FOLDERS)."
         }
-        folders.forEach {
-            require(it.name.length <= MAX_FOLDER_NAME_CHARS) {
-                "A folder name is too long to back up (max $MAX_FOLDER_NAME_CHARS characters)."
-            }
-        }
-        notes.forEach { item ->
-            require(item.note.title.length <= MAX_TITLE_CHARS) {
-                "A note title is too long to back up (max $MAX_TITLE_CHARS characters)."
-            }
-            require(item.lines.size <= MAX_LINES_PER_NOTE) {
-                "A note has too many lines to back up (max $MAX_LINES_PER_NOTE)."
-            }
-            item.lines.forEach {
-                require(it.text.length <= MAX_LINE_CHARS) {
-                    "A note line is too long to back up (max $MAX_LINE_CHARS characters)."
-                }
-            }
-        }
+        folders.firstOrNull { it.name.length > TextLimits.FOLDER }?.let { throw TooLongForBackup(folderId = it.id, name = it.name) }
+        notes.firstOrNull { item ->
+            item.note.title.length > TextLimits.TITLE ||
+                item.lines.size > TextLimits.LINES ||
+                item.lines.any { it.text.length > TextLimits.LINE }
+        }?.let { throw TooLongForBackup(noteId = it.note.id, name = it.note.title, isLocked = it.note.isLocked) }
     }
 
     private val VALID_LINE_TYPES = setOf(
@@ -189,6 +191,7 @@ object BackupCryptoManager {
                     item.note.folderId?.let { put("folderId", it) }
                     item.note.reminderAt?.let { put("reminderAt", it) }
                     item.note.reminderRepeat?.let { put("reminderRepeat", it) }
+                    item.note.reminderLocalTime?.let { put("reminderLocalTime", it) }
                     item.note.destructAt?.let { put("destructAt", it) }
                     item.note.destructNotifyMinutes?.let { put("destructNotifyMinutes", it) }
                     put("createdAt", item.note.createdAt)
@@ -236,6 +239,8 @@ object BackupCryptoManager {
                         settings.defaultNoteColor?.let { put("defaultNoteColor", it) }
                         settings.trashRetentionDays?.let { put("trashRetentionDays", it) }
                         settings.isListView?.let { put("isListView", it) }
+                        settings.hapticsEnabled?.let { put("hapticsEnabled", it) }
+                        settings.tellsAfterDestruct?.let { put("tellsAfterDestruct", it) }
                     }
                 )
             }
@@ -263,7 +268,18 @@ object BackupCryptoManager {
             out.write(nonce1)
             out.write(nonce2)
             out.write(layer2)
-            out.toByteArray()
+            val blob = out.toByteArray()
+            check(blob.size <= MAX_BACKUP_BYTES) {
+                "This backup would be too large (max ${MAX_BACKUP_BYTES / (1024 * 1024)} MB)."
+            }
+            val stored = blob.copyOfRange(blob.size - layer2.size, blob.size)
+            val opened = aesGcmDecrypt(aesKey, nonce2, stored, MAGIC + salt + nonce1)
+            val readBack = xchacha20Poly1305Decrypt(xchachaKey, nonce1, opened, MAGIC)
+            val isSame = readBack.contentEquals(plaintext)
+            opened.fill(0)
+            readBack.fill(0)
+            check(isSame) { "The backup could not be verified." }
+            blob
         } finally {
             plaintext.fill(0)
             layer1?.fill(0)
@@ -325,7 +341,7 @@ object BackupCryptoManager {
                 throw IllegalArgumentException("Backup exceeds maximum supported note count ($MAX_BACKUP_NOTES).")
             }
 
-            val validColors = PaperPalette.PastelSwatches.map { it.hex.uppercase() }.toSet()
+            val validColors = PaperPalette.PastelSwatches.map { it.storedKey.uppercase() }.toSet()
             val result = ArrayList<BackupNoteDto>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
@@ -333,7 +349,7 @@ object BackupCryptoManager {
                 val safeColor = if (rawColor.uppercase() in validColors) rawColor else PaperPalette.DefaultColorHex
 
                 val linesArr = obj.optJSONArray("lines") ?: JSONArray()
-                val lineCount = linesArr.length().coerceAtMost(MAX_LINES_PER_NOTE)
+                val lineCount = linesArr.length().coerceAtMost(TextLimits.LINES)
                 val lines = ArrayList<BackupLineDto>(lineCount)
                 for (j in 0 until lineCount) {
                     val lObj = linesArr.getJSONObject(j)
@@ -344,7 +360,7 @@ object BackupCryptoManager {
                     val safeType = if (rawType in VALID_LINE_TYPES) rawType else NoteLineEntity.TYPE_TEXT
                     lines.add(
                         BackupLineDto(
-                            text = lObj.optString("text", "").take(MAX_LINE_CHARS),
+                            text = lObj.optString("text", "").let(::cleanText).cutTo(TextLimits.LINE),
                             isChecklist = isChk || safeType == NoteLineEntity.TYPE_CHECKBOX,
                             isChecked = lObj.optBoolean("isChecked", false),
                             lineType = safeType
@@ -353,12 +369,14 @@ object BackupCryptoManager {
                 }
                 result.add(
                     BackupNoteDto(
-                        title = obj.optString("title", "").take(MAX_TITLE_CHARS),
+                        title = cleanLine(obj.optString("title", ""), TextLimits.TITLE),
                         colorHex = safeColor,
                         isPinned = obj.optBoolean("isPinned", false),
                         isLocked = obj.optBoolean("isLocked", false),
                         reminderAt = if (obj.has("reminderAt") && !obj.isNull("reminderAt")) obj.optLong("reminderAt") else null,
-                        reminderRepeat = obj.optString("reminderRepeat", "").takeIf { it in VALID_REPEATS },
+                        reminderRepeat = obj.optString("reminderRepeat", "").let(RepeatRule::known),
+                        reminderLocalTime = obj.optString("reminderLocalTime", "")
+                            .takeIf { runCatching { LocalDateTime.parse(it) }.isSuccess },
                         destructAt = if (obj.has("destructAt") && !obj.isNull("destructAt")) obj.optLong("destructAt") else null,
                         destructNotifyMinutes = if (obj.has("destructNotifyMinutes") && !obj.isNull("destructNotifyMinutes")) obj.optInt("destructNotifyMinutes") else null,
                         folderId = if (obj.has("folderId") && !obj.isNull("folderId")) obj.optLong("folderId") else null,
@@ -375,7 +393,7 @@ object BackupCryptoManager {
                 folders.add(
                     BackupFolderDto(
                         id = fObj.optLong("id", 0L),
-                        name = fObj.optString("name", "Folder").take(MAX_FOLDER_NAME_CHARS),
+                        name = cleanLine(fObj.optString("name", "Folder"), TextLimits.FOLDER),
                         parentId = if (fObj.has("parentId") && !fObj.isNull("parentId")) fObj.optLong("parentId") else null,
                         sortOrder = fObj.optInt("sortOrder", i),
                         createdAt = fObj.optLong("createdAt", System.currentTimeMillis())
@@ -394,10 +412,17 @@ object BackupCryptoManager {
                     hideLockedTitles = if (s.has("hideLockedTitles")) s.optBoolean("hideLockedTitles") else null,
                     defaultNoteColor = if (s.has("defaultNoteColor")) s.optString("defaultNoteColor") else null,
                     trashRetentionDays = if (s.has("trashRetentionDays")) s.optInt("trashRetentionDays") else null,
-                    isListView = if (s.has("isListView")) s.optBoolean("isListView") else null
+                    isListView = if (s.has("isListView")) s.optBoolean("isListView") else null,
+                    hapticsEnabled = if (s.has("hapticsEnabled")) s.optBoolean("hapticsEnabled") else null,
+                    tellsAfterDestruct = if (s.has("tellsAfterDestruct")) s.optBoolean("tellsAfterDestruct") else null
                 )
             }
-            BackupPayload(folders = normalizeFolders(folders), notes = result, settings = parsedSettings)
+            BackupPayload(
+                folders = normalizeFolders(folders),
+                notes = result,
+                settings = parsedSettings,
+                exportedAt = json.optLong("exportedAt", 0L).takeIf { it > 0L }
+            )
         } catch (e: IllegalArgumentException) {
             throw e
         } catch (e: Exception) {

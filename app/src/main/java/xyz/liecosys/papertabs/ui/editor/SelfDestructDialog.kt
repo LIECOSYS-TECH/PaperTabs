@@ -3,20 +3,15 @@ package xyz.liecosys.papertabs.ui.editor
 
 import android.content.Context
 import android.text.format.DateUtils
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,25 +19,26 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.reminder.ReminderNotices
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.PaperChip
+import xyz.liecosys.papertabs.ui.components.PaperChips
+import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.paperSelected
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.components.rememberNoticeBlock
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 private const val MINUTE_MS = 60_000L
 private const val HOUR = 60
@@ -74,33 +70,8 @@ private fun lengthText(minutes: Int): String = when {
 }
 
 @Composable
-private fun Chips(options: List<Pair<Int, String>>, selected: Int?, enabled: (Int) -> Boolean, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (value, label) ->
-            val active = value == selected
-            val usable = enabled(value)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .alpha(if (usable) 1f else 0.4f)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (active) PaperPalette.ChecklistActiveBg else PaperPalette.LineBoxFill)
-                    .paperSelected(active)
-                    .paperPress(enabled = usable, pressScale = 0.94f, role = Role.RadioButton) { onSelect(value) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        color = if (active) PaperPalette.ChecklistActiveTint else PaperPalette.PrimaryInk
-                    )
-                )
-            }
-        }
-    }
+private fun Chips(options: List<Pair<Int, String>>, selected: Int?, enabled: (Int) -> Boolean, onSelect: (Int) -> Unit) = PaperChips {
+    options.forEach { (value, label) -> PaperChip(label, value == selected, { onSelect(value) }, enabled = enabled(value)) }
 }
 
 @Composable
@@ -126,11 +97,10 @@ internal fun SelfDestructDialog(
     val remaining = target(now) - now
     fun warningFor(remainingMs: Long) = wantedWarning?.let { fittingWarning(it, remainingMs) } ?: usualWarning(remainingMs)
     val warning = warningFor(remaining)
-    val view = LocalView.current
     val small = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp)
 
     PaperAlertDialog(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = onDismiss,
@@ -143,13 +113,8 @@ internal fun SelfDestructDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.destruct_about), style = small.copy(color = PaperPalette.DeleteIconTint))
-                val notificationsAllowed by rememberNotificationsAllowed()
-                if (!notificationsAllowed) {
-                    Text(stringResource(R.string.destruct_no_warning_possible), style = small.copy(color = PaperPalette.DeleteIconTint))
-                    PaperButton(onClick = { openNotificationSettings(context) }) {
-                        Text(stringResource(R.string.notification_settings))
-                    }
-                }
+                val block by rememberNoticeBlock(ReminderNotices.SELF_DESTRUCT)
+                NoticeBlockedWarning(block, R.string.destruct_no_warning_possible, ReminderNotices.SELF_DESTRUCT)
                 Text(stringResource(R.string.destruct_when), style = small.copy(color = PaperPalette.MutedOliveTaupe))
                 Chips(
                     options = listOf(
@@ -169,42 +134,25 @@ internal fun SelfDestructDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (picked != null) PaperPalette.ChecklistActiveBg else PaperPalette.LineBoxFill)
-                        .paperSelected(picked != null)
                         .paperPress(pressScale = 0.97f) { showPicker = true }
+                        .clip(RoundedCornerShape(PaperTokens.CornerSmall))
+                        .background(if (picked != null) PaperPalette.ChosenFill else PaperPalette.CanvasWell)
+                        .paperSelected(picked != null)
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
                     Text(
                         text = picked?.let { formatShortMoment(context, it) } ?: stringResource(R.string.pick_moment),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Medium,
-                            color = if (picked != null) PaperPalette.ChecklistActiveTint else PaperPalette.PrimaryInk
+                            color = if (picked != null) PaperPalette.AccentTint else PaperPalette.PrimaryInk
                         )
                     )
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(value = warns, role = Role.Switch) {
-                            if (FontStyleStore.hapticsEnabled.value) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            warns = it
-                        },
-                    verticalAlignment = Alignment.CenterVertically
+                PaperSwitchRow(
+                    title = stringResource(R.string.destruct_warn),
+                    checked = warns
                 ) {
-                    Text(
-                        text = stringResource(R.string.destruct_warn),
-                        style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.PrimaryInk),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = warns,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = PaperPalette.BoardCanvas,
-                            checkedTrackColor = PaperPalette.ChecklistActiveTint
-                        )
-                    )
+                    warns = it
                 }
                 AnimatedVisibility(visible = warns) {
                 Chips(

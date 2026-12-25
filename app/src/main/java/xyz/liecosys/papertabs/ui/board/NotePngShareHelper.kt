@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.data.TextLimits
+import xyz.liecosys.papertabs.R
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -19,6 +22,8 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.widget.WidgetTextRenderer
 import java.io.File
 import java.io.FileOutputStream
+
+private const val BOX_INDENT = 52f
 
 object NotePngShareHelper {
 
@@ -40,10 +45,11 @@ object NotePngShareHelper {
 
         val isDark = PaperPalette.isDarkThemeActive(context)
         val canvasBg = if (isDark) 0xFF181713.toInt() else 0xFFF5F1E4.toInt()
-        val cardBg = (if (isDark) PaperPalette.darkColorFromHex(note.colorHex) else PaperPalette.lightColorFromHex(note.colorHex)).toArgb()
+        val noteColor = PaperPalette.colorFromHex(note.colorHex, isDark)
+        val cardBg = noteColor.toArgb()
         val inkColor = if (isDark) 0xFFF2EEE4.toInt() else 0xFF1E1D1A.toInt()
-        val mutedColor = if (isDark) 0xFFABA596.toInt() else 0xFF575346.toInt()
-        val borderColor = if (isDark) 0x33F2EEE4 else 0x281E1D1A
+        val mutedColor = if (isDark) 0xFFC6BFB1.toInt() else 0xFF575346.toInt()
+        val borderColor = PaperPalette.edgeOf(noteColor, isDark).toArgb()
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkColor
@@ -75,7 +81,7 @@ object NotePngShareHelper {
             val prefix = when (line.lineType) {
                 NoteLineEntity.TYPE_CHECKBOX -> {
                     numCounter = 0
-                    if (line.isChecked) "☑  " else "☐  "
+                    ""
                 }
                 NoteLineEntity.TYPE_BULLET -> {
                     numCounter = 0
@@ -92,17 +98,19 @@ object NotePngShareHelper {
             }
             val fullText = prefix + line.text
             val paint = if (line.isChecklist && line.isChecked) checkedPaint else bodyPaint
-            StaticLayout.Builder
-                .obtain(fullText, 0, fullText.length, paint, innerWidth)
+            val isBox = line.lineType == NoteLineEntity.TYPE_CHECKBOX
+            val layout = StaticLayout.Builder
+                .obtain(fullText, 0, fullText.length, paint, if (isBox) innerWidth - BOX_INDENT.toInt() else innerWidth)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .build()
+            layout to if (isBox) line.isChecked else null
         }
 
         var contentHeight = cardMarginTop + pad + 24f
         if (titleLayout != null) {
             contentHeight += titleLayout.height + 24f
         }
-        lineLayouts.forEach { layout ->
+        lineLayouts.forEach { (layout, _) ->
             contentHeight += layout.height + 16f
         }
         if (titleLayout == null && lineLayouts.isEmpty()) {
@@ -151,10 +159,14 @@ object NotePngShareHelper {
             y += titleLayout.height + 24f
         }
 
-        lineLayouts.forEach { layout ->
+        lineLayouts.forEach { (layout, isTicked) ->
             if (y + layout.height < totalHeight - pad) {
                 canvas.save()
                 canvas.translate(pad, y)
+                if (isTicked != null) {
+                    drawBox(canvas, isTicked, layout.getLineBottom(0) / 2f, if (isTicked) mutedColor else bodyPaint.color)
+                    canvas.translate(BOX_INDENT, 0f)
+                }
                 layout.draw(canvas)
                 canvas.restore()
                 y += layout.height + 16f
@@ -171,17 +183,48 @@ object NotePngShareHelper {
             bitmap.recycle()
         }
 
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            outFile
-        )
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        shareFile(context, outFile, "image/png")
+    }
+
+    private fun drawBox(canvas: Canvas, isTicked: Boolean, middle: Float, ink: Int) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            style = Paint.Style.STROKE
+            strokeWidth = 3.5f
+            strokeCap = Paint.Cap.ROUND
         }
+        canvas.drawRoundRect(2f, middle - 16f, 34f, middle + 16f, 8f, 8f, paint)
+        if (isTicked) {
+            canvas.drawLine(10f, middle + 1f, 16f, middle + 7f, paint)
+            canvas.drawLine(16f, middle + 7f, 27f, middle - 7f, paint)
+        }
+    }
+
+    fun shareText(context: Context, text: String, fileName: String) {
+        if (text.length <= TextLimits.MESSAGE_CHARS) {
+            startSharing(context, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text))
+            return
+        }
+        cleanupTempFiles(context)
+        val file = File(File(context.cacheDir, "shared_notes").apply { mkdirs() }, "$fileName.txt")
+        file.writeText(text)
+        shareFile(context, file, "text/plain")
+        PaperSonarController.show(context.getString(R.string.shared_as_file))
+    }
+
+    private fun shareFile(context: Context, file: File, type: String) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        startSharing(
+            context,
+            Intent(Intent.ACTION_SEND)
+                .setType(type)
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+    }
+
+    private fun startSharing(context: Context, intent: Intent) {
         AppLockSession.beginBriefExit()
-        context.startActivity(Intent.createChooser(shareIntent, "Share note as PNG"))
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_note)))
     }
 }

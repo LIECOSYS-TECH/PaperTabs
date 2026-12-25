@@ -12,6 +12,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +24,26 @@ import org.robolectric.annotation.GraphicsMode
 abstract class PaperSheetCases {
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    fun aSheetGrowsOutOfTheButtonUntilItIsWhole() {
+        var open by mutableStateOf(false)
+        var sheets: PaperSheetList? = null
+        rule.setContent {
+            PaperSheetProvider {
+                sheets = LocalPaperSheets.current
+                Box(Modifier.size(80.dp).paperPress { open = true }) { Text("Open me") }
+                if (open) PaperSheet(onDismissRequest = { open = false }) { Text("Sheet body") }
+            }
+        }
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Open me").performClick()
+        rule.mainClock.advanceTimeBy(100)
+        val growth = checkNotNull(sheets).entries.single().growth
+        assertTrue("${growth.share.value}", growth.share.value in 0.01f..0.99f)
+        rule.mainClock.advanceTimeBy(1_500)
+        assertEquals(1f, growth.share.value, 0f)
+    }
 
     @Test
     fun dialogOpensOnClick() {

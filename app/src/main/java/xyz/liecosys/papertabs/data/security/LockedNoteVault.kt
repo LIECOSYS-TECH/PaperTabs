@@ -108,6 +108,7 @@ object LockedNoteVault {
         dataKey?.fill(0)
         dataKey = null
         xyz.liecosys.papertabs.data.repository.DecryptCache.clear()
+        xyz.liecosys.papertabs.widget.WidgetTextRenderer.forget()
     }
 
     fun wrap(inner: String, aad: String): String? {

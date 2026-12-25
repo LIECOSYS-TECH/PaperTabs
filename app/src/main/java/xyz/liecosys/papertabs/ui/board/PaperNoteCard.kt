@@ -1,20 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.R
-import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.layout.heightIn
-import xyz.liecosys.papertabs.ui.components.paperBorder
+import android.content.Context
 import android.text.format.DateUtils
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
@@ -23,17 +10,15 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,14 +30,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -62,19 +56,39 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.reminder.localTime
 import xyz.liecosys.papertabs.ui.components.MorphIcon
+import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
+import xyz.liecosys.papertabs.ui.components.PageSource
 import xyz.liecosys.papertabs.ui.components.PaperCheckbox
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.TapeStrip
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import xyz.liecosys.papertabs.ui.components.keepItsLayout
+import xyz.liecosys.papertabs.ui.components.paperBorder
+import xyz.liecosys.papertabs.ui.components.sharedCard
+import xyz.liecosys.papertabs.ui.components.timeText
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.components.sharedContainer
-import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
+
+private val TAPE_ABOVE = 7.dp
+
+private fun restingTilt(noteId: Long): Float = when ((noteId % 4L).toInt()) {
+    0 -> -1.2f
+    1 -> -0.8f
+    2 -> -1.4f
+    else -> -1.0f
+}
+
+internal fun cardSource(noteId: Long, colorHex: String) =
+    PageSource(PaperPalette.colorFromHex(colorHex), PaperTokens.CornerMedium, TAPE_ABOVE, restingTilt(noteId))
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -86,7 +100,7 @@ fun PaperNoteCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     ignoreLongPress: () -> Boolean = { false },
-    showDragHandle: Boolean = false,
+    dragHandle: Modifier? = null,
     modifier: Modifier = Modifier
 ) {
     val note = noteWithLines.note
@@ -110,6 +124,8 @@ fun PaperNoteCard(
     val title = if (isTitleHidden) stringResource(R.string.private_note) else note.title.trim()
     val hasTitle = title.isNotEmpty()
     val isEmptyNote = !hasTitle && visibleLines.isEmpty()
+    val hasTopRow = hasTitle || note.isPinned || note.isLocked
+    val besideHandle = if (hasTopRow || dragHandle == null) Modifier else Modifier.padding(end = 28.dp)
 
     val cardColor by animateColorAsState(
         targetValue = PaperPalette.colorFromHex(note.colorHex),
@@ -117,7 +133,7 @@ fun PaperNoteCard(
         label = "cardColor"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isSelected) PaperPalette.ChecklistActiveTint else PaperPalette.CardBorder,
+        targetValue = if (isSelected) PaperPalette.ChecklistActiveTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(note.colorHex)),
         animationSpec = tween(durationMillis = 160),
         label = "cardBorder"
     )
@@ -126,14 +142,9 @@ fun PaperNoteCard(
         animationSpec = tween(durationMillis = 160),
         label = "cardBorderWidth"
     )
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(PaperTokens.CornerMedium)
 
-    val restingTiltDegrees = when ((note.id % 4L).toInt()) {
-        0 -> -1.2f
-        1 -> -0.8f
-        2 -> -1.4f
-        else -> -1.0f
-    }
+    val restingTiltDegrees = restingTilt(note.id)
     val tiltDegrees by animateFloatAsState(
         targetValue = if (isDragging || isSelected || isPressed) 0f else restingTiltDegrees,
         animationSpec = spring(
@@ -161,13 +172,15 @@ fun PaperNoteCard(
     )
 
     val highlightBg = PaperPalette.SearchHighlightBg
+    val shared = sharedCard(NoteTransitionKeys.cardKey(note.id))
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
+            .then(shared.modifier)
             .graphicsLayer {
-                rotationZ = tiltDegrees
+                rotationZ = tiltDegrees * shared.rest.value
                 scaleX = pressScale
                 scaleY = pressScale
             }
@@ -175,8 +188,8 @@ fun PaperNoteCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 7.dp)
-                .sharedContainer(NoteTransitionKeys.cardKey(note.id), 20.dp)
+                .fillMaxHeight()
+                .padding(top = TAPE_ABOVE)
                 .shadow(
                     elevation = cardElevation,
                     shape = cardShape,
@@ -218,22 +231,17 @@ fun PaperNoteCard(
                     if (onLongClick != null) onLongClick { currentOnLongClick?.invoke(); true }
                 }
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-                    .clipToBounds()
-                    .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 12.dp)
-            ) {
+            Column(modifier = Modifier.keepItsLayout().fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 13.dp)) {
+            val cut = remember { CutOff() }
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().fadeWhenCut(252.dp, cardColor, cut),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (hasTitle || note.isPinned || note.isLocked || showDragHandle) {
+                if (hasTopRow) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(end = if (showDragHandle) 28.dp else 0.dp),
+                            .padding(end = if (dragHandle != null) 28.dp else 0.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         if (hasTitle) {
@@ -282,6 +290,7 @@ fun PaperNoteCard(
                 if (noteWithLines.hasDecryptError && !noteWithLines.isSealed) {
                     Text(
                         text = "Could not decrypt note",
+                        modifier = besideHandle,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 13.sp,
                             fontStyle = FontStyle.Italic,
@@ -292,8 +301,8 @@ fun PaperNoteCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(PaperPalette.LineBoxFill)
+                            .clip(RoundedCornerShape(PaperTokens.CornerSmall))
+                            .background(PaperPalette.NoteWell)
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -316,6 +325,7 @@ fun PaperNoteCard(
                 } else if (isEmptyNote) {
                     Text(
                         text = "Empty note",
+                        modifier = besideHandle,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 15.sp,
                             fontStyle = FontStyle.Italic,
@@ -325,7 +335,8 @@ fun PaperNoteCard(
                 } else {
                     val previewLines = visibleLines.take(8)
                     var numberCounter = 0
-                    previewLines.forEach { line ->
+                    previewLines.forEachIndexed { index, line ->
+                        val room = if (index == 0) besideHandle else Modifier
                         val effectiveType = if (line.isChecklist && line.lineType == NoteLineEntity.TYPE_TEXT) {
                             NoteLineEntity.TYPE_CHECKBOX
                         } else {
@@ -337,104 +348,107 @@ fun PaperNoteCard(
                             numberCounter = 0
                         }
 
-                        when (effectiveType) {
-                            NoteLineEntity.TYPE_CHECKBOX -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    PaperCheckbox(
-                                        checked = line.isChecked,
-                                        onCheckedChange = null,
-                                        boxSize = 15.dp,
-                                        modifier = Modifier.padding(top = 3.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = highlightMatches(line.text, searchQuery, highlightBg),
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 15.sp,
-                                            color = if (line.isChecked) {
-                                                PaperPalette.CheckedTextInk
-                                            } else {
-                                                PaperPalette.PrimaryInk
-                                            },
-                                            textDecoration = if (line.isChecked) {
-                                                TextDecoration.LineThrough
-                                            } else {
-                                                TextDecoration.None
-                                            }
-                                        ),
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            NoteLineEntity.TYPE_BULLET -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Text(
-                                        text = "•",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = PaperPalette.PrimaryInk
+                        key(line.id) {
+                            when (effectiveType) {
+                                NoteLineEntity.TYPE_CHECKBOX -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().then(room),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        PaperCheckbox(
+                                            checked = line.isChecked,
+                                            onCheckedChange = null,
+                                            boxSize = 15.dp,
+                                            modifier = Modifier.padding(top = 3.dp)
                                         )
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = highlightMatches(line.text, searchQuery, highlightBg),
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 15.sp,
-                                            color = PaperPalette.PrimaryInk
-                                        ),
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            NoteLineEntity.TYPE_NUMBER -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Text(
-                                        text = "$numberCounter.",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = PaperPalette.MutedOliveTaupe
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = highlightMatches(line.text, searchQuery, highlightBg),
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 15.sp,
+                                                color = if (line.isChecked) {
+                                                    PaperPalette.CheckedTextInk
+                                                } else {
+                                                    PaperPalette.PrimaryInk
+                                                },
+                                                textDecoration = if (line.isChecked) {
+                                                    TextDecoration.LineThrough
+                                                } else {
+                                                    TextDecoration.None
+                                                }
+                                            ),
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                    }
+                                }
+                                NoteLineEntity.TYPE_BULLET -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().then(room),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = "•",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PaperPalette.PrimaryInk
+                                            )
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = highlightMatches(line.text, searchQuery, highlightBg),
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 15.sp,
+                                                color = PaperPalette.PrimaryInk
+                                            ),
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                NoteLineEntity.TYPE_NUMBER -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().then(room),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = "$numberCounter.",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = PaperPalette.MutedOliveTaupe
+                                            )
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = highlightMatches(line.text, searchQuery, highlightBg),
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 15.sp,
+                                                color = PaperPalette.PrimaryInk
+                                            ),
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                else -> {
                                     Text(
                                         text = highlightMatches(line.text, searchQuery, highlightBg),
+                                        modifier = room,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = 15.sp,
                                             color = PaperPalette.PrimaryInk
                                         ),
-                                        maxLines = 3,
+                                        maxLines = 4,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            }
-                            else -> {
-                                Text(
-                                    text = highlightMatches(line.text, searchQuery, highlightBg),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 15.sp,
-                                        color = PaperPalette.PrimaryInk
-                                    ),
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
 
-                    if (visibleLines.size > 8) {
+                    if (visibleLines.size > 8 && !cut.isCut) {
                         Text(
                             text = "+${visibleLines.size - 8} more",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -442,102 +456,26 @@ fun PaperNoteCard(
                             )
                         )
                     }
-
-                    val reminderAt = note.reminderAt
-                    val destructAt = note.destructAt
-                    if (checklistLines.isNotEmpty() || reminderAt != null || destructAt != null) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (checklistLines.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(PaperPalette.LineBoxFill)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "$checkedCount/${checklistLines.size} done",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (checkedCount == checklistLines.size) {
-                                                PaperPalette.ChecklistActiveTint
-                                            } else {
-                                                PaperPalette.MutedOliveTaupe
-                                            }
-                                        )
-                                    )
-                                }
-                            }
-                            if (reminderAt != null) {
-                                val isOverdue = reminderAt <= System.currentTimeMillis()
-                                val shortReminder = remember(reminderAt) {
-                                    formatShortReminder(reminderAt)
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(
-                                            if (isOverdue) PaperPalette.DeleteIconBg
-                                            else PaperPalette.ChecklistActiveBg
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = PaperIcons.Bell,
-                                        contentDescription = null,
-                                        tint = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.ChecklistActiveTint,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Text(
-                                        text = if (isOverdue) "Overdue · $shortReminder" else shortReminder,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.ChecklistActiveTint
-                                        )
-                                    )
-                                }
-                            }
-                            if (destructAt != null) {
-                                val shortDestruct = remember(destructAt) {
-                                    formatShortReminder(destructAt)
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(PaperPalette.DeleteIconBg)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "⏳ $shortDestruct",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = PaperPalette.DeleteIconTint
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
+            CardBadges(
+                note = note,
+                done = checkedCount,
+                boxes = checklistLines.size,
+                hidesTimes = isTitleHidden,
+                modifier = Modifier.padding(top = 6.dp)
+            )
             }
         }
 
-        if (showDragHandle) {
+        if (dragHandle != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 7.dp)
                     .size(width = 48.dp, height = 44.dp)
-                    .clip(RoundedCornerShape(topEnd = 16.dp, bottomStart = 14.dp)),
+                    .clip(RoundedCornerShape(topEnd = PaperTokens.CornerMedium, bottomStart = PaperTokens.CornerMedium))
+                    .then(dragHandle),
                 contentAlignment = Alignment.TopEnd
             ) {
                 Icon(
@@ -578,6 +516,7 @@ private fun highlightMatches(
             addStyle(
                 style = SpanStyle(
                     background = highlightBg,
+                    color = PaperPalette.SearchHighlightInk,
                     fontWeight = FontWeight.SemiBold
                 ),
                 start = matchIndex,
@@ -588,12 +527,10 @@ private fun highlightMatches(
     }
 }
 
-private fun formatShortReminder(timestampMs: Long): String {
-    val timeFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
-    val dateFmt = SimpleDateFormat("MMM d", Locale.getDefault())
-    return if (DateUtils.isToday(timestampMs)) {
-        timeFmt.format(Date(timestampMs))
-    } else {
-        dateFmt.format(Date(timestampMs))
-    }
+internal fun formatShortReminder(context: Context, at: Long): String = if (DateUtils.isToday(at)) {
+    timeText(context, at)
+} else {
+    val isThisYear = localTime(at, ZoneId.systemDefault()).year == LocalDate.now().year
+    val year = if (isThisYear) DateUtils.FORMAT_NO_YEAR else DateUtils.FORMAT_SHOW_YEAR
+    DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL or year)
 }

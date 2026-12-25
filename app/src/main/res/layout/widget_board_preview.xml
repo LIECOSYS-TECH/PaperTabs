@@ -1,129 +1,113 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@drawable/widget_board_paper"
     android:orientation="vertical"
-    android:padding="6dp">
+    android:padding="12dp">
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
-        <LinearLayout
+
+        <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_margin="3dp"
-            android:background="@drawable/widget_bg_pink"
-            android:orientation="vertical"
-            android:padding="12dp">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/comic_neue_bold"
-                android:text="Ideas"
-                android:textColor="#FF1E1D1A"
-                android:textSize="13sp" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:fontFamily="@font/comic_neue_regular"
-                android:text="• Sketch layout"
-                android:textColor="#FF3D3A32"
-                android:textSize="12sp" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:fontFamily="@font/comic_neue_regular"
-                android:text="• Palette"
-                android:textColor="#FF3D3A32"
-                android:textSize="12sp" />
-        </LinearLayout>
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_margin="3dp"
-            android:background="@drawable/widget_bg_mint"
-            android:orientation="vertical"
-            android:padding="12dp">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/comic_neue_bold"
-                android:text="Today"
-                android:textColor="#FF1E1D1A"
-                android:textSize="13sp" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:fontFamily="@font/comic_neue_regular"
-                android:text="Call Alex"
-                android:textColor="#FF3D3A32"
-                android:textSize="12sp" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:fontFamily="@font/comic_neue_regular"
-                android:text="Buy milk"
-                android:textColor="#FF3D3A32"
-                android:textSize="12sp" />
-        </LinearLayout>
+            android:fontFamily="@font/comic_neue_bold"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textColor="@color/widget_ink"
+            android:textSize="16sp" />
+
+        <ImageView
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/widget_board_chip"
+            android:contentDescription="@null"
+            android:padding="8dp"
+            android:src="@drawable/widget_ic_add"
+            android:tint="@color/widget_ink"
+            tools:ignore="UseAppTint" />
     </LinearLayout>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:layout_marginTop="8dp"
+        android:background="@drawable/widget_card_blue"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="9dp">
+
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_margin="3dp"
-            android:background="@drawable/widget_bg_yellow"
-            android:orientation="vertical"
-            android:padding="12dp">
+            android:orientation="vertical">
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/comic_neue_bold"
-                android:text="Reading"
-                android:textColor="#FF1E1D1A"
-                android:textSize="13sp" />
+                android:text="@string/preview_groceries"
+                android:textColor="@color/widget_ink"
+                android:textSize="14sp" />
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
                 android:fontFamily="@font/comic_neue_regular"
-                android:text="1. Chapter 4"
-                android:textColor="#FF3D3A32"
-                android:textSize="12sp" />
+                android:text="@string/preview_fruit"
+                android:textColor="@color/widget_quiet"
+                android:textSize="12.5sp" />
         </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="@font/comic_neue_regular"
+            android:text="@string/preview_count"
+            android:textColor="@color/widget_quiet"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/widget_card_pink"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="9dp">
+
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_margin="3dp"
-            android:background="@drawable/widget_bg_lavender"
-            android:orientation="vertical"
-            android:padding="12dp">
+            android:orientation="vertical">
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/comic_neue_bold"
-                android:text="Trip"
-                android:textColor="#FF1E1D1A"
-                android:textSize="13sp" />
+                android:text="@string/preview_today"
+                android:textColor="@color/widget_ink"
+                android:textSize="14sp" />
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
                 android:fontFamily="@font/comic_neue_regular"
-                android:text="Pack charger"
-                android:textColor="#FF3D3A32"
-                android:textSize="12sp" />
+                android:text="@string/preview_call"
+                android:textColor="@color/widget_quiet"
+                android:textSize="12.5sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

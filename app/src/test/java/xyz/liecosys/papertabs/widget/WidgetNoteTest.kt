@@ -28,9 +28,8 @@ class WidgetNoteTest {
 
     @Test
     fun onlyWidgetsThatShowTheNoteAreRedrawn() {
-        assertTrue(EditorWidgetRefresh.showsAny(setOf(4), 4, true))
-        assertTrue(EditorWidgetRefresh.showsAny(setOf(4), PaperNoteWidgetPrefs.MOST_RECENT_NOTE_ID, true))
-        assertTrue(EditorWidgetRefresh.showsAny(setOf(4), 9, false))
-        assertFalse(EditorWidgetRefresh.showsAny(setOf(4), 9, true))
+        assertTrue(EditorWidgetRefresh.showsAny(setOf(4), 4))
+        assertTrue(EditorWidgetRefresh.showsAny(setOf(4), PaperNoteWidgetPrefs.MOST_RECENT_NOTE_ID))
+        assertFalse(EditorWidgetRefresh.showsAny(setOf(4), 9))
     }
 }

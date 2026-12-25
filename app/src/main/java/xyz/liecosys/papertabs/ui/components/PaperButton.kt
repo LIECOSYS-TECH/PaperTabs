@@ -35,10 +35,11 @@ fun PaperButton(
     enabled: Boolean = true,
     primary: Boolean = false,
     contentColor: Color = PaperPalette.PrimaryInk,
+    well: Color = PaperPalette.CanvasWell,
     content: @Composable RowScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(50)
-    val fill = if (primary) PaperPalette.FabBackground else PaperPalette.LineBoxFill
+    val fill = if (primary) PaperPalette.FabBackground else well
     val border = if (primary) PaperPalette.FabBorder else PaperPalette.CardBorder
     Row(
         modifier = modifier
@@ -61,7 +62,7 @@ fun PaperButton(
     }
 }
 
-fun Modifier.paperButtonSurface(shape: Shape = CircleShape): Modifier =
+fun Modifier.paperButtonSurface(shape: Shape = CircleShape, well: Color = PaperPalette.CanvasWell): Modifier =
     this
-        .background(PaperPalette.LineBoxFill, shape)
+        .background(well, shape)
         .paperBorder(1.dp, PaperPalette.CardBorder, shape)

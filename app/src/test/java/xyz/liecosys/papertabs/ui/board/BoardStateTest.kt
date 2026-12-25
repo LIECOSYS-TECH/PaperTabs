@@ -1,6 +1,10 @@
 package xyz.liecosys.papertabs.ui.board
 
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -74,7 +78,7 @@ class BoardStateTest {
         val model = MainBoardViewModel(app.repository)
         return StateRestorationTester(rule).apply {
             setContent {
-                PaperTabsTheme { PaperSheetProvider { MainBoardScreen(model, SnackbarHostState(), {}, {}) } }
+                PaperTabsTheme { PaperSheetProvider { MainBoardScreen(model, {}, {}) } }
             }
             rule.waitUntil(20_000) { model.uiState.value.notes.size == 2 && model.uiState.value.folders.isNotEmpty() }
         }
@@ -84,7 +88,7 @@ class BoardStateTest {
     fun theOpenFolderSurvivesOpeningANote() {
         val screen = board()
         rule.onNodeWithText("Outside").assertExists()
-        rule.onNodeWithContentDescription("Folders & Menu").performClick()
+        rule.onNodeWithContentDescription("Folders and menu").performClick()
         rule.waitForIdle()
         rule.onAllNodesWithText("Work").onFirst().performClick()
         rule.waitForIdle()
@@ -98,7 +102,7 @@ class BoardStateTest {
     private fun dragFirstCard(holdMs: Long): Pair<List<Long>, List<Long>> {
         repeat(12) { note("Note $it", null) }
         val model = MainBoardViewModel(app.repository)
-        rule.setContent { PaperTabsTheme { PaperSheetProvider { MainBoardScreen(model, SnackbarHostState(), {}, {}) } } }
+        rule.setContent { PaperTabsTheme { PaperSheetProvider { MainBoardScreen(model, {}, {}) } } }
         rule.waitUntil(20_000) { model.uiState.value.notes.size == 12 }
         rule.waitForIdle()
         fun order() = model.uiState.value.notes.map { it.note.id }
@@ -133,8 +137,122 @@ class BoardStateTest {
     @Test
     fun searchOpensWithTheCursorInIt() {
         board()
-        rule.onNodeWithContentDescription("Search notes").performClick()
+        rule.onNodeWithText("Search notes").performClick()
         rule.waitForIdle()
         rule.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    private lateinit var back: OnBackPressedDispatcher
+
+    private fun boardWithBack(): MainBoardViewModel {
+        val folder = offMain { app.repository.createFolder("Work") }
+        repeat(2) { note("Inside $it", folder) }
+        note("Outside", null)
+        val model = MainBoardViewModel(app.repository)
+        rule.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            PaperTabsTheme { PaperSheetProvider { MainBoardScreen(model, {}, {}) } }
+        }
+        rule.waitUntil(20_000) { model.uiState.value.notes.size == 3 && model.uiState.value.folders.isNotEmpty() }
+        rule.waitForIdle()
+        return model
+    }
+
+    private fun goBack() {
+        rule.runOnIdle { back.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    private fun openWork() {
+        rule.onNodeWithContentDescription("Folders and menu").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Work").onFirst().performClick()
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun backClosesTheDrawerThenTheFolder() {
+        boardWithBack()
+        openWork()
+        rule.onNodeWithText("Outside").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Folders and menu").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Close menu").assertExists()
+        goBack()
+        rule.onNodeWithContentDescription("Folders and menu").assertExists()
+        rule.onNodeWithText("Outside").assertDoesNotExist()
+        goBack()
+        rule.onNodeWithText("Outside").assertExists()
+    }
+
+    @Test
+    fun allSelectsOnlyWhatIsShown() {
+        boardWithBack()
+        openWork()
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Select notes").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("All").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("2 selected").assertExists()
+    }
+
+    @Test
+    fun searchStaysWhileSelectingAndHiddenNotesAreDropped() {
+        val model = boardWithBack()
+        rule.onNodeWithText("Search notes").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("Inside")
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Select notes").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Search: Inside").assertExists()
+        rule.onNodeWithText("All").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("2 selected").assertExists()
+        rule.runOnIdle { model.searchText.value = "Inside 1" }
+        rule.waitForIdle()
+        rule.onNodeWithText("1 selected").assertExists()
+        goBack()
+        rule.onNodeWithText("Search: Inside 1").assertDoesNotExist()
+        rule.onNodeWithText("1 selected").assertExists()
+        goBack()
+        rule.onNodeWithText("1 selected").assertDoesNotExist()
+    }
+
+    @Test
+    fun searchAndSelectionSurviveOpeningANote() {
+        val screen = board()
+        rule.onNodeWithText("Search notes").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("Outs")
+        rule.waitForIdle()
+        screen.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction() and hasText("Outs")).assertExists()
+        rule.onNodeWithText("Inside").assertDoesNotExist()
+    }
+
+    @Test
+    fun aTapOnEmptySpaceClosesAnEmptySearchAndATapOnACardOpensIt() {
+        note("Only one", null)
+        val model = MainBoardViewModel(app.repository)
+        val opened = mutableListOf<Long>()
+        rule.setContent {
+            PaperTabsTheme { PaperSheetProvider { MainBoardScreen(model, { opened += it }, {}) } }
+        }
+        rule.waitUntil(20_000) { model.uiState.value.notes.size == 1 }
+        rule.onNodeWithText("Search notes").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Only one").performClick()
+        rule.waitForIdle()
+        assertEquals(1, opened.size)
+        rule.onNode(hasSetTextAction()).assertExists()
+        rule.onRoot().performTouchInput { click(Offset(width * 0.3f, height * 0.7f)) }
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 }

@@ -3,16 +3,19 @@ package xyz.liecosys.papertabs.ui.security
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +41,7 @@ import xyz.liecosys.papertabs.ui.components.PaperSheetRegistry
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 @Composable
 fun AppLockScreen(activity: FragmentActivity) {
@@ -85,12 +89,13 @@ fun AppLockScreen(activity: FragmentActivity) {
                     while (true) awaitPointerEvent().changes.forEach { it.consume() }
                 }
             }
+            .safeDrawingPadding()
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState())
         ) {
             Box(
                 modifier = Modifier
@@ -128,10 +133,10 @@ fun AppLockScreen(activity: FragmentActivity) {
             Spacer(modifier = Modifier.height(20.dp))
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(PaperPalette.FabBackground)
-                    .paperBorder(1.dp, PaperPalette.FabBorder, RoundedCornerShape(16.dp))
                     .paperPress(pressScale = 0.94f, onClick = ::promptUnlock)
+                    .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+                    .background(PaperPalette.FabBackground)
+                    .paperBorder(1.dp, PaperPalette.FabBorder, RoundedCornerShape(PaperTokens.CornerMedium))
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
                 Text(

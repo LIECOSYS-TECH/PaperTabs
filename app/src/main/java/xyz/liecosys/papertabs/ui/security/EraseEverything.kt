@@ -1,34 +1,34 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
-import androidx.compose.ui.Modifier
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.components.PaperButton
-import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
-import kotlinx.coroutines.launch
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.stringResource
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.Text
-import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.Context
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.data.AppStorage
+import androidx.compose.ui.res.stringResource
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.launch
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.AppStorage
+import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
+import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 object BackupRecord {
     private const val KEY_LAST_BACKUP = "last_backup_at"
@@ -89,7 +89,7 @@ fun EraseEverythingDialog(activity: ComponentActivity, onBackUp: () -> Unit, onD
     val scope = rememberCoroutineScope()
     var erasing by remember { mutableStateOf(false) }
     PaperAlertDialog(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = { if (!erasing) onDismiss() },

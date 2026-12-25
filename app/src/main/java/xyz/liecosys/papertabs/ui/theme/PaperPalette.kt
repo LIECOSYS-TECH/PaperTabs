@@ -7,12 +7,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.toColorInt
 
 data class PastelSwatch(
     val name: String,
-    val hex: String,
+    val storedKey: String,
+    val light: Color,
+    val dark: Color
+) {
     val color: Color
-)
+        get() = if (PaperPalette.isDarkMode) dark else light
+
+    internal fun isMeantBy(hex: String): Boolean =
+        listOf(storedKey, light.toHex(), dark.toHex()).any { it.equals(hex, ignoreCase = true) }
+}
+
+private fun Color.toHex(): String = "#%06X".format(toArgb() and 0xFFFFFF)
 
 object PaperPalette {
     var isDarkMode by mutableStateOf(false)
@@ -27,13 +39,13 @@ object PaperPalette {
         get() = if (isDarkMode) Color(0xFFCDC6B8) else Color(0xFF575346)
 
     val TitlePlaceholderInk: Color
-        get() = if (isDarkMode) Color(0xFFABA495) else Color(0xFF666252)
+        get() = if (isDarkMode) Color(0xFFB9B2A4) else Color(0xFF585446)
 
     val EmptyNoteInk: Color
-        get() = if (isDarkMode) Color(0xFFB6AFA1) else Color(0xFF5D594B)
+        get() = if (isDarkMode) Color(0xFFB9B2A4) else Color(0xFF585446)
 
     val CheckedTextInk: Color
-        get() = if (isDarkMode) Color(0xFFA8A194) else Color(0xFF5C584A)
+        get() = if (isDarkMode) Color(0xFFB9B2A4) else Color(0xFF585446)
 
     val TapeFill: Color
         get() = if (isDarkMode) Color(0x52FFFDF6) else Color(0x78FFFDF6)
@@ -41,8 +53,14 @@ object PaperPalette {
     val TapeBorder: Color
         get() = if (isDarkMode) Color(0x45FFFFFF) else Color(0x365A5038)
 
-    val LineBoxFill: Color
+    val CanvasWell: Color
         get() = if (isDarkMode) Color(0x24FFFFFF) else Color(0x80FFFFFF)
+
+    val NoteWell: Color
+        get() = if (isDarkMode) Color(0x40000000) else Color(0x80FFFFFF)
+
+    val ControlBorder: Color
+        get() = MutedOliveTaupe.copy(alpha = 0.35f)
 
     val SwatchBorder: Color
         get() = if (isDarkMode) Color(0x42FFFFFF) else Color(0x331E1D1A)
@@ -56,8 +74,14 @@ object PaperPalette {
     val FabBorder: Color
         get() = if (isDarkMode) Color(0x38FFFFFF) else Color(0x261E1D1A)
 
+    val AddButtonFill: Color
+        get() = if (isDarkMode) Color(0xFF393835) else Color(0xFFFAF8F2)
+
+    val AddButtonBorder: Color
+        get() = CardBorder
+
     val DeleteIconTint: Color
-        get() = if (isDarkMode) Color(0xFFFF7A70) else Color(0xFFB84A39)
+        get() = if (isDarkMode) Color(0xFFFFBCB5) else Color(0xFF902F22)
 
     val DeleteIconBg: Color
         get() = if (isDarkMode) Color(0x33FF7A70) else Color(0x14B84A39)
@@ -66,13 +90,13 @@ object PaperPalette {
         get() = if (isDarkMode) Color(0xFF211F1C) else Color(0xFFFCF9F0)
 
     val AccentTint: Color
-        get() = if (isDarkMode) Color(0xFF6DB8F5) else Color(0xFF1B5E91)
+        get() = if (isDarkMode) Color(0xFFA1D2FA) else Color(0xFF154E7A)
 
     val AccentBg: Color
-        get() = if (isDarkMode) Color(0x2E6DB8F5) else Color(0x221B5E91)
+        get() = ChosenFill
 
     val ChecklistActiveTint: Color
-        get() = if (isDarkMode) Color(0xFF62D39D) else Color(0xFF235C3F)
+        get() = if (isDarkMode) Color(0xFF8CE1B8) else Color(0xFF21573B)
 
     val ChecklistActiveBg: Color
         get() = if (isDarkMode) Color(0x2E62D39D) else Color(0x1A2E6F4E)
@@ -80,56 +104,61 @@ object PaperPalette {
     val CheckboxCheckedFill: Color
         get() = if (isDarkMode) Color(0xFF35A872) else Color(0xFF2E6F4E)
 
+    val SearchHighlightInk: Color
+        get() = Color(0xFF1E1D1A)
+
+    val CheckboxTick: Color
+        get() = if (isDarkMode) Color(0xFF10201A) else Color.White
+
+    val SheetEdge: Color
+        get() = if (isDarkMode) Color(0xFF3D3A35) else Color(0xFFDDD6C3)
+
+    val SheetHandle: Color
+        get() = if (isDarkMode) Color(0xFF6E685D) else Color(0xFFBDB6A2)
+
+    val ChosenFill: Color
+        get() = if (isDarkMode) Color(0xFF1C4C72) else Color(0xFFD6E8FA)
+
+    val Scrim: Color
+        get() = if (isDarkMode) Color.Black.copy(alpha = 0.55f) else PrimaryInk.copy(alpha = 0.4f)
+
     val SearchHighlightBg: Color
-        get() = if (isDarkMode) Color(0x77F5EA92) else Color(0xAAFFE066)
+        get() = if (isDarkMode) Color(0xFFFFE066) else Color(0xAAFFE066)
 
     const val DefaultColorHex = "#CBE1F5"
 
-    val PastelYellow: Color
-        get() = if (isDarkMode) Color(0xFF544300) else Color(0xFFF7F0A8)
-    val PastelPink: Color
-        get() = if (isDarkMode) Color(0xFF622440) else Color(0xFFF6C1D3)
+    val PastelSwatches: List<PastelSwatch> = listOf(
+        PastelSwatch("Sky Blue", DefaultColorHex, light = Color(0xFFC6DFF7), dark = Color(0xFF144366)),
+        PastelSwatch("Yellow", "#F6F2B8", light = Color(0xFFF7F0A8), dark = Color(0xFF544300)),
+        PastelSwatch("Pink", "#F5C6D6", light = Color(0xFFF6C1D3), dark = Color(0xFF622440)),
+        PastelSwatch("Mint Green", "#C8E6CE", light = Color(0xFFC3E7CA), dark = Color(0xFF034933)),
+        PastelSwatch("Peach", "#F8DEC0", light = Color(0xFFF9D9B6), dark = Color(0xFF673112)),
+        PastelSwatch("Lavender", "#DFC2E6", light = Color(0xFFDEC0E8), dark = Color(0xFF462C60))
+    )
+
     val PastelSkyBlue: Color
-        get() = if (isDarkMode) Color(0xFF144366) else Color(0xFFC6DFF7)
+        get() = PastelSwatches[0].color
     val PastelMintGreen: Color
-        get() = if (isDarkMode) Color(0xFF034933) else Color(0xFFC3E7CA)
+        get() = PastelSwatches[3].color
     val PastelPeach: Color
-        get() = if (isDarkMode) Color(0xFF673112) else Color(0xFFF9D9B6)
+        get() = PastelSwatches[4].color
     val PastelLavender: Color
-        get() = if (isDarkMode) Color(0xFF462C60) else Color(0xFFDEC0E8)
+        get() = PastelSwatches[5].color
 
-    val PastelSwatches: List<PastelSwatch>
-        get() = listOf(
-            PastelSwatch(name = "Sky Blue", hex = "#CBE1F5", color = PastelSkyBlue),
-            PastelSwatch(name = "Yellow", hex = "#F6F2B8", color = PastelYellow),
-            PastelSwatch(name = "Pink", hex = "#F5C6D6", color = PastelPink),
-            PastelSwatch(name = "Mint Green", hex = "#C8E6CE", color = PastelMintGreen),
-            PastelSwatch(name = "Peach", hex = "#F8DEC0", color = PastelPeach),
-            PastelSwatch(name = "Lavender", hex = "#DFC2E6", color = PastelLavender)
-        )
-
-    fun colorFromHex(hex: String): Color {
-        return PastelSwatches.firstOrNull { it.hex.equals(hex, ignoreCase = true) }?.color
-            ?: runCatching { Color(android.graphics.Color.parseColor(hex)) }
-                .getOrDefault(PastelSkyBlue)
+    fun colorFromHex(hex: String, isDark: Boolean = isDarkMode): Color {
+        val swatch = PastelSwatches.firstOrNull { it.isMeantBy(hex) }
+        if (swatch != null) return if (isDark) swatch.dark else swatch.light
+        return runCatching { Color(hex.toColorInt()) }.getOrElse { colorFromHex(DefaultColorHex, isDark) }
     }
 
-    fun lightColorFromHex(hex: String): Color = when (hex.uppercase()) {
-        "#F6F2B8" -> Color(0xFFF7F0A8)
-        "#F5C6D6" -> Color(0xFFF6C1D3)
-        "#C8E6CE" -> Color(0xFFC3E7CA)
-        "#F8DEC0" -> Color(0xFFF9D9B6)
-        "#DFC2E6" -> Color(0xFFDEC0E8)
-        else -> Color(0xFFC6DFF7)
-    }
+    fun lightColorFromHex(hex: String): Color = colorFromHex(hex, isDark = false)
 
-    fun darkColorFromHex(hex: String): Color = when (hex.uppercase()) {
-        "#F6F2B8" -> Color(0xFF544300)
-        "#F5C6D6" -> Color(0xFF622440)
-        "#C8E6CE" -> Color(0xFF034933)
-        "#F8DEC0" -> Color(0xFF673112)
-        "#DFC2E6" -> Color(0xFF462C60)
-        else -> Color(0xFF144366)
+    fun darkColorFromHex(hex: String): Color = colorFromHex(hex, isDark = true)
+
+    fun edgeOf(noteColor: Color, isDark: Boolean = isDarkMode): Color {
+        val swatch = PastelSwatches.firstOrNull { (if (isDark) it.dark else it.light) == noteColor }
+        val deeper = if (isDark) swatch?.light ?: Color.White else swatch?.dark ?: PrimaryInk
+        return lerp(noteColor, deeper, 0.16f)
     }
 
     fun isDarkThemeActive(context: Context, mode: ThemeMode = FontStyleStore.getThemeModeSync(context)): Boolean {

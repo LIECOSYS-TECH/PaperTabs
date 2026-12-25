@@ -11,8 +11,9 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 ### Write
 
 - **Four kinds of lines:** plain text, checkboxes, bullets and numbers, mixed freely in one note. One tap changes the kind.
-- **Checklists:** tick, uncheck everything at once, clear what's done, and let finished items move to the bottom by themselves if you like.
-- **Undo and redo** for up to 40 steps, including moved lines and colors.
+- **Checklists:** tick, uncheck everything at once, clear what's done, and let finished items move to the bottom of their section by themselves if you like.
+- **Undo and redo** for up to 40 steps, including moved lines and colors. The note scrolls to what changed.
+- **Tools at the bottom of a note,** right above the keyboard: undo, line type, color, reminder, pin and lock.
 - **Reorder lines** by holding their handle. The note scrolls along at the edge of the screen.
 - **Long notes:** notes with thousands of lines open at once and stay fast to type in.
 - **Open notes save while you type.**
@@ -24,29 +25,31 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Folders in two levels,** with encrypted names.
 - **Pin** what matters. Pinned notes always come first.
 - **Six note colors:** blue, yellow, pink, mint, peach and lavender, with a default for new notes.
+- **Search and new note at the bottom of the board,** within reach of your thumb.
 - **Grid or list,** in your own order by holding and dragging, or sorted by newest, oldest, title or color.
 - **Search** in titles and text, with matches highlighted. The text of locked notes is never searched.
 - **Filters** for checklists, reminders, overdue notes and color.
-- **Select several notes** to pin, color, move or delete them together.
-- **Trash** keeps deleted notes for 7, 14, 30, 60 or 90 days, and most deletions can be undone right away.
+- **Select several notes** to pin, color, move or delete them together, also in search results.
+- **Trash** keeps deleted notes for 7, 14, 30, 60 or 90 days, and deleting, moving, pinning and coloring can be undone right away.
 
 ### Capture
 
-- **Quick capture** opens a small sheet over whatever you're doing, with color and line type.
+- **Quick capture** opens a small sheet over whatever you're doing, with color and line type. Your draft is kept, encrypted, until you save or discard it.
 - **Start it from anywhere:** the Quick Settings tile (`New PaperTab`), the app icon's shortcut (`New Note`), a widget, or the share menu of any app (`Quick Note`).
-- **Open text files:** `.txt` and `.md` files become notes. The first heading becomes the title, and lists and ticks are kept.
+- **Open or share text files:** `.txt` and `.md` files become notes. The first heading becomes the title, and lists and ticks are kept.
 
 ### Widgets
 
 - **Note widget:** one note on your home screen. Tick its checkboxes without opening the app.
-- **Board widget:** a scrolling board of your pinned and recent notes.
-- **Each widget has its own look:** system, light or dark, with 25–100% background opacity.
+- **Board widget:** your board on the home screen, with checklist counts and a tap to the rest in PaperTabs.
+- **Each widget has its own look:** system, light or dark, with 60–100% background opacity.
 - **Locked notes never appear on a widget.** With app lock on, only a note you picked after unlocking is shown.
 
 ### Remind and expire
 
-- **Reminders at the exact time,** once, daily, on weekdays or weekly.
+- **Reminders at the exact time,** once, daily, on weekdays, weekly, monthly, yearly or every few hours, days or weeks.
 - **Snooze** for 15 minutes or 1 hour, or mark as done, right from the notification.
+- **Overdue reminders stay visible** on the note and in the list until you mark them as done, also when notifications were off.
 - **Self-destruct:** a note deletes itself after 15 minutes, 1 hour, 24 hours, 7 days or at any date and time you pick.
 - **A warning first,** with a button to keep the note. You choose how long before, or turn it off.
 - **One list** of all active reminders and timers.
@@ -64,14 +67,14 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 - **Encrypted backups** (`.ptabs`) of your notes, folders and settings, protected by a passphrase. Each one is checked by decrypting it again. Notes in Trash are not included.
 - **Strong passphrases:** PaperTabs can suggest one, and refuses those that are easy to guess.
-- **Restore adds to what you have.** It never lowers the protection on your phone, and locked notes stay locked.
+- **Look before you restore:** PaperTabs shows what is in a backup and can add only what's missing. It never lowers the protection on your phone, and locked notes stay locked.
 - **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders.
 - **Share** a note as text or as a picture (PNG).
 - **Clear all data** erases everything PaperTabs keeps on your phone, after offering a backup and a clear confirmation.
 
 ### Make it yours
 
-- **Warm light and warm dark themes,** or follow the system.
+- **Warm light and warm dark themes,** or follow the system. All text keeps enough contrast on every note color.
 - **Three fonts:** Comic Neue, Plus Jakarta Sans and Caveat.
 - **Six app icon colors.**
 - **Vibration** on taps, which you can turn off.

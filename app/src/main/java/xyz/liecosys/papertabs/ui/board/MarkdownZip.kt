@@ -1,0 +1,60 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.board
+
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.ui.editor.MarkedLine
+import xyz.liecosys.papertabs.ui.editor.NoteText
+import xyz.liecosys.papertabs.ui.editor.safeFileName
+import xyz.liecosys.papertabs.ui.editor.writeNote
+
+internal class MarkdownExport(val written: Int, val lockedLeftOut: Int, val unreadable: Int)
+
+internal suspend fun writeMarkdownZip(
+    repository: NoteRepository,
+    out: OutputStream,
+    withLocked: Boolean,
+    onProgress: (Int, Int) -> Unit
+): MarkdownExport = withContext(Dispatchers.IO) {
+    val notes = repository.getAllNotesOnce()
+    val folders = repository.getAllFoldersOnce().associateBy { it.id }
+    fun pathOf(folderId: Long?): String {
+        val folder = folders[folderId] ?: return ""
+        val parent = folder.parentId?.let { folders[it] }
+        return listOfNotNull(parent, folder).joinToString("") { safeFileName(it.name, "Folder") + "/" }
+    }
+
+    val used = HashSet<String>()
+    var written = 0
+    var locked = 0
+    var unreadable = 0
+    ZipOutputStream(out).use { zip ->
+        notes.forEachIndexed { index, item ->
+            ensureActive()
+            onProgress(index + 1, notes.size)
+            if (item.note.isLocked && (!withLocked || item.isSealed)) {
+                locked++
+                return@forEachIndexed
+            }
+            if (item.hasDecryptError) {
+                unreadable++
+                return@forEachIndexed
+            }
+            val base = pathOf(item.note.folderId) + safeFileName(item.note.title, "PaperTab_${index + 1}")
+            val name = generateSequence(1) { it + 1 }
+                .map { if (it == 1) "$base.md" else "${base}_$it.md" }
+                .first { used.add(it.lowercase()) }
+            val lines = item.sortedLines().map { MarkedLine(it.lineType, it.text, it.isChecked) }
+            zip.putNextEntry(ZipEntry(name))
+            zip.write(writeNote(item.note.title, lines, NoteText.Markdown).toByteArray())
+            zip.closeEntry()
+            written++
+        }
+    }
+    MarkdownExport(written, locked, unreadable)
+}

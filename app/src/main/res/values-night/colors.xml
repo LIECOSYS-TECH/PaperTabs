@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_board">#191714</color>
+    <color name="widget_ink">#F4F0E6</color>
+    <color name="widget_quiet">#CDC6B8</color>
+    <color name="widget_blue">#144366</color>
+    <color name="widget_pink">#622440</color>
+    <color name="widget_chip">#33FFFFFF</color>
+    <color name="widget_board_add">#144366</color>
+    <color name="widget_box">#BFF4F0E6</color>
+    <color name="widget_tick">#62D39D</color>
+</resources>

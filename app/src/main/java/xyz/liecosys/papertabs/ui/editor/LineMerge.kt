@@ -56,5 +56,13 @@ internal fun mergeLines(
         val at = kept.indexOfFirst { it.dbId == previous }.takeIf { it >= 0 }?.plus(1) ?: if (index == 0) 0 else kept.size
         kept.add(at, EditableLine(keyFor(line.id), line.id, line.text, line.lineType, line.isChecked))
     }
+    val ids = now.lines.mapTo(HashSet()) { it.id }
+    val shared = before.lines.filter { it.id in ids }.map { it.id }
+    val order = now.lines.withIndex().associate { it.value.id to it.index }
+    val isUntouched = kept.map { it.dbId }.filter { it in before.byId } == shared
+    if (isUntouched && shared != shared.sortedBy { order[it] }) {
+        val slots = kept.indices.filter { kept[it].dbId in order }
+        slots.map { kept[it] }.sortedBy { order[it.dbId] }.forEachIndexed { at, line -> kept[slots[at]] = line }
+    }
     return kept.ifEmpty { listOf(EditableLine(clientKey = keyFor(0L))) }
 }

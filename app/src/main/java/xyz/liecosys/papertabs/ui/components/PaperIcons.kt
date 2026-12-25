@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-const val ICON_STROKE = 1.8f
+const val ICON_STROKE = 1.75f
 
 object PaperIcons {
 
@@ -63,62 +63,11 @@ object PaperIcons {
         )
     }
 
-    val Share: ImageVector by lazy {
-        lucide(
-            "Share",
-            "M 8.59,13.51 L 15.42,17.49",
-            "M 15.41,6.51 L 8.59,10.49",
-            "M 15,5 A 3,3 0 1,0 21,5 A 3,3 0 1,0 15,5",
-            "M 3,12 A 3,3 0 1,0 9,12 A 3,3 0 1,0 3,12",
-            "M 15,19 A 3,3 0 1,0 21,19 A 3,3 0 1,0 15,19"
-        )
-    }
-
-    val SelectCircle: ImageVector by lazy {
-        lucide(
-            "SelectCircle",
-            "M 2,12 A 10,10 0 1,0 22,12 A 10,10 0 1,0 2,12",
-            "M 9,12 L 11,14 L 15,10"
-        )
-    }
-
-    val CloseX: ImageVector by lazy {
-        lucide(
-            "CloseX",
-            "M 18,6 L 6,18",
-            "M 6,6 L 18,18"
-        )
-    }
-
-    val BackupShield: ImageVector by lazy {
-        lucide(
-            "BackupShield",
-            "M 20,13 C 20,18 16.5,20.5 12.34,21.95 A 1,1 0 0,1 11.67,21.94 C 7.5,20.5 4,18 4,13 L 4,6 A 1,1 0 0,1 5,5 C 7,5 9.5,3.8 11.24,2.28 A 1.17,1.17 0 0,1 12.76,2.28 C 14.51,3.81 17,5 19,5 A 1,1 0 0,1 20,6 L 20,13",
-            "M 9,12 L 11,14 L 15,10"
-        )
-    }
-
     val RestoreArrow: ImageVector by lazy {
         lucide(
             "RestoreArrow",
             "M 3,12 A 9,9 0 1,0 12,3 A 9.75,9.75 0 0,0 5.26,5.74 L 3,8",
             "M 3,3 L 3,8 L 8,8"
-        )
-    }
-
-    val SettingsGear: ImageVector by lazy {
-        lucide(
-            "SettingsGear",
-            "M 9.671,4.136 A 2.34,2.34 0 0,1 14.33,4.136 A 2.34,2.34 0 0,0 17.649,6.051 A 2.34,2.34 0 0,1 19.979,10.084 A 2.34,2.34 0 0,0 19.979,13.915 A 2.34,2.34 0 0,1 17.649,17.948 A 2.34,2.34 0 0,0 14.33,19.863 A 2.34,2.34 0 0,1 9.671,19.863 A 2.34,2.34 0 0,0 6.351,17.948 A 2.34,2.34 0 0,1 4.021,13.915 A 2.34,2.34 0 0,0 4.021,10.084 A 2.34,2.34 0 0,1 6.35,6.051 A 2.34,2.34 0 0,0 9.669,4.136",
-            "M 9,12 A 3,3 0 1,0 15,12 A 3,3 0 1,0 9,12"
-        )
-    }
-
-    val Search: ImageVector by lazy {
-        lucide(
-            "Search",
-            "M 21,21 L 16.66,16.66",
-            "M 3,11 A 8,8 0 1,0 19,11 A 8,8 0 1,0 3,11"
         )
     }
 
@@ -130,45 +79,11 @@ object PaperIcons {
         )
     }
 
-    val Timer: ImageVector by lazy {
-        lucide(
-            "Timer",
-            "M 10,2 L 14,2",
-            "M 12,14 L 15,11",
-            "M 4,14 A 8,8 0 1,0 20,14 A 8,8 0 1,0 4,14"
-        )
-    }
-
-    val InfoCircle: ImageVector by lazy {
-        lucide(
-            "InfoCircle",
-            "M 12,16 L 12,12",
-            "M 12,8 L 12.01,8",
-            "M 2,12 A 10,10 0 1,0 22,12 A 10,10 0 1,0 2,12"
-        )
-    }
-
     val LockClosed: ImageVector by lazy {
         lucide(
             "LockClosed",
             "M 7,11 L 7,7 A 5,5 0 0,1 17,7 L 17,11",
             "M 5,11 L 19,11 A 2,2 0 0,1 21,13 L 21,20 A 2,2 0 0,1 19,22 L 5,22 A 2,2 0 0,1 3,20 L 3,13 A 2,2 0 0,1 5,11"
-        )
-    }
-
-    val UndoArrow: ImageVector by lazy {
-        lucide(
-            "UndoArrow",
-            "M 9,14 L 4,9 L 9,4",
-            "M 4,9 L 14.5,9 A 5.5,5.5 0 0,1 20,14.5 A 5.5,5.5 0 0,1 14.5,20 L 11,20"
-        )
-    }
-
-    val RedoArrow: ImageVector by lazy {
-        lucide(
-            "RedoArrow",
-            "M 15,14 L 20,9 L 15,4",
-            "M 20,9 L 9.5,9 A 5.5,5.5 0 0,0 4,14.5 A 5.5,5.5 0 0,0 9.5,20 L 13,20"
         )
     }
 
@@ -224,14 +139,14 @@ object PaperIcons {
             strokes = listOf(
             MorphStroke(
                 listOf(
-                    Offset(5f, 3f), Offset(19f, 3f), Offset(19.518f, 3.068f), Offset(20f, 3.268f),
-                    Offset(20.414f, 3.586f), Offset(20.732f, 4f), Offset(20.932f, 4.482f), Offset(21f, 5f),
-                    Offset(21f, 19f), Offset(20.932f, 19.518f), Offset(20.732f, 20f), Offset(20.414f, 20.414f),
-                    Offset(20f, 20.732f), Offset(19.518f, 20.932f), Offset(19f, 21f), Offset(5f, 21f),
-                    Offset(4.482f, 20.932f), Offset(4f, 20.732f), Offset(3.586f, 20.414f), Offset(3.268f, 20f),
-                    Offset(3.068f, 19.518f), Offset(3f, 19f), Offset(3f, 5f), Offset(3.068f, 4.482f),
-                    Offset(3.268f, 4f), Offset(3.586f, 3.586f), Offset(4f, 3.268f), Offset(4.482f, 3.068f),
-                    Offset(5f, 3f)
+                    Offset(8.5f, 3f), Offset(15.5f, 3f), Offset(16.924f, 3.187f), Offset(18.25f, 3.737f),
+                    Offset(19.389f, 4.611f), Offset(20.263f, 5.75f), Offset(20.813f, 7.076f), Offset(21f, 8.5f),
+                    Offset(21f, 15.5f), Offset(20.813f, 16.924f), Offset(20.263f, 18.25f), Offset(19.389f, 19.389f),
+                    Offset(18.25f, 20.263f), Offset(16.924f, 20.813f), Offset(15.5f, 21f), Offset(8.5f, 21f),
+                    Offset(7.076f, 20.813f), Offset(5.75f, 20.263f), Offset(4.611f, 19.389f), Offset(3.737f, 18.25f),
+                    Offset(3.187f, 16.924f), Offset(3f, 15.5f), Offset(3f, 8.5f), Offset(3.187f, 7.076f),
+                    Offset(3.737f, 5.75f), Offset(4.611f, 4.611f), Offset(5.75f, 3.737f), Offset(7.076f, 3.187f),
+                    Offset(8.5f, 3f)
                 )
             )
             )
@@ -249,14 +164,14 @@ object PaperIcons {
             ),
             MorphStroke(
                 listOf(
-                    Offset(5f, 3f), Offset(19f, 3f), Offset(19.518f, 3.068f), Offset(20f, 3.268f),
-                    Offset(20.414f, 3.586f), Offset(20.732f, 4f), Offset(20.932f, 4.482f), Offset(21f, 5f),
-                    Offset(21f, 19f), Offset(20.932f, 19.518f), Offset(20.732f, 20f), Offset(20.414f, 20.414f),
-                    Offset(20f, 20.732f), Offset(19.518f, 20.932f), Offset(19f, 21f), Offset(5f, 21f),
-                    Offset(4.482f, 20.932f), Offset(4f, 20.732f), Offset(3.586f, 20.414f), Offset(3.268f, 20f),
-                    Offset(3.068f, 19.518f), Offset(3f, 19f), Offset(3f, 5f), Offset(3.068f, 4.482f),
-                    Offset(3.268f, 4f), Offset(3.586f, 3.586f), Offset(4f, 3.268f), Offset(4.482f, 3.068f),
-                    Offset(5f, 3f)
+                    Offset(8.5f, 3f), Offset(15.5f, 3f), Offset(16.924f, 3.187f), Offset(18.25f, 3.737f),
+                    Offset(19.389f, 4.611f), Offset(20.263f, 5.75f), Offset(20.813f, 7.076f), Offset(21f, 8.5f),
+                    Offset(21f, 15.5f), Offset(20.813f, 16.924f), Offset(20.263f, 18.25f), Offset(19.389f, 19.389f),
+                    Offset(18.25f, 20.263f), Offset(16.924f, 20.813f), Offset(15.5f, 21f), Offset(8.5f, 21f),
+                    Offset(7.076f, 20.813f), Offset(5.75f, 20.263f), Offset(4.611f, 19.389f), Offset(3.737f, 18.25f),
+                    Offset(3.187f, 16.924f), Offset(3f, 15.5f), Offset(3f, 8.5f), Offset(3.187f, 7.076f),
+                    Offset(3.737f, 5.75f), Offset(4.611f, 4.611f), Offset(5.75f, 3.737f), Offset(7.076f, 3.187f),
+                    Offset(8.5f, 3f)
                 )
             )
             )
@@ -1313,20 +1228,6 @@ object PaperIcons {
         )
     }
 
-    val MorphTimer: MorphIconData by lazy {
-        MorphIconData(
-            name = "Timer",
-            strokes = listOf(
-                MorphStroke((0..60).map { step ->
-                    val angle = step * 2 * PI / 60
-                    Offset((12 + 8 * cos(angle)).toFloat(), (14 + 8 * sin(angle)).toFloat())
-                }),
-                MorphStroke(listOf(Offset(10f, 2f), Offset(14f, 2f))),
-                MorphStroke(listOf(Offset(12f, 14f), Offset(15f, 11f)))
-            )
-        )
-    }
-
     val MorphLoader: MorphIconData by lazy {
         MorphIconData(
             name = "Loader",
@@ -1352,5 +1253,100 @@ object PaperIcons {
                 MorphStroke(listOf(Offset(6.5f, 12.8f), Offset(10.3f, 16.6f), Offset(17.5f, 8f)))
             )
         )
+    }
+
+    private fun strokes(name: String, vararg lines: List<Pair<Float, Float>>): MorphIconData =
+        MorphIconData(name, lines.map { line -> MorphStroke(line.map { Offset(it.first, it.second) }) })
+
+    private fun dot(x: Float, y: Float) = listOf(x to y, x + 0.01f to y)
+
+    private fun ring(x: Float, y: Float, radius: Float) = (0..24).map { step ->
+        val angle = step * 2 * PI / 24
+        (x + radius * cos(angle)).toFloat() to (y + radius * sin(angle)).toFloat()
+    }
+
+    private val page = arrayOf(
+        listOf(14f to 2f, 6f to 2f, 4.6f to 2.6f, 4f to 4f, 4f to 20f, 4.6f to 21.4f, 6f to 22f, 18f to 22f, 19.4f to 21.4f, 20f to 20f, 20f to 8f, 14f to 2f),
+        listOf(14f to 2f, 14f to 8f, 20f to 8f)
+    )
+
+    private fun box(left: Float, top: Float, right: Float, bottom: Float) =
+        listOf(left to top, right to top, right to bottom, left to bottom, left to top)
+
+    val MorphMore: MorphIconData by lazy { strokes("More", ring(12f, 5f, 0.7f), ring(12f, 12f, 0.7f), ring(12f, 19f, 0.7f)) }
+
+    val MorphSort: MorphIconData by lazy {
+        strokes(
+            "Sort",
+            listOf(3f to 6f, 21f to 6f),
+            listOf(6f to 12f, 18f to 12f),
+            listOf(10f to 18f, 14f to 18f)
+        )
+    }
+
+    val MorphList: MorphIconData by lazy {
+        strokes("List", box(3f, 4f, 21f, 10f), box(3f, 14f, 21f, 20f))
+    }
+
+    val MorphGrid: MorphIconData by lazy {
+        strokes("Grid", box(3f, 3f, 10f, 10f), box(14f, 3f, 21f, 10f), box(14f, 14f, 21f, 21f), box(3f, 14f, 10f, 21f))
+    }
+
+    val MorphFuse: MorphIconData by lazy {
+        strokes(
+            "Fuse",
+            (0..40).map { step ->
+                val angle = step * 2 * PI / 40
+                (10 + 7 * cos(angle)).toFloat() to (15 + 7 * sin(angle)).toFloat()
+            },
+            listOf(15f to 10f, 17f to 8f, 17.6f to 6.4f, 19f to 5.4f),
+            listOf(20.5f to 2f, 20.6f to 2.1f),
+            listOf(22f to 5.5f, 22.1f to 5.6f)
+        )
+    }
+
+    val MorphSubfolder: MorphIconData by lazy {
+        strokes("Subfolder", listOf(5f to 4f, 5f to 12f, 6f to 14f, 8f to 15f, 19f to 15f), listOf(15f to 11f, 19f to 15f, 15f to 19f))
+    }
+
+    val MorphPalette: MorphIconData by lazy {
+        strokes(
+            "Palette",
+            (0..34).map { step ->
+                val angle = step * 1.72 * PI / 34 + 0.62
+                (12 + 9.5 * cos(angle)).toFloat() to (12 + 9.5 * sin(angle)).toFloat()
+            } + listOf(21f to 13.6f, 19f to 15f, 16.4f to 15f, 15f to 16.2f, 15.4f to 18f, 16f to 19.2f, 15.4f to 20.6f),
+            dot(8f, 8.5f),
+            dot(12.5f, 6.5f),
+            dot(16.5f, 9f),
+            dot(6.8f, 13f)
+        )
+    }
+
+    val MorphPicture: MorphIconData by lazy {
+        strokes("Picture", box(3f, 3f, 21f, 21f), ring(8.5f, 8.5f, 1.6f), listOf(21f to 15f, 16f to 10f, 5f to 21f))
+    }
+
+    val MorphPage: MorphIconData by lazy { strokes("Page", *page) }
+
+    val MorphTextPage: MorphIconData by lazy {
+        strokes("TextPage", *page, listOf(8f to 13f, 16f to 13f), listOf(8f to 17f, 14f to 17f))
+    }
+
+    val MorphImport: MorphIconData by lazy {
+        strokes(
+            "Import",
+            listOf(3f to 14f, 3f to 19f, 3.6f to 20.4f, 5f to 21f, 19f to 21f, 20.4f to 20.4f, 21f to 19f, 21f to 14f),
+            listOf(12f to 3f, 12f to 15f),
+            listOf(7f to 10f, 12f to 15f, 17f to 10f)
+        )
+    }
+
+    val MorphBackup: MorphIconData by lazy {
+        strokes("Backup", box(2f, 3f, 22f, 8f), listOf(4f to 8f, 4f to 21f, 20f to 21f, 20f to 8f), listOf(10f to 12f, 14f to 12f))
+    }
+
+    val MorphStorage: MorphIconData by lazy {
+        strokes("Storage", box(3f, 4f, 21f, 11f), box(3f, 13f, 21f, 20f), ring(7f, 7.5f, 0.5f), ring(7f, 16.5f, 0.5f))
     }
 }

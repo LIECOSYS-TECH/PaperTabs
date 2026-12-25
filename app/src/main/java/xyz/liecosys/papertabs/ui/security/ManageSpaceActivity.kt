@@ -1,17 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
-import android.view.MotionEvent
 import android.content.Intent
-import xyz.liecosys.papertabs.MainActivity
-import xyz.liecosys.papertabs.ui.components.paperBorder
-import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import android.os.Bundle
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +16,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -43,14 +41,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.ui.components.PaperIcons
-import xyz.liecosys.papertabs.ui.components.paperPress
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.MainActivity
+import xyz.liecosys.papertabs.OwnIntents
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.ui.components.MorphIcon
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
+import xyz.liecosys.papertabs.ui.components.paperBorder
+import xyz.liecosys.papertabs.ui.components.paperPageWidth
+import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 class ManageSpaceActivity : FragmentActivity() {
 
@@ -139,6 +144,8 @@ PaperSheetProvider {
                             .fillMaxSize()
                             .background(PaperPalette.BoardCanvas)
                             .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .paperPageWidth(480.dp)
+                            .verticalScroll(rememberScrollState())
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
@@ -157,13 +164,13 @@ PaperSheetProvider {
                                 color = PaperPalette.MutedOliveTaupe
                             )
                         )
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .paperPress(pressScale = 0.96f) { promptUnlock() }
                                 .clip(RoundedCornerShape(50))
                                 .background(PaperPalette.PastelSkyBlue)
-                                .paperPress(pressScale = 0.96f) { promptUnlock() }
                                 .padding(16.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -176,9 +183,9 @@ PaperSheetProvider {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(50))
-                                .background(PaperPalette.LineBoxFill)
                                 .paperPress(pressScale = 0.96f) { finish() }
+                                .clip(RoundedCornerShape(50))
+                                .background(PaperPalette.CanvasWell)
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -195,6 +202,8 @@ PaperSheetProvider {
                         .fillMaxSize()
                         .background(PaperPalette.BoardCanvas)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .paperPageWidth(480.dp)
+                        .verticalScroll(rememberScrollState())
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -209,8 +218,8 @@ PaperSheetProvider {
                                 .background(PaperPalette.PastelSkyBlue),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = PaperIcons.BackupShield,
+                            MorphIcon(
+                                icon = PaperIcons.MorphStorage,
                                 contentDescription = null,
                                 tint = PaperPalette.PrimaryInk,
                                 modifier = Modifier.size(22.dp)
@@ -245,13 +254,13 @@ PaperSheetProvider {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(50))
-                            .background(PaperPalette.PastelMintGreen)
-                            .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(18.dp))
                             .paperPress(pressScale = 0.96f) {
                                 cacheDir.deleteRecursively()
                                 Toast.makeText(this@ManageSpaceActivity, "Cache cleared", Toast.LENGTH_SHORT).show()
                             }
+                            .clip(RoundedCornerShape(50))
+                            .background(PaperPalette.PastelMintGreen)
+                            .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
                             .padding(16.dp)
                     ) {
                         Column {
@@ -271,13 +280,13 @@ PaperSheetProvider {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(50))
-                            .background(PaperPalette.DeleteIconBg)
-                            .paperBorder(1.dp, PaperPalette.DeleteIconTint.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-                            .ignoreCoveredTouches()
                             .paperPress(pressScale = 0.96f) {
                                 showConfirmWipe = true
                             }
+                            .clip(RoundedCornerShape(50))
+                            .background(PaperPalette.DeleteIconBg)
+                            .paperBorder(1.dp, PaperPalette.DeleteIconTint.copy(alpha = 0.4f), RoundedCornerShape(PaperTokens.CornerMedium))
+                            .ignoreCoveredTouches()
                             .padding(16.dp)
                     ) {
                         Column {
@@ -294,14 +303,14 @@ PaperSheetProvider {
                         }
                     }
 
-                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(50))
-                            .background(PaperPalette.LineBoxFill)
                             .paperPress(pressScale = 0.96f) { finish() }
+                            .clip(RoundedCornerShape(50))
+                            .background(PaperPalette.CanvasWell)
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -320,7 +329,7 @@ PaperSheetProvider {
                         onBackUp = {
                             showConfirmWipe = false
                             startActivity(
-                                Intent(this@ManageSpaceActivity, MainActivity::class.java)
+                                OwnIntents.mark(this@ManageSpaceActivity, Intent(this@ManageSpaceActivity, MainActivity::class.java))
                                     .putExtra(MainActivity.EXTRA_BACK_UP, true)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                             )

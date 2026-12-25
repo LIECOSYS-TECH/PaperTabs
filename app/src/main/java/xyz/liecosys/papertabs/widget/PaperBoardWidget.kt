@@ -2,22 +2,20 @@
 package xyz.liecosys.papertabs.widget
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.Image
-import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.PreviewSizeMode
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -30,257 +28,233 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
-import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.unit.ColorProvider
-import xyz.liecosys.papertabs.MainActivity
+import kotlinx.coroutines.flow.first
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
-import xyz.liecosys.papertabs.data.local.NoteWithLines
-import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
-import xyz.liecosys.papertabs.quickcapture.QuickCaptureActivity
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
+
+private const val MORE_NOTES_ITEM_ID = 0L
 
 class PaperBoardWidget : GlanceAppWidget() {
 
     override val sizeMode: SizeMode = SizeMode.Exact
+    override val previewSizeMode: PreviewSizeMode = SizeMode.Responsive(setOf(DpSize(320.dp, 180.dp)))
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appContext = context.applicationContext
         (appContext as? PaperTabsApp)?.removeExpiredNotes()
         FontStyleStore.init(appContext)
+        val appWidgetId = GlanceAppWidgetManager(appContext).getAppWidgetId(id)
         awaitVault(appContext)
-        val initialLocked = WidgetLock.isLocked(appContext)
-        val initialNotes = if (initialLocked) emptyList() else withContext(Dispatchers.IO) {
-            runCatching {
-                PaperTabsDatabase.getInstance(appContext).noteDao()
-                    .getUnlockedNotesWithLinesOnce()
-                    .let { read(appContext, it) }
-            }.getOrDefault(emptyList())
-        }
-
-        val appWidgetId = runCatching { GlanceAppWidgetManager(appContext).getAppWidgetId(id) }.getOrDefault(-1)
-
+        val board = widgetBoardFlow(appContext)
+        val first = board.first()
         provideContent {
             EditorWidgetRefresh.Following(appWidgetId)
-            val notesFlow = remember {
-                val unlockedNotesFlow = PaperTabsDatabase.getInstance(appContext).noteDao()
-                    .observeUnlockedNotesWithLines()
-                    .map { list ->
-                        withContext(Dispatchers.IO) {
-                            read(appContext, list)
-                        }
-                    }
-                FontStyleStore.appLockEnabled.flatMapLatest { locked ->
-                    if (locked) flowOf(emptyList()) else EditorWidgetRefresh.calmWhileEditing(unlockedNotesFlow)
-                }
-            }
-            val locked by FontStyleStore.appLockEnabled.collectAsState()
-            val notes by notesFlow.collectAsState(initial = initialNotes)
-            val themeMode by FontStyleStore.themeMode.collectAsState()
-            val fontStyle by FontStyleStore.currentStyle.collectAsState()
-            PaperBoardWidgetContent(context = appContext, notes = notes, themeMode = themeMode, fontStyleKey = fontStyle.key, locked = locked)
+            val isLocked by FontStyleStore.appLockEnabled.collectAsState()
+            val shown by remember { EditorWidgetRefresh.calmWhileEditing(board) }.collectAsState(first)
+            val alpha by remember { PaperNoteWidgetPrefs.observeWidgetAlpha(appContext, appWidgetId) }
+                .collectAsState(PaperNoteWidgetPrefs.getWidgetAlpha(appContext, appWidgetId))
+            val theme by remember { PaperNoteWidgetPrefs.observeWidgetTheme(appContext, appWidgetId) }
+                .collectAsState(PaperNoteWidgetPrefs.getWidgetTheme(appContext, appWidgetId))
+            val font by FontStyleStore.currentStyle.collectAsState()
+            BoardWidgetContent(shown, isLocked, alpha, theme, font.key)
         }
     }
 
-    private fun read(context: Context, stored: List<NoteWithLines>): List<NoteWithLines> =
-        stored.filterNot { it.note.hasExpired() }.take(MAX_NOTES).mapNotNull { readForWidget(context, it, maxLines = 1)?.item }
+    override suspend fun providePreview(context: Context, widgetCategory: Int) {
+        val theme = FontStyleStore.themeMode.value
+        val font = FontStyleStore.currentStyle.value.key
+        provideContent { BoardWidgetContent(WidgetPreviews.board(context), false, 1f, theme, font) }
+    }
 }
 
-private const val MAX_NOTES = 40
-
 @Composable
-private fun PaperBoardWidgetContent(
-    context: Context,
-    notes: List<NoteWithLines>,
-    themeMode: ThemeMode,
-    fontStyleKey: String,
-    locked: Boolean
-) {
-    val widgetSize = LocalSize.current
-    val availableWidthDp = (widgetSize.width.value - 48f).coerceAtLeast(90f)
+internal fun BoardWidgetContent(board: WidgetBoard, isLocked: Boolean, alpha: Float, theme: ThemeMode, fontKey: String) {
+    val context = LocalContext.current
+    val widthDp = (LocalSize.current.width.value - 24f).coerceAtLeast(64f)
+    val ink = WidgetInk(context, theme)
 
-    val isDark = PaperPalette.isDarkThemeActive(context, themeMode)
-    val boardBg = if (isDark) Color(0xFF191714) else Color(0xFFF5F1E4)
-    val inkColor = if (isDark) Color(0xFFF4F0E6) else Color(0xFF1E1D1A)
-    val mutedInk = if (isDark) Color(0xFFCDC6B8) else Color(0xFF6B675A)
-    val addBtnBg = if (isDark) Color(0xFF144366) else Color(0xFFC6DFF7)
-
-    val quickCaptureIntent = Intent(context, QuickCaptureActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-    }
-
-    Column(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .cornerRadius(18.dp)
-            .background(ColorProvider(boardBg))
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val headerBmp = WidgetTextRenderer.renderTextBitmap(
-                context = context,
-                text = "PaperTabs Board",
-                textSizeSp = 15.5f,
-                color = inkColor,
-                maxWidthDp = (availableWidthDp - 32f).coerceAtLeast(70f),
-                maxLines = 1,
-                bold = true
+    Column(modifier = GlanceModifier.widgetPaper(ink.board, alpha).padding(12.dp)) {
+        if (isLocked) {
+            WidgetMessage(
+                ink = ink,
+                title = context.getString(R.string.widget_locked),
+                about = context.getString(R.string.widget_locked_about),
+                widthDp = widthDp,
+                onTap = openAppIntent(context),
+                icon = R.drawable.widget_ic_lock
             )
-            Image(
-                provider = ImageProvider(headerBmp),
-                contentDescription = "PaperTabs Board",
-                modifier = GlanceModifier.defaultWeight()
-            )
-            if (!locked) {
-                Box(
-                    modifier = GlanceModifier
-                        .size(32.dp)
-                        .cornerRadius(9.dp)
-                        .background(ColorProvider(addBtnBg))
-                        .clickable(actionStartActivity(quickCaptureIntent)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        provider = ImageProvider(xyz.liecosys.papertabs.R.drawable.widget_ic_add),
-                        contentDescription = "New note",
-                        colorFilter = ColorFilter.tint(ColorProvider(inkColor)),
-                        modifier = GlanceModifier.size(16.dp)
+            return@Column
+        }
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(openAppIntent(context))),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Picture(
+                    WidgetTextRenderer.draw(
+                        context,
+                        context.getString(R.string.app_name),
+                        TextLook(15.5f, ink.text, (widthDp - 40f).coerceAtLeast(40f), isBold = true)
                     )
+                )
+            }
+            WriteButton(ink, ink.boardAdd)
+        }
+        Spacer(modifier = GlanceModifier.height(8.dp))
+        if (board.rows.isEmpty()) {
+            WidgetMessage(
+                ink = ink,
+                title = context.getString(R.string.widget_write),
+                about = null,
+                widthDp = widthDp,
+                onTap = writeNoteIntent(context)
+            )
+            return@Column
+        }
+        val cards = remember(board, ink, widthDp, fontKey, context.resources.configuration.fontScale) {
+            boardCards(context, board.rows, ink, widthDp - 24f)
+        }
+        val more = board.total - cards.size
+        LazyColumn {
+            items(cards, itemId = { it.row.note.id }) { card -> BoardCard(card, ink) }
+            if (more > 0) {
+                item(itemId = MORE_NOTES_ITEM_ID) {
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .clickable(actionStartActivity(openAppIntent(context))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Picture(
+                            WidgetTextRenderer.draw(
+                                context,
+                                context.getString(R.string.widget_more_notes, more),
+                                TextLook(12.5f, ink.quiet, widthDp)
+                            )
+                        )
+                    }
                 }
             }
         }
+    }
+}
 
-        Spacer(modifier = GlanceModifier.height(8.dp))
+private class BoardPictures(
+    val row: BoardRow,
+    val title: TextPicture?,
+    val line: TextPicture?,
+    val box: TextPicture?,
+    val count: TextPicture?
+) {
+    val all get() = listOfNotNull(title, line, box, count)
+}
 
-        if (locked) {
-            WidgetLockedPlaceholder(
-                context = context,
-                inkColor = inkColor,
-                mutedInk = mutedInk,
-                availableWidthDp = availableWidthDp,
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
+private fun boardCards(context: Context, rows: List<BoardRow>, ink: WidgetInk, widthDp: Float): List<BoardPictures> {
+    val budget = PictureBudget()
+    return buildList {
+        for (row in rows) {
+            val card = boardPictures(context, row, ink, widthDp)
+            if (card.all.any { !budget.takes(it) }) break
+            add(card)
+        }
+    }
+}
+
+private fun boardPictures(context: Context, row: BoardRow, ink: WidgetInk, widthDp: Float): BoardPictures {
+    val title = row.note.title.trim()
+    val line = row.line
+    val count = row.boxes?.let {
+        WidgetTextRenderer.draw(context, "${it.ticked}/${it.total}", TextLook(12f, ink.quiet, 60f))
+    }
+    val isBox = line != null && (line.isChecklist || line.lineType == NoteLineEntity.TYPE_CHECKBOX)
+    val textWidth = (widthDp - if (count == null) 0f else 44f).coerceAtLeast(40f)
+    val text = when {
+        line == null -> null
+        isBox -> line.text
+        line.lineType == NoteLineEntity.TYPE_BULLET -> "\u2022 ${line.text}"
+        line.lineType == NoteLineEntity.TYPE_NUMBER -> "1. ${line.text}"
+        else -> line.text
+    }
+    return BoardPictures(
+        row = row,
+        title = title.takeIf { it.isNotEmpty() }?.let {
+            WidgetTextRenderer.draw(context, it, TextLook(14f, ink.text, textWidth, isBold = true))
+        },
+        line = when {
+            text != null -> WidgetTextRenderer.draw(
+                context,
+                text,
+                TextLook(
+                    sizeSp = 12.5f,
+                    color = if (title.isEmpty() && line?.isChecked != true) ink.text else ink.quiet,
+                    widthDp = (textWidth - if (isBox) 20f else 0f).coerceAtLeast(40f),
+                    maxLines = if (isBox) 1 else 3,
+                    isStruck = isBox && line?.isChecked == true
+                )
             )
-        } else if (notes.isEmpty()) {
-            Box(
-                modifier = GlanceModifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                val emptyBmp = WidgetTextRenderer.renderTextBitmap(
-                    context = context,
-                    text = "No unlocked notes yet",
-                    textSizeSp = 13f,
-                    color = mutedInk,
-                    maxWidthDp = availableWidthDp,
-                    maxLines = 1,
-                    italic = true
-                )
-                Image(
-                    provider = ImageProvider(emptyBmp),
-                    contentDescription = null
-                )
-            }
+            title.isEmpty() -> WidgetTextRenderer.draw(
+                context, context.getString(R.string.empty_note), TextLook(12f, ink.quiet, textWidth, isItalic = true)
+            )
+            else -> null
+        },
+        box = if (isBox) {
+            WidgetTextRenderer.drawBox(context, line?.isChecked == true, if (line?.isChecked == true) ink.tick else ink.box, 14f)
         } else {
-            LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                items(notes, itemId = { it.note.id }) { item ->
-                    val note = item.note
-                    val title = note.title.trim()
-                    val firstLine = item.sortedLines().firstOrNull { it.text.isNotBlank() }
-                    val preview = when (firstLine?.lineType) {
-                        NoteLineEntity.TYPE_BULLET -> "• ${firstLine.text}"
-                        NoteLineEntity.TYPE_NUMBER -> "1. ${firstLine.text}"
-                        else -> firstLine?.text.orEmpty()
-                    }
-                    val cardColor = if (isDark) {
-                        PaperPalette.darkColorFromHex(note.colorHex)
-                    } else {
-                        PaperPalette.lightColorFromHex(note.colorHex)
-                    }
-                    val openNoteIntent = Intent(context, MainActivity::class.java).apply {
-                        putExtra(MainActivity.EXTRA_NOTE_ID, note.id)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    }
+            null
+        },
+        count = count
+    )
+}
 
-                    Column(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp)
+@Composable
+private fun BoardCard(card: BoardPictures, ink: WidgetInk) {
+    val context = LocalContext.current
+    val note = card.row.note
+    val spoken = listOfNotNull(
+        card.title?.shown,
+        card.line?.shown,
+        card.row.boxes?.let { context.getString(R.string.widget_done_count, it.ticked, it.total) }
+    ).joinToString(". ")
+    Box(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(18.dp)
+                .background(ColorProvider(ink.paper(note.colorHex)))
+                .clickable(actionStartActivity(openAppIntent(context, note.id)))
+                .semantics { contentDescription = spoken }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                card.title?.let { Picture(it, spoken = null) }
+                card.line?.let { line ->
+                    Row(
+                        modifier = GlanceModifier.padding(top = if (card.title != null) 2.dp else 0.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .cornerRadius(12.dp)
-                                .background(ColorProvider(cardColor))
-                                .clickable(actionStartActivity(openNoteIntent))
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
-                        ) {
-                            if (title.isNotEmpty()) {
-                                val titleBmp = WidgetTextRenderer.renderTextBitmap(
-                                    context = context,
-                                    text = title,
-                                    textSizeSp = 14f,
-                                    color = inkColor,
-                                    maxWidthDp = availableWidthDp,
-                                    maxLines = 1,
-                                    bold = true
-                                )
-                                Image(
-                                    provider = ImageProvider(titleBmp),
-                                    contentDescription = title
-                                )
-                            }
-                            if (preview.isNotEmpty()) {
-                                val previewBmp = WidgetTextRenderer.renderTextBitmap(
-                                    context = context,
-                                    text = preview,
-                                    textSizeSp = 12.5f,
-                                    color = if (title.isNotEmpty()) mutedInk else inkColor,
-                                    maxWidthDp = availableWidthDp,
-                                    maxLines = 3
-                                )
-                                Box(modifier = GlanceModifier.padding(top = if (title.isNotEmpty()) 2.dp else 0.dp)) {
-                                    Image(
-                                        provider = ImageProvider(previewBmp),
-                                        contentDescription = preview
-                                    )
-                                }
-                            } else if (title.isEmpty()) {
-                                val emptyBmp = WidgetTextRenderer.renderTextBitmap(
-                                    context = context,
-                                    text = "Empty note",
-                                    textSizeSp = 12f,
-                                    color = mutedInk,
-                                    maxWidthDp = availableWidthDp,
-                                    maxLines = 1,
-                                    italic = true
-                                )
-                                Image(
-                                    provider = ImageProvider(emptyBmp),
-                                    contentDescription = null
-                                )
-                            }
+                        card.box?.let {
+                            Picture(it, spoken = null)
+                            Spacer(modifier = GlanceModifier.width(6.dp))
                         }
+                        Picture(line, spoken = null)
                     }
                 }
+            }
+            card.count?.let {
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                Picture(it, spoken = null)
             }
         }
     }

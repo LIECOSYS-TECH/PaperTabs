@@ -1,43 +1,23 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import android.content.ClipboardManager
-import androidx.lifecycle.compose.currentStateAsState
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import xyz.liecosys.papertabs.data.security.LockedKeyException
-import android.provider.Settings
-import android.content.Intent
 import android.app.admin.DevicePolicyManager
-import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
-import xyz.liecosys.papertabs.data.security.PassphraseMeter
-import xyz.liecosys.papertabs.data.security.PassphraseStrength
-import xyz.liecosys.papertabs.R
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.autofill.ContentType
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.LaunchedEffect
 import android.content.ClipData
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import xyz.liecosys.papertabs.ui.components.SonarTone
-import xyz.liecosys.papertabs.ui.components.PaperSonarController
-import androidx.compose.runtime.DisposableEffect
-import xyz.liecosys.papertabs.ui.components.paperBorder
-import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.res.Resources
 import android.net.Uri
-import android.provider.OpenableColumns
+import android.provider.Settings
+import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -57,89 +37,79 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import xyz.liecosys.papertabs.ui.components.PaperButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
-import xyz.liecosys.papertabs.data.security.PassphraseTier
-import xyz.liecosys.papertabs.ui.components.MorphIcon
-import xyz.liecosys.papertabs.ui.components.PaperIcons
-import xyz.liecosys.papertabs.ui.components.paperPress
-import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.data.deleteDocumentIfEmpty
-import xyz.liecosys.papertabs.ui.security.BiometricHelper
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
+import androidx.lifecycle.compose.currentStateAsState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import xyz.liecosys.papertabs.ui.security.BackupRecord
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.cutTo
+import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.data.security.LockedKeyException
+import xyz.liecosys.papertabs.data.security.PassphraseMeter
+import xyz.liecosys.papertabs.data.security.PassphraseStrength
+import xyz.liecosys.papertabs.data.security.PassphraseTier
+import xyz.liecosys.papertabs.data.security.TooLongForBackup
+import xyz.liecosys.papertabs.ui.components.MorphIcon
+import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
+import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
+import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
+import xyz.liecosys.papertabs.ui.components.SheetExit
+import xyz.liecosys.papertabs.ui.components.paperBorder
+import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.components.paperSelected
+import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.ui.security.BiometricHelper
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
-private enum class BackupMode { MENU, LOCKED_WARNING, EXPORT, IMPORT, LOCKED_IN_BACKUP }
+private const val NAME_CHARS = 60
 
-private fun resolveDisplayName(context: Context, uri: Uri): String {
-    context.contentResolver.query(
-        uri,
-        arrayOf(OpenableColumns.DISPLAY_NAME),
-        null,
-        null,
-        null
-    )?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0) {
-                val name = cursor.getString(idx)
-                if (!name.isNullOrBlank()) return name
-            }
-        }
-    }
-    return uri.lastPathSegment?.substringAfterLast('/') ?: ""
-}
-
-private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray {
-    val buffer = ByteArray(8192)
-    val out = ByteArrayOutputStream()
-    var total = 0
-    while (true) {
-        val read = input.read(buffer)
-        if (read == -1) break
-        total += read
-        if (total > maxBytes) {
-            throw IllegalArgumentException(
-                "Backup file exceeds maximum size (${maxBytes / (1024 * 1024)} MB)."
-            )
-        }
-        out.write(buffer, 0, read)
-    }
-    return out.toByteArray()
-}
+private enum class BackupMode { MENU, LOCKED_WARNING, EXPORT, IMPORT, CHOOSE, LOCKED_IN_BACKUP }
 
 @Composable
 fun BackupRestoreDialog(
     viewModel: MainBoardViewModel,
     onDismiss: () -> Unit,
-    onStatusMessage: (String) -> Unit
+    onOpenNote: (Long) -> Unit,
+    onOpenFolder: (Long) -> Unit,
+    startWith: Uri? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -152,7 +122,7 @@ fun BackupRestoreDialog(
     val hasCustomSettings = remember { FontStyleStore.hasCustomSettings() }
     val hasAnythingToBackup = boardState.notes.isNotEmpty() || boardState.folders.isNotEmpty() || hasCustomSettings
 
-    var mode by remember { mutableStateOf(BackupMode.MENU) }
+    var mode by rememberSaveable { mutableStateOf(if (startWith == null) BackupMode.MENU else BackupMode.IMPORT) }
     var passphrase by remember { mutableStateOf("") }
     var importPassphrase by remember { mutableStateOf("") }
     val firstBox = remember { FocusRequester() }
@@ -162,16 +132,19 @@ fun BackupRestoreDialog(
     var showConfirmPassphrase by remember { mutableStateOf(false) }
     var showImportPassphrase by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    val isShown = remember { booleanArrayOf(true) }
-    DisposableEffect(Unit) { onDispose { isShown[0] = false } }
-    fun showFailure(message: String) {
-        errorText = message
-        if (!isShown[0]) PaperSonarController.show(message = message, tone = SonarTone.WARNING)
+    var pendingImportUri by rememberSaveable { mutableStateOf(startWith) }
+    var isPicking by rememberSaveable { mutableStateOf(false) }
+    var isChecking by remember { mutableStateOf(false) }
+    var choice by remember { mutableStateOf(RestoreChoice(withSettings = boardState.isLoaded && boardState.notes.isEmpty())) }
+    var tooLong by remember { mutableStateOf<TooLongForBackup?>(null) }
+    val resources = LocalResources.current
+    val stage by viewModel.backup.stage.collectAsStateWithLifecycle()
+    val isBusy = isPicking || isChecking || stage is BackupStage.Working || stage is BackupStage.Restoring
+    val busyLabel = when (val now = stage) {
+        is BackupStage.Working -> resources.getString(now.label)
+        is BackupStage.Restoring -> resources.getString(R.string.restoring_notes, now.done, now.total)
+        else -> ""
     }
-    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
-    var isBusy by remember { mutableStateOf(false) }
-    var busyLabel by remember { mutableStateOf("") }
-    var isPicking by remember { mutableStateOf(false) }
 
     val meter by produceState<PassphraseMeter?>(null) { value = PassphraseMeter.load(context) }
     val strength = remember(passphrase, meter) {
@@ -184,10 +157,10 @@ fun BackupRestoreDialog(
     )
     val strengthColor by animateColorAsState(
         targetValue = when (strength.tier) {
-            PassphraseTier.EMPTY -> PaperPalette.LineBoxFill
+            PassphraseTier.EMPTY -> PaperPalette.CanvasWell
             PassphraseTier.WEAK -> PaperPalette.DeleteIconTint
-            PassphraseTier.FAIR -> Color(0xFFC47A1C)
-            PassphraseTier.GOOD -> Color(0xFF3A824E)
+            PassphraseTier.FAIR -> if (PaperPalette.isDarkMode) Color(0xFFE0A050) else Color(0xFF8A5410)
+            PassphraseTier.GOOD -> if (PaperPalette.isDarkMode) Color(0xFF6CC98A) else Color(0xFF2F6E41)
             PassphraseTier.STRONG -> PaperPalette.ChecklistActiveTint
         },
         animationSpec = tween(durationMillis = 220),
@@ -198,54 +171,7 @@ fun BackupRestoreDialog(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         isPicking = false
-        if (uri == null) return@rememberLauncherForActivityResult
-        isBusy = true
-        busyLabel = "Encrypting & verifying..."
-        val writeBackup = { BackupWork.start(context, uri) {
-            runCatching {
-                val blob = viewModel.exportEncryptedBackup(passphrase)
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                        out.write(blob)
-                        out.flush()
-                    } ?: error("Unable to open destination file.")
-
-                    val readBack = context.contentResolver.openInputStream(uri)?.use { input ->
-                        readBoundedBytes(input, BackupCryptoManager.MAX_BACKUP_BYTES)
-                    } ?: error("Unable to verify written backup file.")
-
-                    withContext(Dispatchers.Default) {
-                        BackupCryptoManager.decryptBackup(readBack, passphrase)
-                    }
-                }
-            }.onSuccess {
-                BackupRecord.save(context)
-                isBusy = false
-                busyLabel = ""
-                onDismiss()
-                onStatusMessage("Verified encrypted backup saved")
-            }.onFailure { err ->
-                withContext(Dispatchers.IO) { deleteDocumentIfEmpty(context, uri) }
-                isBusy = false
-                busyLabel = ""
-                showFailure(err.message ?: "Export failed")
-            }
-        } }
-        AppLockSession.whenUnlocked {
-            BiometricHelper.withLockedNotesOpen(
-                activity = context as? FragmentActivity,
-                needed = hasLockedNotes,
-                title = "Verify Export",
-                subtitle = "Confirm identity to export locked notes",
-                onReady = { writeBackup() },
-                onDenied = { msg ->
-                    scope.launch(Dispatchers.IO) { deleteDocumentIfEmpty(context, uri) }
-                    isBusy = false
-                    busyLabel = ""
-                    errorText = msg
-                }
-            )
-        }
+        if (uri == null) viewModel.backup.reset() else viewModel.backup.save(context.applicationContext, uri)
     }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -253,18 +179,29 @@ fun BackupRestoreDialog(
     ) { uri ->
         isPicking = false
         if (uri != null) AppLockSession.whenUnlocked {
-            val fileName = resolveDisplayName(context, uri)
-            if (!fileName.endsWith(".ptabs", ignoreCase = true)) {
-                pendingImportUri = null
-                errorText = "Only .ptabs backup files are supported."
-                mode = BackupMode.MENU
-            } else {
-                pendingImportUri = uri
+            scope.launch {
+                isChecking = true
+                val isBackup = withContext(Dispatchers.IO) { isBackupFile(context, uri) }
+                isChecking = false
+                pendingImportUri = uri.takeIf { isBackup }
                 importPassphrase = ""
-                errorText = null
-                mode = BackupMode.IMPORT
+                errorText = if (isBackup) null else resources.getString(R.string.not_a_backup)
+                mode = if (isBackup) BackupMode.IMPORT else BackupMode.MENU
             }
         }
+    }
+
+    val build: () -> Unit = {
+        errorText = null
+        tooLong = null
+        BiometricHelper.withLockedNotesOpen(
+            activity = context as? FragmentActivity,
+            needed = hasLockedNotes,
+            title = "Verify Export",
+            subtitle = "Confirm identity to export locked notes",
+            onReady = { viewModel.backup.prepare(passphrase) },
+            onDenied = { errorText = it }
+        )
     }
 
     val weakText = stringResource(R.string.passphrase_weak)
@@ -279,52 +216,23 @@ fun BackupRestoreDialog(
                 errorText = weakText
             normalizedPass != normalizedConfirm ->
                 errorText = "Passphrases don't match."
-            else -> {
-                val stamp = SimpleDateFormat("dd-MM-yyyy-HH-mm-ss", Locale.US).format(Date())
-                AppLockSession.beginBriefExit()
-                isPicking = true
-                exportLauncher.launch("PaperTabs-Backup-$stamp.ptabs")
-            }
+            else -> build()
         }
     }
-    val resources = LocalResources.current
-    var askForKey by remember { mutableStateOf(false) }
-    val restore: (Boolean) -> Unit = restore@{ skipLocked ->
-        val uri = pendingImportUri ?: return@restore
+    val openBackup: () -> Unit = openBackup@{
+        val uri = pendingImportUri ?: return@openBackup
         if (importPassphrase.isEmpty()) {
             errorText = "Enter your backup passphrase."
-            return@restore
-        }
-        isBusy = true
-        busyLabel = "Decrypting & importing..."
-        BackupWork.start(context, uri) {
-            runCatching {
-                val blob = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        readBoundedBytes(input, BackupCryptoManager.MAX_BACKUP_BYTES)
-                    } ?: error("Unable to read backup file.")
-                }
-                viewModel.importEncryptedBackup(blob, importPassphrase, skipLocked)
-            }.onSuccess { (count, leftOut) ->
-                isBusy = false
-                busyLabel = ""
-                onDismiss()
-                val restored = if (count == 0) "Backup settings restored" else "Restored $count note${if (count == 1) "" else "s"}"
-                onStatusMessage(
-                    if (leftOut == 0) {
-                        restored
-                    } else {
-                        restored + ". " + resources.getQuantityString(R.plurals.locked_left_out, leftOut, leftOut)
-                    }
-                )
-            }.onFailure { err ->
-                isBusy = false
-                busyLabel = ""
-                if (err is LockedKeyException) askForKey = true else showFailure(err.message ?: "Wrong passphrase or invalid file.")
-            }
+        } else {
+            errorText = null
+            viewModel.backup.open(context.applicationContext, uri, importPassphrase)
         }
     }
-    val restoreBackup: () -> Unit = { restore(false) }
+    val restore: (Boolean) -> Unit = restore@{ skipLocked ->
+        val uri = pendingImportUri ?: return@restore
+        errorText = null
+        viewModel.backup.restore(context.applicationContext, uri, importPassphrase, choice.copy(skipLocked = skipLocked))
+    }
     val unlockAndRestore: () -> Unit = {
         errorText = null
         val activity = context as? FragmentActivity
@@ -344,10 +252,38 @@ fun BackupRestoreDialog(
             mode = BackupMode.LOCKED_IN_BACKUP
         }
     }
-    LaunchedEffect(askForKey) {
-        if (!askForKey) return@LaunchedEffect
-        askForKey = false
-        AppLockSession.whenUnlocked(unlockAndRestore)
+    LaunchedEffect(stage) {
+        when (val now = stage) {
+            BackupStage.Ready -> if (!isPicking) {
+                val stamp = SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())
+                AppLockSession.beginBriefExit()
+                isPicking = true
+                runCatching { exportLauncher.launch("PaperTabs-Backup-$stamp.ptabs") }.onFailure {
+                    isPicking = false
+                    viewModel.backup.reset()
+                    errorText = resources.getString(R.string.backup_not_saved)
+                }
+            }
+            is BackupStage.Opened -> mode = BackupMode.CHOOSE
+            is BackupStage.Failed -> {
+                val problem = now.problem
+                viewModel.backup.settle()
+                when {
+                    problem is LockedKeyException -> AppLockSession.whenUnlocked(unlockAndRestore)
+                    problem is TooLongForBackup -> {
+                        tooLong = problem
+                        errorText = tooLongText(resources, problem)
+                    }
+                    else -> errorText = problem.message ?: "Wrong passphrase or invalid file."
+                }
+            }
+            BackupStage.Done -> {
+                viewModel.backup.reset()
+                onDismiss()
+            }
+            BackupStage.Idle -> if (mode == BackupMode.CHOOSE) mode = BackupMode.IMPORT
+            else -> Unit
+        }
     }
     LaunchedEffect(mode) {
         if (mode != BackupMode.EXPORT && mode != BackupMode.IMPORT) return@LaunchedEffect
@@ -355,12 +291,29 @@ fun BackupRestoreDialog(
         runCatching { firstBox.requestFocus() }
     }
 
+    val goBack: () -> Unit = {
+        viewModel.backup.reset()
+        tooLong = null
+        mode = BackupMode.MENU
+        errorText = null
+        showPassphrase = false
+        showConfirmPassphrase = false
+        showImportPassphrase = false
+    }
+
+    val close: () -> Unit = {
+        viewModel.backup.reset()
+        onDismiss()
+    }
+
     PaperAlertDialog(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(PaperTokens.CornerLarge),
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
-        onDismissRequest = { if (!isBusy) onDismiss() },
-        keepOnLock = isBusy || isPicking,
+        onDismissRequest = { if (!isBusy) close() },
+        keepOnLock = isBusy,
+        canDismiss = { !isBusy && mode != BackupMode.EXPORT && mode != BackupMode.IMPORT && mode != BackupMode.CHOOSE },
+        onHeld = { exit -> if (!isBusy && exit != SheetExit.TapOutside) goBack() },
         containerColor = PaperPalette.BoardCanvas,
         title = {
             Text(
@@ -369,6 +322,7 @@ fun BackupRestoreDialog(
                     BackupMode.LOCKED_WARNING -> "Locked Notes Included"
                     BackupMode.EXPORT -> "Set Backup Passphrase"
                     BackupMode.IMPORT -> "Enter Backup Passphrase"
+                    BackupMode.CHOOSE -> stringResource(R.string.restore_title)
                     BackupMode.LOCKED_IN_BACKUP -> stringResource(R.string.locked_in_backup_title)
                 },
                 style = MaterialTheme.typography.titleLarge.copy(
@@ -397,9 +351,6 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(PaperPalette.PastelSkyBlue)
-                                .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(16.dp))
                                 .paperPress(pressScale = 0.96f) {
                                     if (!hasAnythingToBackup) {
                                         errorText = "Nothing to back up — no notes, folders, or custom settings found."
@@ -410,12 +361,15 @@ fun BackupRestoreDialog(
                                     errorText = null
                                     mode = if (hasLockedNotes) BackupMode.LOCKED_WARNING else BackupMode.EXPORT
                                 }
+                                .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+                                .background(PaperPalette.PastelSkyBlue)
+                                .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
                                 .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             MorphIcon(
-                                icon = PaperIcons.MorphBackupShield,
+                                icon = PaperIcons.MorphBackup,
                                 contentDescription = null,
                                 tint = PaperPalette.AccentTint,
                                 modifier = Modifier.size(22.dp)
@@ -440,15 +394,15 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(PaperPalette.SurfaceCard)
-                                .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(16.dp))
                                 .paperPress(pressScale = 0.96f) {
                                     showImportPassphrase = false
                                     AppLockSession.beginBriefExit()
                                     isPicking = true
                                     importLauncher.launch(arrayOf("*/*"))
                                 }
+                                .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+                                .background(PaperPalette.SurfaceCard)
+                                .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
                                 .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -572,14 +526,15 @@ fun BackupRestoreDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(PaperPalette.LineBoxFill)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(PaperPalette.CanvasWell)
+                                            .paperBorder(1.dp, PaperPalette.ControlBorder, RoundedCornerShape(5.dp))
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(strengthProgress.coerceIn(0f, 1f))
                                                 .fillMaxHeight()
-                                                .clip(RoundedCornerShape(3.dp))
+                                                .clip(RoundedCornerShape(5.dp))
                                                 .background(strengthColor)
                                         )
                                     }
@@ -619,6 +574,15 @@ fun BackupRestoreDialog(
                                 fontSize = 12.sp
                             )
                         }
+                        tooLong?.let { problem ->
+                            PaperButton(
+                                onClick = {
+                                    close()
+                                    problem.noteId?.let(onOpenNote)
+                                    problem.folderId?.let(onOpenFolder)
+                                }
+                            ) { Text(stringResource(if (problem.noteId != null) R.string.open_note else R.string.open_folder)) }
+                        }
                     }
 
                     BackupMode.LOCKED_IN_BACKUP -> {
@@ -657,9 +621,14 @@ fun BackupRestoreDialog(
                         }
                     }
 
+                    BackupMode.CHOOSE -> {
+                        (stage as? BackupStage.Opened)?.let { RestoreChoices(it.preview, choice) { changed -> choice = changed } }
+                        errorText?.let { err -> Text(text = err, color = PaperPalette.DeleteIconTint, fontSize = 12.sp) }
+                    }
+
                     BackupMode.IMPORT -> {
                         Text(
-                            text = "Restoring adds the notes from the backup. Your app lock and screen protection settings are not changed; they stay as they are on this phone.",
+                            text = "Next you see what is in the backup. Your app lock and screen protection settings stay as they are on this phone.",
                             color = PaperPalette.MutedOliveTaupe,
                             fontSize = 12.sp
                         )
@@ -679,7 +648,7 @@ fun BackupRestoreDialog(
                             enabled = !isBusy,
                             contentType = ContentType.Password,
                             imeAction = ImeAction.Done,
-                            onAction = restoreBackup,
+                            onAction = openBackup,
                             modifier = Modifier.focusRequester(firstBox)
                         )
                         OuterSpaceNote(importPassphrase)
@@ -724,13 +693,21 @@ fun BackupRestoreDialog(
                     }
                 }
                 BackupMode.EXPORT -> {
-                    PaperButton(enabled = !isBusy, onClick = saveBackup) {
-                        Text(if (isBusy) busyLabel.ifEmpty { "Saving..." } else stringResource(R.string.save_backup))
+                    PaperButton(primary = true, enabled = !isBusy, onClick = saveBackup) {
+                        Text(if (isBusy) busyLabel else stringResource(R.string.save_backup))
                     }
                 }
                 BackupMode.IMPORT -> {
-                    PaperButton(enabled = !isBusy, onClick = restoreBackup) {
-                        Text(if (isBusy) busyLabel.ifEmpty { "Restoring..." } else "Restore")
+                    PaperButton(primary = true, enabled = !isBusy, onClick = openBackup) {
+                        Text(if (isBusy) busyLabel else stringResource(R.string.next))
+                    }
+                }
+                BackupMode.CHOOSE -> {
+                    val preview = (stage as? BackupStage.Opened)?.preview
+                    val hasWork = preview == null || !choice.onlyMissing || preview.missing > 0 ||
+                        preview.folders > 0 || (preview.hasSettings && choice.withSettings)
+                    PaperButton(primary = true, enabled = !isBusy && hasWork, onClick = { restore(false) }) {
+                        Text(if (isBusy) busyLabel else stringResource(R.string.restore))
                     }
                 }
             }
@@ -739,18 +716,12 @@ fun BackupRestoreDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (mode != BackupMode.MENU && !isBusy) {
                     PaperButton(
-                        onClick = {
-                            mode = BackupMode.MENU
-                            errorText = null
-                            showPassphrase = false
-                            showConfirmPassphrase = false
-                            showImportPassphrase = false
-                        }
+                        onClick = goBack
                     ) {
                         Text("Back")
                     }
                 }
-                PaperButton(enabled = !isBusy, onClick = onDismiss) {
+                PaperButton(enabled = !isBusy, onClick = close) {
                     Text("Close")
                 }
             }
@@ -771,4 +742,68 @@ private fun OuterSpaceNote(passphrase: String) {
         fontSize = 12.sp,
         color = PaperPalette.DeleteIconTint
     )
+}
+
+private fun tooLongText(resources: Resources, problem: TooLongForBackup): String = when {
+    problem.folderId != null -> resources.getString(R.string.folder_too_long, problem.name.cutTo(NAME_CHARS))
+    problem.isLocked && FontStyleStore.hideLockedTitles.value -> resources.getString(R.string.locked_note_too_long)
+    problem.name.isBlank() -> resources.getString(R.string.nameless_note_too_long)
+    else -> resources.getString(R.string.note_too_long, problem.name.trim().cutTo(NAME_CHARS))
+}
+
+@Composable
+private fun RestoreChoices(preview: BackupPreview, choice: RestoreChoice, onChange: (RestoreChoice) -> Unit) {
+    val context = LocalContext.current
+    val here = preview.notes - preview.missing
+    val inside = listOfNotNull(
+        pluralStringResource(R.plurals.notes_count, preview.notes, preview.notes),
+        pluralStringResource(R.plurals.folders_count, preview.folders, preview.folders).takeIf { preview.folders > 0 }
+    ).joinToString(" \u00B7 ")
+    Text(
+        text = preview.exportedAt?.let {
+            stringResource(R.string.backup_from, inside, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL))
+        } ?: inside,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Medium,
+        color = PaperPalette.PrimaryInk
+    )
+    ChoiceRow(
+        label = stringResource(R.string.add_missing),
+        about = if (here == 0) null else pluralStringResource(R.plurals.already_here, here, here),
+        isSelected = choice.onlyMissing
+    ) { onChange(choice.copy(onlyMissing = true)) }
+    ChoiceRow(
+        label = stringResource(R.string.add_everything),
+        about = stringResource(R.string.add_everything_about).takeIf { here > 0 },
+        isSelected = !choice.onlyMissing
+    ) { onChange(choice.copy(onlyMissing = false)) }
+    if (preview.hasSettings) {
+        PaperSwitchRow(
+            title = stringResource(R.string.also_settings),
+            checked = choice.withSettings
+        ) { onChange(choice.copy(withSettings = it)) }
+    }
+}
+
+@Composable
+private fun ChoiceRow(label: String, about: String?, isSelected: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .paperPress(pressScale = 0.97f, role = Role.RadioButton, onClick = onClick)
+            .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+            .background(if (isSelected) PaperPalette.ChosenFill else PaperPalette.CanvasWell)
+            .paperBorder(1.dp, if (isSelected) PaperPalette.AccentTint else PaperPalette.ControlBorder, RoundedCornerShape(PaperTokens.CornerMedium))
+            .paperSelected(isSelected)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = label,
+            fontWeight = FontWeight.Medium,
+            color = if (isSelected) PaperPalette.AccentTint else PaperPalette.PrimaryInk
+        )
+        if (about != null) {
+            Text(text = about, fontSize = 12.sp, color = if (isSelected) PaperPalette.AccentTint else PaperPalette.MutedOliveTaupe)
+        }
+    }
 }
