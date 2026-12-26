@@ -2,6 +2,15 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.8] - 2026-12-26
+
+Find in note, and tap links, phone numbers, emails and dates.
+
+### New
+- Find words inside a note, with a count and arrows to jump between matches.
+- Tap a link, phone number or email in a note to see all of it first, then open or copy it.
+- Tap a written date in a note to set a reminder, or add it to your calendar after a warning.
+
 ## [0.1.7] - 2026-12-26
 
 Colors, folders, times and ticks of your notes are encrypted too.
