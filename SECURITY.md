@@ -8,7 +8,7 @@ Only the latest published release receives security fixes. PaperTabs has no netw
 
 PaperTabs (`xyz.liecosys.papertabs`) declares no network permissions:
 
-- The manifest removes `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE`, even if a library asks for them, so the app itself cannot send data over the network.
+- `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE` are removed from the merged manifest, even if a library asks for them, and the build fails if the finished APK has them. The app itself cannot send data over the network.
 - `android:allowBackup="false"`, `android:fullBackupContent="false"`, and `android:usesCleartextTraffic="false"` are set, and the data-extraction rules exclude all app data from cloud backup and device transfer.
 - `FLAG_SECURE` screen-capture protection is on by default and can be turned off in Settings. Biometric / device-credential locking is optional and can be turned on in Settings.
 
@@ -18,13 +18,14 @@ Data leaves the device only when you choose to export, share, or back it up.
 
 - **Vault key:** a random 96-byte master key, split into three 256-bit keys (one per cipher). It is stored only after being wrapped with `AES-256-GCM` by a non-exportable Android Keystore key (StrongBox when the device has it, otherwise the device's default Keystore).
 - **Per-note and per-folder encryption:** note titles, note lines, and folder names are encrypted with cascaded AEAD (`XChaCha20-Poly1305` → `Serpent-256-GCM` → `AES-256-GCM`) using domain-separated AAD (`note:<id>:title`, `note:<id>:line`, `folder:<id>:name`).
-- **Encrypted backups (`.ptabs`):** passphrase-derived key via Argon2id (`t=3`, `64 MiB`, `p=1`, NFKC-normalized passphrase; minimum 12 characters), encrypted with cascaded `XChaCha20-Poly1305` → `AES-256-GCM`. Backups are decrypted again and checked after writing.
+- **Encrypted backups (`.ptabs`):** passphrase-derived key via Argon2id (`t=3`, `64 MiB`, `p=1`, NFKC-normalized passphrase; minimum 12 characters), encrypted with cascaded `XChaCha20-Poly1305` → `AES-256-GCM`. The start of the file names its format and key settings in the clear, and both layers protect it against changes. A file that asks for more than 256 MiB, 10 rounds or 4 lanes is refused. Backups are decrypted again and checked after writing. Backups from versions before 0.1.6 still open, but those versions cannot open new ones.
+- **Deleted notes:** when a note is deleted for good, by you, by Trash or by self-destruct, SQLite overwrites its (encrypted) text in the database file, and the write-ahead log is emptied. The phone's flash storage may still hold old copies that no app can reach.
 
 Protection of data at rest depends on the Android Keystore key that wraps the vault key. 256-bit symmetric keys are considered safe against known quantum attacks.
 
 ## What is not protected
 
-- **Metadata is stored unencrypted** in the local database: note color, pinned and locked flags, folder assignment, how folders are nested, the order of notes and folders, the times a note was created, edited, moved and deleted, reminder, snooze and self-destruct times with their time zone, line count and line types, and checklist state. Encrypted backups contain this metadata inside the encrypted payload only.
+- **Metadata is stored unencrypted** in the local database: note color, pinned and locked flags, folder assignment, how folders are nested, the order of notes and folders, the times a note was created, edited, moved and deleted, reminder, snooze and self-destruct times with their time zone, the repeat rule and the warning time, when a folder was made, a random ID for every note, line and folder, line count and line types, and checklist state. The settings of a widget hold the number of the note it shows. Encrypted backups contain this metadata inside the encrypted payload only.
 - **A compromised device is out of scope:** root access, malware running as the app, or a debugger can read data while the app is unlocked, because plaintext exists in memory when notes are shown.
 - **Home-screen widgets show note text on the home screen** by design. With app lock on they show "Locked", except a widget for which you verified yourself and picked one note while app lock was on.
 - **The vault key works while the phone is locked.** It is not tied to your screen lock, so reminders can be delivered and ordinary notes decrypted in the background. The app-lock screen itself is enforced by the app.
@@ -37,7 +38,7 @@ Protection of data at rest depends on the Android Keystore key that wraps the va
 - **Trash is not in the backup.** Deleted notes stay on this phone until they are removed for good.
 - **Screenshots and screen recording** are blocked by `FLAG_SECURE`, which is on by default; if you turn it off in Settings, screenshots and the recent-apps preview show note content. With app lock on, or while a locked note is open, the recent-apps preview is blank.
 - **A weak backup passphrase weakens the backup**, whatever the cipher stack. Weak passphrases are refused when you export, and the app can suggest a strong one.
-- **Plain exports are not encrypted.** Markdown .zip exports, PNG shares and shared text leave the app as ordinary files that other apps can read.
+- **Plain exports are not encrypted.** Markdown .zip exports, PNG shares and shared text leave the app as ordinary files that other apps can read. PaperTabs deletes its own copy of a shared picture at the next share, or when PaperTabs is open or locked and 10 minutes have passed.
 - **Reminder notifications show a note's first lines** for unlocked notes while the app lock is off. They stay on this phone and are not copied to a watch or other paired device.
 - **Other apps cannot draw over PaperTabs.** Chat bubbles and screen dimmers disappear while PaperTabs is in front, and the buttons that destroy data ignore taps through a covering window.
 

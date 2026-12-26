@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import xyz.liecosys.papertabs.ui.components.leaveAppOnce
+import xyz.liecosys.papertabs.ui.components.PaperSheetRegistry
+import xyz.liecosys.papertabs.ui.components.rememberPagePhoto
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import xyz.liecosys.papertabs.ui.components.LocalPageOpening
@@ -177,7 +182,24 @@ fun NoteEditorScreen(
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnClosed by rememberUpdatedState(onClosed)
-    LaunchedEffect(uiState.closed) { uiState.closed?.let { currentOnClosed(it) } }
+    val photo = rememberPagePhoto()
+    val picture = remember(photo) { PagePicture(photo) }
+    val burn = LocalPageBurn.current
+    val softKeyboard = LocalSoftwareKeyboardController.current
+    val typing = LocalFocusManager.current
+    LaunchedEffect(uiState.destructAt, uiState.isLocked) {
+        if (uiState.closed == null) picture.prepare(uiState.destructAt, uiState.isLocked)
+    }
+    LaunchedEffect(uiState.closed) {
+        val reason = uiState.closed ?: return@LaunchedEffect
+        if (reason == NoteClosed.SelfDestructed && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            PaperSheetRegistry.closeForLock()
+            typing.clearFocus(force = true)
+            softKeyboard?.hide()
+            burn?.start(PaperPalette.colorFromHex(uiState.colorHex), picture.take(), uiState.isLocked)
+        }
+        currentOnClosed(reason)
+    }
     val feel = rememberFeel()
     val context = LocalContext.current
     val linesController = rememberEditorLinesController(viewModel)
@@ -226,8 +248,10 @@ fun NoteEditorScreen(
 
     val openReminderPicker = {
         if (!canNotify()) {
-            AppLockSession.beginBriefExit()
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            leaveAppOnce {
+                AppLockSession.beginBriefExit()
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         } else {
             showReminderDialog = true
         }
@@ -441,6 +465,7 @@ fun NoteEditorScreen(
     val canType = canUse && uiState.isLoaded && (isAppUnlocked || !hasAppLock)
     LaunchedEffect(canType) { if (canType) linesController.giveBack() }
     var showsColors by rememberSaveable { mutableStateOf(false) }
+    NewUnderTheFinger(showsColors)
     var showsSharing by remember { mutableStateOf(false) }
     var showMoveSheet by remember { mutableStateOf(false) }
     val folders by viewModel.folders.collectAsStateWithLifecycle(emptyList())
@@ -489,7 +514,7 @@ fun NoteEditorScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().spreadingColor(PaperPalette.colorFromHex(uiState.colorHex), uiState.isLoaded)) {
+    Box(modifier = Modifier.fillMaxSize().then(picture.modifier({ uiState.closed == NoteClosed.SelfDestructed }, burn)).then(photo.modifier).spreadingColor(PaperPalette.colorFromHex(uiState.colorHex), uiState.isLoaded)) {
     Column(
         modifier = Modifier
             .fillMaxSize()

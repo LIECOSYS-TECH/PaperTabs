@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.data.local.newUuid
 import xyz.liecosys.papertabs.ui.components.plainError
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
@@ -57,7 +58,8 @@ private fun NoteLineEntity.toEditableLine(key: Long) = EditableLine(
     dbId = id,
     text = text,
     lineType = effectiveType(),
-    isChecked = isChecked
+    isChecked = isChecked,
+    uuid = uuid
 )
 
 data class EditableLine(
@@ -65,7 +67,8 @@ data class EditableLine(
     val dbId: Long = 0L,
     val text: String = "",
     val lineType: String = NoteLineEntity.TYPE_TEXT,
-    val isChecked: Boolean = false
+    val isChecked: Boolean = false,
+    val uuid: String? = null
 ) {
     val isChecklist: Boolean
         get() = lineType == NoteLineEntity.TYPE_CHECKBOX
@@ -73,6 +76,9 @@ data class EditableLine(
     val hasMark: Boolean
         get() = lineType == NoteLineEntity.TYPE_BULLET || lineType == NoteLineEntity.TYPE_NUMBER
 }
+
+internal fun EditableLine.inRowOf(shown: EditableLine?): EditableLine =
+    if (shown == null) this else copy(dbId = shown.dbId, uuid = shown.uuid ?: uuid)
 
 private data class EditorSnapshot(
     val title: String,
@@ -237,7 +243,7 @@ class NoteEditorViewModel(
         val state = _uiState.value
         if (isOver || (!state.isLoaded && !state.requiresUnlock)) return
         when {
-            row == null && (state.destructAt ?: Long.MAX_VALUE) > System.currentTimeMillis() -> forget { it.copy(notFoundError = true) }
+            row == null && !repository.wasBurned(noteId) && (state.destructAt ?: Long.MAX_VALUE) > System.currentTimeMillis() -> forget { it.copy(notFoundError = true) }
             row == null || row.hasExpired() -> close(NoteClosed.SelfDestructed)
             row.deletedAt != null -> close(NoteClosed.InTrash)
             else -> takeOutsideChanges()
@@ -301,12 +307,12 @@ class NoteEditorViewModel(
         val keys = HashMap<Long, Long>()
         val keyFor = { id: Long -> keys.getOrPut(id) { allocateKey() } }
         withContext(Dispatchers.Main.immediate) {
-            val ids = _uiState.value.lines.associate { it.clientKey to it.dbId }
+            val rows = _uiState.value.lines.associateBy { it.clientKey }
             fun update(snapshot: EditorSnapshot) = snapshot.copy(
                 title = merged(snapshot.title, old.title, now.title),
                 colorHex = merged(snapshot.colorHex, old.colorHex, now.colorHex),
                 lines = mergeLines(
-                    snapshot.lines.map { line -> ids[line.clientKey]?.let { line.copy(dbId = it) } ?: line },
+                    snapshot.lines.map { it.inRowOf(rows[it.clientKey]) },
                     old,
                     now,
                     keyFor
@@ -591,7 +597,7 @@ class NoteEditorViewModel(
     }
 
     fun selectColor(hex: String) {
-        if (!canEdit) return
+        if (!canEdit || hex.equals(_uiState.value.colorHex, ignoreCase = true)) return
         pushUndoSnapshot()
         _uiState.update { it.copy(colorHex = hex) }
         flushSave()
@@ -641,10 +647,14 @@ class NoteEditorViewModel(
         ) { repository.setNoteFolder(noteId, folderId) }
     }
 
+    private var isMakingFolder = false
+    private var isCopying = false
+
     fun moveToNewFolder(name: String, onResult: (Boolean) -> Unit) {
-        if (!canEdit) return
+        if (!canEdit || isMakingFolder) return
+        isMakingFolder = true
         viewModelScope.launch {
-            val folder = runCatching { repository.createFolder(name) }.getOrElse {
+            val folder = runCatching { repository.createFolder(name) }.also { isMakingFolder = false }.getOrElse {
                 if (it is CancellationException) throw it
                 null
             }
@@ -710,10 +720,13 @@ class NoteEditorViewModel(
     }
 
     fun duplicateNote(onDuplicated: (NoteRepository.Duplicate) -> Unit, onFailed: () -> Unit = {}) {
-        if (!canEdit) return
+        if (!canEdit || isCopying) return
+        isCopying = true
         viewModelScope.launch {
-            persistCurrentState()
-            val copy = runCatching { repository.duplicateNote(noteId) }.getOrElse {
+            val copy = runCatching {
+                persistCurrentState()
+                repository.duplicateNote(noteId)
+            }.also { isCopying = false }.getOrElse {
                 if (it is CancellationException) throw it
                 null
             }
@@ -811,9 +824,9 @@ class NoteEditorViewModel(
     private fun show(result: JoinResult) {
         if (!fits(result.lines)) return
         _uiState.update { state ->
-            val ids = state.lines.associate { it.clientKey to it.dbId }
+            val rows = state.lines.associateBy { it.clientKey }
             state.copy(
-                lines = result.lines.map { line -> ids[line.clientKey]?.let { line.copy(dbId = it) } ?: line },
+                lines = result.lines.map { it.inRowOf(rows[it.clientKey]) },
                 pendingFocusKey = result.focusKey,
                 pendingFocusOffset = result.focusOffset
             )
@@ -1199,6 +1212,7 @@ class NoteEditorViewModel(
             return true
         }
 
+        val uuids = state.lines.associate { it.clientKey to (it.uuid ?: newUuid()) }
         val entities = state.lines.mapIndexed { index, line ->
             NoteLineEntity(
                 id = line.dbId,
@@ -1207,7 +1221,8 @@ class NoteEditorViewModel(
                 isChecklist = line.isChecklist,
                 isChecked = line.isChecked,
                 lineOrder = index,
-                lineType = line.lineType
+                lineType = line.lineType,
+                uuid = uuids[line.clientKey]
             )
         }
         val savedAt = System.currentTimeMillis()
@@ -1228,7 +1243,7 @@ class NoteEditorViewModel(
                     state.title,
                     state.colorHex,
                     state.lines.mapIndexed { index, line ->
-                        SavedLine(persistedIds[index], line.text, line.lineType, line.isChecked)
+                        SavedLine(persistedIds[index], line.text, line.lineType, line.isChecked, uuids[line.clientKey])
                     }
                 )
             } else {
@@ -1242,10 +1257,10 @@ class NoteEditorViewModel(
                 }
             }
             _uiState.update { cur ->
-                val updatedLines = if (newIds.isEmpty()) {
+                val updatedLines = if (newIds.isEmpty() && cur.lines.all { it.uuid != null }) {
                     cur.lines
                 } else {
-                    cur.lines.map { line -> newIds[line.clientKey]?.let { line.copy(dbId = it) } ?: line }
+                    cur.lines.map { line -> line.copy(dbId = newIds[line.clientKey] ?: line.dbId, uuid = line.uuid ?: uuids[line.clientKey]) }
                 }
                 cur.copy(
                     lines = updatedLines,

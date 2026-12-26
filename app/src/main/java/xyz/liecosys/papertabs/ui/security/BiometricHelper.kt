@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.ui.components.OnceInABurst
 import android.provider.Settings
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
@@ -114,7 +115,20 @@ object BiometricHelper {
             if (onError == null) sayUnavailable(activity, status) else onError(unavailableReason(activity, status))
             return
         }
-        val refuse: (String?) -> Unit = onError ?: { it?.let(::say) }
+        askOnce { ask(activity, title, subtitle, unlockNotes, requireLockedKey, onSuccess, onError ?: { if (it != null) say(it) }) }
+    }
+
+    private val askOnce = OnceInABurst()
+
+    private fun ask(
+        activity: FragmentActivity,
+        title: String,
+        subtitle: String,
+        unlockNotes: Boolean,
+        requireLockedKey: Boolean,
+        onSuccess: () -> Unit,
+        refuse: (String?) -> Unit
+    ) {
         if (unlockNotes) AppLockSession.beginBriefExit(AppLockSession.VERIFY_MS)
         val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(
@@ -123,6 +137,7 @@ object BiometricHelper {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     super.onAuthenticationSucceeded(result)
+                    askOnce.again()
                     if (!unlockNotes) {
                         onSuccess()
                         return
@@ -138,6 +153,7 @@ object BiometricHelper {
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
+                    askOnce.again()
                     if (unlockNotes) AppLockSession.endBriefExit()
                     if (unlockNotes && errorCode == BiometricPrompt.ERROR_CANCELED &&
                         FontStyleStore.appLockEnabled.value

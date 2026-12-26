@@ -409,7 +409,7 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .paperPress {
+                                .paperPress(enabled = !isBusy) {
                                     showImportPassphrase = false
                                     AppLockSession.beginBriefExit()
                                     isPicking = true

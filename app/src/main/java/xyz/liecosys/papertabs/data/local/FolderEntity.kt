@@ -15,5 +15,6 @@ data class FolderEntity(
     val name: String,
     val parentId: Long? = null,
     val sortOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val uuid: String? = null
 )

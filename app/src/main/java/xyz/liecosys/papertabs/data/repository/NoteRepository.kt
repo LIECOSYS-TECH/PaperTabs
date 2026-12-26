@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.repository
 
+import java.util.concurrent.ConcurrentHashMap
+import xyz.liecosys.papertabs.data.local.newUuid
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
@@ -247,7 +249,7 @@ class NoteRepository(
         if (lines.none { it.text.length > LongText.MAX_LINE_CHARS }) return lines
         return lines.flatMap { line ->
             LongText.split(line.text).also(::announceSplit).mapIndexed { index, part ->
-                line.copy(id = if (index == 0) line.id else 0L, text = part)
+                line.copy(id = if (index == 0) line.id else 0L, text = part, uuid = if (index == 0) line.uuid else null)
             }
         }
     }
@@ -582,10 +584,21 @@ class NoteRepository(
         NoteReminderScheduler.cancelDestruct(appContext, noteId)
     }
 
+    private suspend fun forgetDeletedText() = withContext(Dispatchers.IO) { runCatching { database.emptyTheLog() } }
+
+    private val burned: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
+    fun wasBurned(noteId: Long): Boolean = noteId in burned
+
     suspend fun selfDestruct(noteId: Long, untilMs: Long = System.currentTimeMillis()): Boolean {
         val destructAt = noteDao.getNote(noteId)?.destructAt ?: return false
-        if (noteDao.deleteIfExpired(noteId, untilMs) == 0) return false
+        burned += noteId
+        if (noteDao.deleteIfExpired(noteId, untilMs) == 0) {
+            burned -= noteId
+            return false
+        }
         silenceForGood(noteId)
+        forgetDeletedText()
         DestructWarning.sayDeleted(appContext, noteId, destructAt)
         PaperNoteWidgetUpdater.updateAll(appContext)
         return true
@@ -655,7 +668,7 @@ class NoteRepository(
                 noteId = newId,
                 title = copyTitle,
                 colorHex = source.note.colorHex,
-                lines = source.sortedLines().map { it.copy(id = 0L, noteId = newId) }
+                lines = source.sortedLines().map { it.copy(id = 0L, noteId = newId, uuid = null) }
             )
         }.onFailure {
             withContext(NonCancellable) { noteDao.permanentlyDeleteById(newId) }
@@ -702,6 +715,7 @@ class NoteRepository(
     suspend fun permanentlyDelete(noteId: Long) {
         silenceForGood(noteId)
         noteDao.permanentlyDeleteById(noteId)
+        forgetDeletedText()
         PaperNoteWidgetUpdater.request(appContext)
     }
 
@@ -715,9 +729,13 @@ class NoteRepository(
     suspend fun purgeExpiredTrash(retentionDays: Long = 30L) =
         deleteTrashed(noteDao.getTrashedIds(System.currentTimeMillis() - retentionDays * DAY_MS))
 
-    private suspend fun deleteTrashed(noteIds: List<Long>) = noteIds.chunked(500).forEach { ids ->
-        ids.forEach(::silenceForGood)
-        noteDao.deleteTrashed(ids)
+    private suspend fun deleteTrashed(noteIds: List<Long>) {
+        if (noteIds.isEmpty()) return
+        noteIds.chunked(500).forEach { ids ->
+            ids.forEach(::silenceForGood)
+            noteDao.deleteTrashed(ids)
+        }
+        forgetDeletedText()
     }
 
     suspend fun setWidgetLineChecked(noteId: Long, lineId: Long, isChecked: Boolean): Boolean {
@@ -777,7 +795,8 @@ class NoteRepository(
                     name = "",
                     parentId = resolvedParentId,
                     sortOrder = order,
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    uuid = newUuid()
                 )
             )
             val encryptedName = vault.encrypt(cleanName, "folder:$insertedId:name")
@@ -891,7 +910,7 @@ class NoteRepository(
 
     private data class NoteKey(val title: String, val createdAt: Long, val lines: List<LineKey>)
 
-    private class NotesHere(val whole: Set<NoteKey>, val sealed: Set<Pair<String, Long>>)
+    private class NotesHere(val whole: Set<NoteKey>, val sealed: Set<Pair<String, Long>>, val uuids: Set<String>)
 
     private suspend fun notesHere(): NotesHere {
         val (sealed, whole) = getAllNotesOnce().partition { it.hasDecryptError }
@@ -899,11 +918,13 @@ class NoteRepository(
             whole.mapTo(HashSet()) { item ->
                 NoteKey(item.note.title, item.note.createdAt, item.sortedLines().map { LineKey(it.text, it.lineType, it.isChecked) })
             },
-            sealed.mapTo(HashSet()) { it.note.title to it.note.createdAt }
+            sealed.mapTo(HashSet()) { it.note.title to it.note.createdAt },
+            (sealed + whole).mapNotNullTo(HashSet()) { it.note.uuid }
         )
     }
 
     private fun NotesHere.has(note: BackupNoteDto): Boolean {
+        if (note.uuid != null && note.uuid in uuids) return true
         val lines = note.lines
             .flatMap { line -> LongText.split(line.text).map { LineKey(it, line.lineType, line.isChecked) } }
             .ifEmpty { listOf(LineKey("", NoteLineEntity.TYPE_TEXT, false)) }
@@ -926,28 +947,31 @@ class NoteRepository(
         val wanted = running.filter { here?.has(it) != true }
         val lockedCount = wanted.count { it.isLocked }
         if (lockedCount > 0 && !choice.skipLocked && !LockedNoteVault.isUnsealed()) throw LockedKeyException()
-        val foldersHere = if (choice.onlyMissing) {
-            getAllFoldersOnce().associate { (it.name to it.parentId) to it.id }
-        } else {
-            emptyMap()
-        }
+        val allFolders = getAllFoldersOnce()
+        val foldersHere = if (choice.onlyMissing) allFolders.associate { (it.name to it.parentId) to it.id } else emptyMap()
+        val folderUuidsHere = if (choice.onlyMissing) allFolders.filter { it.uuid != null }.associate { it.uuid to it.id } else emptyMap()
         var newFolders = 0
         val rowsToWake = mutableListOf<Long>()
         val scheduledDestructs = mutableListOf<Triple<Long, Long, Int?>>()
 
         val imported = database.withTransaction {
             val folderIdMap = mutableMapOf<Long, Long>()
+            val taken = allFolders.mapNotNullTo(HashSet()) { it.uuid }
+            wanted.mapNotNull { it.uuid }.chunked(500).forEach { taken += noteDao.getNoteUuidsAmong(it) }
+            wanted.flatMap { note -> note.lines.mapNotNull { it.uuid } }.chunked(500).forEach { taken += noteDao.getLineUuidsAmong(it) }
+            fun freeUuid(wished: String?) = wished?.takeIf(taken::add) ?: newUuid()
             var nextFolderOrder = noteDao.getNextFolderSortOrder()
 
             BackupCryptoManager.normalizeFolders(payload.folders).forEach { f ->
                 val mappedParent = f.parentId?.let { folderIdMap[it] }
                 val name = f.name.trim().ifBlank { text(R.string.folder) }
-                folderIdMap[f.id] = foldersHere[name to mappedParent] ?: noteDao.insertFolder(
+                folderIdMap[f.id] = f.uuid?.let(folderUuidsHere::get) ?: foldersHere[name to mappedParent] ?: noteDao.insertFolder(
                     FolderEntity(
                         name = "",
                         parentId = mappedParent,
                         sortOrder = nextFolderOrder++,
-                        createdAt = f.createdAt
+                        createdAt = f.createdAt,
+                        uuid = freeUuid(f.uuid)
                     )
                 ).also { newFid ->
                     noteDao.updateFolderName(newFid, vault.encrypt(name, "folder:$newFid:name"))
@@ -979,7 +1003,8 @@ class NoteRepository(
                     destructNotifyMinutes = if (validDestruct != null) dto.destructNotifyMinutes else null,
                     createdAt = dto.createdAt,
                     updatedAt = dto.updatedAt,
-                    placedAt = dto.placedAt
+                    placedAt = dto.placedAt,
+                    uuid = freeUuid(dto.uuid)
                 )
                 val newId = noteDao.insertNoteWithLines(newNote, emptyList())
                 val lineEntities = dto.lines.mapIndexed { idx, line ->
@@ -989,7 +1014,8 @@ class NoteRepository(
                         isChecklist = line.isChecklist || line.lineType == NoteLineEntity.TYPE_CHECKBOX,
                         isChecked = line.isChecked,
                         lineOrder = idx,
-                        lineType = line.lineType
+                        lineType = line.lineType,
+                        uuid = freeUuid(line.uuid)
                     )
                 }
                 val encryptedTitle = vault.encrypt(dto.title, "note:$newId:title")

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.start.landsHere
 import androidx.compose.ui.graphics.CompositingStrategy
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -112,12 +113,13 @@ internal fun BoardTopRow(
                 contentAlignment = Alignment.CenterStart,
                 label = "boardTitle"
             ) { shown ->
+                val style = MaterialTheme.typography.headlineLarge.copy(color = PaperPalette.PrimaryInk)
                 Text(
                     text = shown,
-                    style = MaterialTheme.typography.headlineLarge.copy(color = PaperPalette.PrimaryInk),
+                    style = style,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() }
+                    modifier = Modifier.then(if (shown == stringResource(R.string.board_title)) Modifier.landsHere(shown, style) else Modifier).semantics { heading() }
                 )
             }
             Text(

@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.security
 
+import xyz.liecosys.papertabs.data.local.knownUuid
+import java.nio.ByteBuffer
 import xyz.liecosys.papertabs.data.cutTo
 import xyz.liecosys.papertabs.data.cleanText
 import xyz.liecosys.papertabs.data.cleanLine
@@ -17,7 +19,6 @@ import org.bouncycastle.crypto.params.Argon2Parameters
 import org.bouncycastle.crypto.params.KeyParameter
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.text.Normalizer
@@ -29,7 +30,8 @@ data class BackupLineDto(
     val text: String,
     val isChecklist: Boolean,
     val isChecked: Boolean,
-    val lineType: String = "TEXT"
+    val lineType: String = "TEXT",
+    val uuid: String? = null
 )
 
 data class BackupFolderDto(
@@ -37,7 +39,8 @@ data class BackupFolderDto(
     val name: String,
     val parentId: Long? = null,
     val sortOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val uuid: String? = null
 )
 
 data class BackupSettingsDto(
@@ -77,7 +80,8 @@ data class BackupNoteDto(
     val createdAt: Long,
     val updatedAt: Long,
     val lines: List<BackupLineDto>,
-    val placedAt: Long? = null
+    val placedAt: Long? = null,
+    val uuid: String? = null
 )
 
 class TooLongForBackup(
@@ -93,25 +97,36 @@ class NewerBackupException(version: Int) : IllegalArgumentException("Backup vers
 
 object BackupCryptoManager {
 
-    private val MAGIC = "SNBK1".toByteArray(StandardCharsets.US_ASCII)
+    private val MAGIC_1 = "SNBK1".toByteArray(StandardCharsets.US_ASCII)
+    private val MAGIC_2 = "SNBK2".toByteArray(StandardCharsets.US_ASCII)
+    private const val FORMAT_2: Byte = 2
     private const val SALT_LEN = 16
     private const val XCHACHA_NONCE_LEN = 24
     private const val AES_GCM_NONCE_LEN = 12
     private const val TAG_BITS = 128
 
     private const val EXPECTED_FORMAT = "papertabs-offline-backup"
-    private const val CURRENT_VERSION = 3
-    private const val ARGON2_MEMORY_KB = 65536
-    private const val ARGON2_ITERATIONS = 3
-    private const val ARGON2_PARALLELISM = 1
+    private const val CURRENT_VERSION = 4
+    private val FirstKeySettings = KeySettings(memoryKib = 65_536, rounds = 3, lanes = 1)
+    private val OwnKeySettings = KeySettings(memoryKib = 65_536, rounds = 3, lanes = 1)
+    private const val MOST_MEMORY_KIB = 256 * 1024
+    private const val MOST_WARNING_MINUTES = 7 * 24 * 60
+    private const val CLOCK_SLACK_MS = 24 * 60 * 60 * 1000L
+    private const val MOST_ROUNDS = 10
+    private const val MOST_LANES = 4
+    private const val SETTINGS_LEN = 1 + 4 + 1 + 1
 
     const val MIN_PASSPHRASE_LENGTH = 12
     const val MAX_BACKUP_BYTES = 64 * 1024 * 1024
     const val MAX_BACKUP_NOTES = 20_000
     const val MAX_FOLDERS = 10_000
-    val HEADER_BYTES = MAGIC.size
+    val HEADER_BYTES = MAGIC_1.size
 
-    fun startsLikeBackup(start: ByteArray): Boolean = start.contentEquals(MAGIC)
+    private class KeySettings(val memoryKib: Int, val rounds: Int, val lanes: Int)
+
+    private class Header(val keys: KeySettings, val salt: ByteArray, val nonce1: ByteArray, val nonce2: ByteArray, val outerAad: ByteArray, val innerAad: ByteArray, val size: Int)
+
+    fun startsLikeBackup(start: ByteArray): Boolean = start.contentEquals(MAGIC_2) || start.contentEquals(MAGIC_1)
 
     internal fun normalizeFolders(folders: List<BackupFolderDto>): List<BackupFolderDto> {
         val unique = LinkedHashMap<Long, BackupFolderDto>()
@@ -176,16 +191,12 @@ object BackupCryptoManager {
 
         validateForExport(notes, folders)
         val exportFolders = normalizeFolders(
-            folders.map { BackupFolderDto(it.id, it.name, it.parentId, it.sortOrder, it.createdAt) }
+            folders.map { BackupFolderDto(it.id, it.name, it.parentId, it.sortOrder, it.createdAt, it.uuid) }
         )
 
         val jsonRoot = JSONObject().apply {
             put("format", EXPECTED_FORMAT)
             put("version", CURRENT_VERSION)
-            put("kdf", "argon2id")
-            put("kdfMemKiB", ARGON2_MEMORY_KB)
-            put("kdfIter", ARGON2_ITERATIONS)
-            put("kdfParallelism", ARGON2_PARALLELISM)
             put("exportedAt", System.currentTimeMillis())
             val arr = JSONArray()
             notes.forEach { item ->
@@ -203,6 +214,7 @@ object BackupCryptoManager {
                     put("createdAt", item.note.createdAt)
                     put("updatedAt", item.note.updatedAt)
                     item.note.placedAt?.let { put("placedAt", it) }
+                    item.note.uuid?.let { put("uuid", it) }
                     val linesArr = JSONArray()
                     item.sortedLines().forEach { line ->
                         linesArr.put(
@@ -211,6 +223,7 @@ object BackupCryptoManager {
                                 put("isChecklist", line.isChecklist)
                                 put("isChecked", line.isChecked)
                                 put("lineType", line.lineType)
+                                line.uuid?.let { put("uuid", it) }
                             }
                         )
                     }
@@ -227,6 +240,7 @@ object BackupCryptoManager {
                         folder.parentId?.let { put("parentId", it) }
                         put("sortOrder", folder.sortOrder)
                         put("createdAt", folder.createdAt)
+                        folder.uuid?.let { put("uuid", it) }
                     }
                 )
             }
@@ -260,29 +274,26 @@ object BackupCryptoManager {
         val nonce1 = ByteArray(XCHACHA_NONCE_LEN).also { rng.nextBytes(it) }
         val nonce2 = ByteArray(AES_GCM_NONCE_LEN).also { rng.nextBytes(it) }
 
-        val derived = deriveKeys(normalized, salt)
+        val header = MAGIC_2 + ByteBuffer.allocate(SETTINGS_LEN)
+            .put(FORMAT_2).putInt(OwnKeySettings.memoryKib).put(OwnKeySettings.rounds.toByte()).put(OwnKeySettings.lanes.toByte())
+            .array() + salt + nonce1 + nonce2
+        val derived = deriveKeys(normalized, salt, OwnKeySettings)
         val xchachaKey = derived.copyOfRange(0, 32)
         val aesKey = derived.copyOfRange(32, 64)
         derived.fill(0)
 
         var layer1: ByteArray? = null
         return try {
-            layer1 = xchacha20Poly1305Encrypt(xchachaKey, nonce1, plaintext, MAGIC)
-            val layer2 = aesGcmEncrypt(aesKey, nonce2, layer1, MAGIC + salt + nonce1)
+            layer1 = xchacha20Poly1305Encrypt(xchachaKey, nonce1, plaintext, header)
+            val layer2 = aesGcmEncrypt(aesKey, nonce2, layer1, header)
 
-            val out = ByteArrayOutputStream(MAGIC.size + SALT_LEN + XCHACHA_NONCE_LEN + AES_GCM_NONCE_LEN + layer2.size)
-            out.write(MAGIC)
-            out.write(salt)
-            out.write(nonce1)
-            out.write(nonce2)
-            out.write(layer2)
-            val blob = out.toByteArray()
+            val blob = header + layer2
             check(blob.size <= MAX_BACKUP_BYTES) {
                 "This backup would be too large (max ${MAX_BACKUP_BYTES / (1024 * 1024)} MB)."
             }
             val stored = blob.copyOfRange(blob.size - layer2.size, blob.size)
-            val opened = aesGcmDecrypt(aesKey, nonce2, stored, MAGIC + salt + nonce1)
-            val readBack = xchacha20Poly1305Decrypt(xchachaKey, nonce1, opened, MAGIC)
+            val opened = aesGcmDecrypt(aesKey, nonce2, stored, header)
+            val readBack = xchacha20Poly1305Decrypt(xchachaKey, nonce1, opened, header)
             val isSame = readBack.contentEquals(plaintext)
             opened.fill(0)
             readBack.fill(0)
@@ -310,20 +321,14 @@ object BackupCryptoManager {
         require(blob.size <= MAX_BACKUP_BYTES) {
             "Backup file is too large (max ${MAX_BACKUP_BYTES / (1024 * 1024)} MB)."
         }
-        val headerLen = MAGIC.size + SALT_LEN + XCHACHA_NONCE_LEN + AES_GCM_NONCE_LEN
-        require(blob.size > headerLen + 32) { "Invalid or corrupted backup file." }
-
-        val magic = blob.copyOfRange(0, MAGIC.size)
-        require(magic.contentEquals(MAGIC)) { "Unrecognized backup format." }
-
+        val header = readHeader(blob)
+        require(blob.size > header.size + 32) { "Invalid or corrupted backup file." }
         val normalized = normalizePassphrase(passphrase)
-        var pos = MAGIC.size
-        val salt = blob.copyOfRange(pos, pos + SALT_LEN); pos += SALT_LEN
-        val nonce1 = blob.copyOfRange(pos, pos + XCHACHA_NONCE_LEN); pos += XCHACHA_NONCE_LEN
-        val nonce2 = blob.copyOfRange(pos, pos + AES_GCM_NONCE_LEN); pos += AES_GCM_NONCE_LEN
-        val layer2 = blob.copyOfRange(pos, blob.size)
+        val nonce1 = header.nonce1
+        val nonce2 = header.nonce2
+        val layer2 = blob.copyOfRange(header.size, blob.size)
 
-        val derived = deriveKeys(normalized, salt)
+        val derived = deriveKeys(normalized, header.salt, header.keys)
         val xchachaKey = derived.copyOfRange(0, 32)
         val aesKey = derived.copyOfRange(32, 64)
         derived.fill(0)
@@ -331,8 +336,8 @@ object BackupCryptoManager {
         var layer1: ByteArray? = null
         var plaintext: ByteArray? = null
         return try {
-            layer1 = aesGcmDecrypt(aesKey, nonce2, layer2, MAGIC + salt + nonce1)
-            plaintext = xchacha20Poly1305Decrypt(xchachaKey, nonce1, layer1, MAGIC)
+            layer1 = aesGcmDecrypt(aesKey, nonce2, layer2, header.outerAad)
+            plaintext = xchacha20Poly1305Decrypt(xchachaKey, nonce1, layer1, header.innerAad)
             val json = JSONObject(String(plaintext, StandardCharsets.UTF_8))
 
             val format = json.optString("format", "")
@@ -340,6 +345,8 @@ object BackupCryptoManager {
                 throw IllegalArgumentException("Unrecognized backup payload format.")
             }
             val version = json.optInt("version", 1)
+            val now = System.currentTimeMillis()
+            val newest = now + CLOCK_SLACK_MS
             if (version < 1 || version > CURRENT_VERSION) {
                 throw NewerBackupException(version)
             }
@@ -371,7 +378,8 @@ object BackupCryptoManager {
                             text = lObj.optString("text", "").let(::cleanText).cutTo(TextLimits.LINE),
                             isChecklist = isChk || safeType == NoteLineEntity.TYPE_CHECKBOX,
                             isChecked = lObj.optBoolean("isChecked", false),
-                            lineType = safeType
+                            lineType = safeType,
+                            uuid = knownUuid(lObj.optString("uuid", ""))
                         )
                     )
                 }
@@ -386,12 +394,13 @@ object BackupCryptoManager {
                         reminderLocalTime = obj.optString("reminderLocalTime", "")
                             .takeIf { runCatching { LocalDateTime.parse(it) }.isSuccess },
                         destructAt = if (obj.has("destructAt") && !obj.isNull("destructAt")) obj.optLong("destructAt") else null,
-                        destructNotifyMinutes = if (obj.has("destructNotifyMinutes") && !obj.isNull("destructNotifyMinutes")) obj.optInt("destructNotifyMinutes") else null,
+                        destructNotifyMinutes = if (obj.has("destructNotifyMinutes") && !obj.isNull("destructNotifyMinutes")) obj.optInt("destructNotifyMinutes").coerceIn(0, MOST_WARNING_MINUTES) else null,
                         folderId = if (obj.has("folderId") && !obj.isNull("folderId")) obj.optLong("folderId") else null,
-                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                        updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
+                        createdAt = obj.optLong("createdAt", now).coerceIn(0L, newest),
+                        updatedAt = obj.optLong("updatedAt", now).coerceIn(0L, newest),
                         lines = lines,
-                        placedAt = if (obj.has("placedAt") && !obj.isNull("placedAt")) obj.optLong("placedAt") else null
+                        placedAt = if (obj.has("placedAt") && !obj.isNull("placedAt")) obj.optLong("placedAt") else null,
+                        uuid = knownUuid(obj.optString("uuid", ""))
                     )
                 )
             }
@@ -401,11 +410,12 @@ object BackupCryptoManager {
                 val fObj = foldersArr.getJSONObject(i)
                 folders.add(
                     BackupFolderDto(
-                        id = fObj.optLong("id", 0L),
+                        id = if (fObj.has("id") && !fObj.isNull("id")) fObj.optLong("id", -1L - i) else -1L - i,
                         name = cleanLine(fObj.optString("name", ""), TextLimits.FOLDER),
                         parentId = if (fObj.has("parentId") && !fObj.isNull("parentId")) fObj.optLong("parentId") else null,
                         sortOrder = fObj.optInt("sortOrder", i),
-                        createdAt = fObj.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = fObj.optLong("createdAt", now).coerceIn(0L, newest),
+                        uuid = knownUuid(fObj.optString("uuid", ""))
                     )
                 )
             }
@@ -445,13 +455,47 @@ object BackupCryptoManager {
         }
     }
 
-    private fun deriveKeys(normalizedPassphrase: String, salt: ByteArray): ByteArray {
+    private fun readHeader(blob: ByteArray): Header {
+        val magic = blob.copyOf(MAGIC_1.size)
+        val isNew = magic.contentEquals(MAGIC_2)
+        require(isNew || magic.contentEquals(MAGIC_1)) { "Unrecognized backup format." }
+        val saltAt = magic.size + if (isNew) SETTINGS_LEN else 0
+        val size = saltAt + SALT_LEN + XCHACHA_NONCE_LEN + AES_GCM_NONCE_LEN
+        require(blob.size > size) { "Invalid or corrupted backup file." }
+        val keys = if (isNew) readKeySettings(ByteBuffer.wrap(blob, magic.size, SETTINGS_LEN)) else FirstKeySettings
+        val nonce1At = saltAt + SALT_LEN
+        val nonce2At = nonce1At + XCHACHA_NONCE_LEN
+        val whole = blob.copyOf(size)
+        return Header(
+            keys = keys,
+            salt = blob.copyOfRange(saltAt, nonce1At),
+            nonce1 = blob.copyOfRange(nonce1At, nonce2At),
+            nonce2 = blob.copyOfRange(nonce2At, size),
+            outerAad = if (isNew) whole else blob.copyOf(nonce2At),
+            innerAad = if (isNew) whole else magic,
+            size = size
+        )
+    }
+
+    private fun readKeySettings(from: ByteBuffer): KeySettings {
+        val format = from.get()
+        if (format > FORMAT_2) throw NewerBackupException(format.toInt())
+        val memory = from.getInt()
+        val rounds = from.get().toInt() and 0xFF
+        val lanes = from.get().toInt() and 0xFF
+        require(format == FORMAT_2 && lanes in 1..MOST_LANES && rounds in 1..MOST_ROUNDS && memory in 8 * lanes..MOST_MEMORY_KIB) {
+            "Invalid or corrupted backup file."
+        }
+        return KeySettings(memory, rounds, lanes)
+    }
+
+    private fun deriveKeys(normalizedPassphrase: String, salt: ByteArray, keys: KeySettings): ByteArray {
         val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
             .withVersion(Argon2Parameters.ARGON2_VERSION_13)
             .withSalt(salt)
-            .withMemoryAsKB(ARGON2_MEMORY_KB)
-            .withIterations(ARGON2_ITERATIONS)
-            .withParallelism(ARGON2_PARALLELISM)
+            .withMemoryAsKB(keys.memoryKib)
+            .withIterations(keys.rounds)
+            .withParallelism(keys.lanes)
             .build()
         val gen = Argon2BytesGenerator()
         gen.init(params)
@@ -459,6 +503,8 @@ object BackupCryptoManager {
         val passBytes = normalizedPassphrase.toByteArray(StandardCharsets.UTF_8)
         try {
             gen.generateBytes(passBytes, out)
+        } catch (e: OutOfMemoryError) {
+            throw IllegalArgumentException("This phone has too little memory for this backup.", e)
         } finally {
             passBytes.fill(0)
         }

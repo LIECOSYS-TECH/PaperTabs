@@ -114,9 +114,9 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.written
 
-private val TAPE_ABOVE = 7.dp
+internal val TAPE_ABOVE = 7.dp
 
-private fun restingTilt(noteId: Long): Float = when ((noteId % 4L).toInt()) {
+internal fun restingTilt(noteId: Long): Float = when ((noteId % 4L).toInt()) {
     0 -> -1.2f
     1 -> -0.8f
     2 -> -1.4f

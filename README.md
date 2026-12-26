@@ -54,7 +54,7 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Reminders at the exact time,** once, daily, on weekdays, weekly, monthly, yearly or every few hours, days or weeks.
 - **Snooze** for 15 minutes or 1 hour, or mark as done, right from the notification.
 - **Overdue reminders stay visible** on the note and in the list until you mark them as done, also when notifications were off.
-- **Self-destruct:** a note deletes itself after 15 minutes, 1 hour, 24 hours, 7 days or at any date and time you pick.
+- **Self-destruct:** a note deletes itself after 15 minutes, 1 hour, 24 hours, 7 days or at any date and time you pick, and burns away from its edges if you are watching.
 - **A warning first,** with a button to keep the note. You choose how long before, or turn it off.
 - **One list** of all active reminders and timers.
 
@@ -69,10 +69,10 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 ### Back up and share
 
-- **Encrypted backups** (`.ptabs`) of your notes, folders and settings, protected by a passphrase. Each one is checked by decrypting it again. Notes in Trash are not included.
+- **Encrypted backups** (`.ptabs`) of your notes, folders and settings, protected by a passphrase. Each one is checked by decrypting it again. Backups from older versions still open. Notes in Trash are not included.
 - **Strong passphrases:** PaperTabs can suggest one, and refuses those that are easy to guess.
 - **A reminder to back up,** every week or month if you like, as a small card on the board.
-- **Look before you restore:** PaperTabs shows what is in a backup and can add only what's missing. It never lowers the protection on your phone, and locked notes stay locked.
+- **Look before you restore:** PaperTabs shows what is in a backup and can add only what's missing, even if you edited or renamed something since. It never lowers the protection on your phone, and locked notes stay locked.
 - **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders.
 - **Share** a note as text or as a picture (PNG) that looks like the note, or copy it as text.
 - **Clear all data** erases everything PaperTabs keeps on your phone, after offering a backup and a clear confirmation.
@@ -90,8 +90,7 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 PaperTabs works offline by design. It declares no network permissions, so the app cannot send notes, metadata, or telemetry over the network:
 
-- **Zero Network Access** — `INTERNET` and `ACCESS_NETWORK_STATE` are not declared anywhere in `AndroidManifest.xml`, and system cloud backups (`allowBackup`) are disabled.
-  Every release build also runs a check in the public GitHub Actions workflow: the build fails if the finished APK declares a network permission.
+- **Zero Network Access** — `INTERNET` and `ACCESS_NETWORK_STATE` are removed from the merged manifest, and the build fails if the finished APK has them. System cloud backups (`allowBackup`) are disabled.
 - **Keystore-Protected Vault** — Note titles, lines, and folder names are encrypted at rest with three stacked ciphers (`XChaCha20-Poly1305`, `Serpent-256-GCM`, `AES-256-GCM`) under a random key that only the Android Keystore can unwrap (StrongBox when available).
 - **Encrypted `.ptabs` Backups** — Passphrase-protected exports use Argon2id key derivation (`t=3`, `64 MiB`, `p=1`) and cascaded `XChaCha20-Poly1305` → `AES-256-GCM`, checked by decrypting again after export.
 - **App & Note Locks** — Optional lock for the whole app or single notes, opened with your phone's screen lock. The lines of a locked note are encrypted a second time under a key that opens only after you verify. Screenshot and screen-recording blocking (`FLAG_SECURE`) is on by default and can be turned off in Settings.
@@ -116,17 +115,18 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 | `FOREGROUND_SERVICE` | Lets a backup or restore finish after you leave the app. It stops as soon as that is done. |
 | `USE_BIOMETRIC` | Fingerprint or face unlock for the optional app and note locks |
 | `USE_FINGERPRINT` | Added by the Biometric library for older Android versions. Not used on Android 13 and newer. |
+| `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | The app's own permission, added by AndroidX. It keeps other apps from sending messages to parts of PaperTabs that are only meant for itself. |
 
 ## Installing
 
-Download the latest APK from [papertabs.liecosys.xyz](https://papertabs.liecosys.xyz/releases/) or this repository's [Releases](https://github.com/LIECOSYS-TECH/PaperTabs/releases) page and install it. Android will ask you to allow installs from your browser or file manager the first time. Each release lists its changes. Release APKs are built and published by this repository's public GitHub Actions workflows, and the build fails if the finished APK asks for any permission that isn't in the table above. From v0.1.2 on, `gh attestation verify PaperTabs-vX.Y.Z-release.apk --repo LIECOSYS-TECH/PaperTabs` shows that this repository's workflow made the file.
+Download the latest APK from [papertabs.liecosys.xyz](https://papertabs.liecosys.xyz/releases/) or this repository's [Releases](https://github.com/LIECOSYS-TECH/PaperTabs/releases) page and install it. Android will ask you to allow installs from your browser or file manager the first time. Each release lists its changes. Release APKs are built and published by this repository's public GitHub Actions workflows, and the build fails if the finished APK asks for any permission that isn't in the table above. From v0.1.2 on, `gh attestation verify PaperTabs-vX.Y.Z.apk --repo LIECOSYS-TECH/PaperTabs` shows that this repository's workflow made the file. Up to v0.1.5 the files here end in `-release.apk`.
 
 ## Verifying a download
 
 Every release is signed with the same key. To check an APK before you install it, run `apksigner` from the Android SDK build-tools:
 
 ```bash
-apksigner verify --print-certs PaperTabs-vX.Y.Z-release.apk
+apksigner verify --print-certs PaperTabs-vX.Y.Z.apk
 ```
 
 The line that ends in `certificate SHA-256 digest` must read:
@@ -156,6 +156,8 @@ v0.1.1 is the last version for Android 8 to 12. It stays available on the [Relea
 ./gradlew assembleDebug
 ```
 
+A build you make yourself calls itself version 0.1.0 (1). Only the release workflow sets the real version. Every downloaded library is checked against `gradle/verification-metadata.xml`.
+
 ### Tests
 
 ```bash
@@ -166,7 +168,7 @@ v0.1.1 is the last version for Android 8 to 12. It stays available on the [Relea
 
 - **License:** [LICENSE.md](LICENSE.md) — Source-Available (Copyright © 2026 [LIECOSYS](https://liecosys.xyz)). This is not an open-source license: you may view, audit, and compile the code for personal use and install official release builds; redistribution and commercial use require prior permission.
 - **Terms and privacy:** PaperTabs is covered by its [Terms](https://papertabs.liecosys.xyz/legal/#terms), [Privacy Policy](https://papertabs.liecosys.xyz/legal/#privacy) and [Acceptable Use Policy](https://papertabs.liecosys.xyz/legal/#aup). LICENSE.md covers the source code.
-- **Third-Party Notices:** [CREDITS.md](CREDITS.md) — Open-source libraries (AndroidX, Jetpack Compose, Room, Glance, Kotlin, Kotlinx Coroutines, Bouncy Castle), Lucide icons (`ISC`), and bundled fonts (`SIL OFL 1.1`) remain under their respective licenses.
+- **Third-Party Notices:** [CREDITS.md](CREDITS.md) — Open-source libraries (AndroidX, Jetpack Compose, Room, Glance, Kotlin, Kotlinx Coroutines, Bouncy Castle), Lucide icons (`ISC` and `MIT`), and bundled fonts (`SIL OFL 1.1`) remain under their respective licenses. The full texts are also in the app, under About.
 - **Issues & feedback:** [CONTRIBUTING.md](CONTRIBUTING.md) — bug reports and feature requests are welcome; pull requests are not accepted.
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md) — what changed in each release, in plain words. It is written when a release is published.
 

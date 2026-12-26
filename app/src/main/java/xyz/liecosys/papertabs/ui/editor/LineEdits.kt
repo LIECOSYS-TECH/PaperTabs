@@ -52,6 +52,7 @@ internal fun splitListLine(
     fun row(text: String, first: Boolean, ticked: Boolean) = EditableLine(
         clientKey = if (first) line.clientKey else newKey(),
         dbId = if (first) line.dbId else 0L,
+        uuid = if (first) line.uuid else null,
         text = text,
         lineType = line.lineType,
         isChecked = line.isChecked && ticked
@@ -172,6 +173,7 @@ internal fun pasteIntoList(
         rows += EditableLine(
             clientKey = if (first) line.clientKey else newKey(),
             dbId = if (first) line.dbId else 0L,
+            uuid = if (first) line.uuid else null,
             text = text,
             lineType = type,
             isChecked = ticked
@@ -215,6 +217,7 @@ internal fun pasteIntoPlain(
         rows += EditableLine(
             clientKey = if (first) line.clientKey else newKey(),
             dbId = if (first) line.dbId else 0L,
+            uuid = if (first) line.uuid else null,
             text = text,
             lineType = type,
             isChecked = ticked
@@ -245,7 +248,7 @@ internal fun shortened(result: SplitResult, newKey: () -> Long): SplitResult {
                 }
                 left -= part.length
             }
-            out += if (i == 0) line.copy(text = part) else line.copy(clientKey = newKey(), dbId = 0L, text = part)
+            out += if (i == 0) line.copy(text = part) else line.copy(clientKey = newKey(), dbId = 0L, uuid = null, text = part)
         }
     }
     return SplitResult(out, focusIndex, focusOffset)
@@ -294,6 +297,7 @@ internal fun rowsOf(line: EditableLine, lineType: String, newKey: () -> Long): L
         line.copy(
             clientKey = if (i == 0) line.clientKey else newKey(),
             dbId = if (i == 0) line.dbId else 0L,
+            uuid = if (i == 0) line.uuid else null,
             text = text,
             lineType = lineType,
             isChecked = line.isChecked && lineType == NoteLineEntity.TYPE_CHECKBOX

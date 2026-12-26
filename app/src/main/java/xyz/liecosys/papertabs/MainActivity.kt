@@ -3,6 +3,14 @@
 
 package xyz.liecosys.papertabs
 
+import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
+import xyz.liecosys.papertabs.ui.components.UnderTheFinger
+import xyz.liecosys.papertabs.ui.editor.rememberPageBurn
+import xyz.liecosys.papertabs.ui.editor.BurnAbovePages
+import xyz.liecosys.papertabs.ui.editor.LocalPageBurn
+import xyz.liecosys.papertabs.ui.start.IconSwap
+import kotlinx.coroutines.delay
+import xyz.liecosys.papertabs.ui.start.SplashName
 import xyz.liecosys.papertabs.ui.components.PaperFolds
 import kotlinx.coroutines.Job
 import xyz.liecosys.papertabs.ui.components.swipeSpec
@@ -138,6 +146,7 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_BACK_UP = "extra_back_up"
         const val EXTRA_KEEP_NOTE_ID = "extra_keep_note_id"
         const val EXTRA_KEEP_TIME = "extra_keep_time"
+        private const val SHARED_FOR_MS = 10 * 60 * 1000L
         private const val WAITING_FILE = "waiting_file"
         private const val ROUTE_BOARD = "board"
         private const val ROUTE_SETTINGS = "settings"
@@ -152,12 +161,16 @@ class MainActivity : FragmentActivity() {
     private var pendingViewUri by mutableStateOf<Uri?>(null)
     private var readingAhead: Job? = null
     private var isVeiled = false
+    private var pageNow: () -> String? = { null }
     private var isCovered by mutableStateOf(false)
     private val contentView: View get() = findViewById(android.R.id.content)
     private val cover: () -> Unit = { coverContent() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        val isPlainStart = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN && !OwnIntents.isOurs(this, intent)
+        val keptState = if (isPlainStart) IconSwap.takeState() else null
+        val keptPage = IconSwap.takePage(this).takeIf { isPlainStart && keptState == null }
+        super.onCreate(savedInstanceState ?: keptState)
         enableEdgeToEdge()
         OverlayGuard.hideOverlays(window)
         FontStyleStore.init(this)
@@ -183,7 +196,9 @@ class MainActivity : FragmentActivity() {
             NotePngShareHelper.cleanupTempFiles(applicationContext)
             runCatching { WidgetPreviews.publish(applicationContext) }
         }
-        if (savedInstanceState == null) extractWidgetIntent(intent) else restoreWaiting(savedInstanceState)
+        val state = savedInstanceState ?: keptState
+        if (state == null) extractWidgetIntent(intent) else restoreWaiting(state)
+        keptPage?.substringAfter("editor/", "")?.toLongOrNull()?.let { pendingWidgetNoteId = it }
 
         val app = application as PaperTabsApp
         val repository = app.repository
@@ -247,6 +262,10 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                 }
 
                 val navController = rememberNavController()
+                val pageBurn = rememberPageBurn()
+                LaunchedEffect(navController) { navController.currentBackStackEntryFlow.collect { UnderTheFinger.changed() } }
+                NewUnderTheFinger(locked)
+                LaunchedEffect(navController) { pageNow = { navController.currentBackStackEntry?.let(::pageOf) } }
                 fun leave(entry: NavBackStackEntry) {
                     if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
                 }
@@ -266,6 +285,7 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                     navController.popBackStack(ROUTE_BOARD, inclusive = false)
                 }
                 LaunchedEffect(boardViewModel) {
+                    if (keptPage == ROUTE_SETTINGS || keptPage == ROUTE_TRASH) navController.navigate(keptPage) { launchSingleTop = true }
                     FirstStart.decide(applicationContext, repository)
                     boardViewModel.uiState.first { it.isLoaded }
                     repeat(2) { withFrameNanos { } }
@@ -457,8 +477,9 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                         }
                 ) {
                     val intro by FirstStart.intro.collectAsStateWithLifecycle()
+                    NewUnderTheFinger(intro)
                     SharedTransitionLayout(if (intro == Intro.Hidden) Modifier else Modifier.clearAndSetSemantics { }) {
-                        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                        CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalPageBurn provides pageBurn) {
     NavHost(
                             navController = navController,
                             startDestination = ROUTE_BOARD,
@@ -606,6 +627,7 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                         }
                         }
                     }
+                    BurnAbovePages(pageBurn)
                     AnimatedVisibility(
                         visible = intro != Intro.Hidden,
                         enter = scaleIn(PaperMotion.open(), 0.1f, IntoAddButton) + fadeIn(PaperMotion.fade()),
@@ -653,12 +675,15 @@ if (locked) {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         OverlayGuard.watch(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) SplashName.touched()
         return super.dispatchTouchEvent(event)
     }
 
     override fun onStart() {
         super.onStart()
         (application as PaperTabsApp).removeExpiredNotes()
+        removeSharedPictures()
+        IconSwap.isBack()
         AppLockSession.onForeground()
     }
 
@@ -667,9 +692,18 @@ if (locked) {
         super.onDestroy()
     }
 
+    private fun removeSharedPictures() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            NotePngShareHelper.cleanupTempFiles(applicationContext, SHARED_FOR_MS)
+            delay(SHARED_FOR_MS)
+            NotePngShareHelper.cleanupTempFiles(applicationContext, SHARED_FOR_MS)
+        }
+    }
+
     private fun coverContent() {
         contentView.visibility = View.INVISIBLE
         isCovered = true
+        removeSharedPictures()
         PaperSheetRegistry.closeForLock()
     }
 
@@ -693,7 +727,9 @@ if (locked) {
     override fun onStop() {
         super.onStop()
         readingAhead?.cancel()
-        if (!isChangingConfigurations) AppLockSession.onBackground()
+        if (isChangingConfigurations) return
+        IconSwap.left(this, pageNow())
+        AppLockSession.onBackground()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -703,6 +739,7 @@ if (locked) {
         pendingViewUri?.let { outState.putString(WAITING_FILE, it.toString()) }
         pendingKeepTime?.let { outState.putLong(EXTRA_KEEP_TIME, it) }
         outState.putBoolean(EXTRA_BACK_UP, pendingBackup)
+        if (!isChangingConfigurations) IconSwap.keep(this, outState)
     }
 
     private fun restoreWaiting(state: Bundle) {
@@ -717,6 +754,12 @@ if (locked) {
         super.onNewIntent(intent)
         setIntent(intent)
         extractWidgetIntent(intent)
+    }
+
+    private fun pageOf(entry: NavBackStackEntry): String? = when (val route = entry.destination.route) {
+        ROUTE_SETTINGS, ROUTE_TRASH -> route
+        ROUTE_BOARD, null -> null
+        else -> entry.arguments?.getLong("noteId")?.takeIf { it > 0L }?.let { "editor/$it" }
     }
 
     private fun extractWidgetIntent(intent: Intent?) {

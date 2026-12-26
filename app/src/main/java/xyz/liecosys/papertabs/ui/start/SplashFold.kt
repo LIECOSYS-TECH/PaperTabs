@@ -1,6 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.start
 
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import androidx.compose.ui.graphics.toArgb
+import android.widget.FrameLayout
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.graphics.RectF
 import android.animation.ObjectAnimator
 import android.app.Activity
 import android.content.Context
@@ -13,7 +19,9 @@ import xyz.liecosys.papertabs.ui.components.isReducedMotion
 import xyz.liecosys.papertabs.ui.theme.AppIconColor
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
-private const val FOLD_MS = 180L
+private const val FOLD_MS = 420L
+private const val PAPER_MS = 260L
+private const val ICON_MS = 110L
 
 internal enum class SplashGoes { ToName, ToPadlock, Nowhere }
 
@@ -45,7 +53,22 @@ private fun fold(context: Context, splash: SplashScreenView, goes: SplashGoes) {
     splash.isClickable = false
     splash.background?.mutate()?.let { paper ->
         splash.background = paper
-        ObjectAnimator.ofInt(paper, "alpha", 255, 0).setDuration(FOLD_MS / 2).start()
+        ObjectAnimator.ofInt(paper, "alpha", 255, 0).setDuration(PAPER_MS).start()
+    }
+    val spot = SplashName.spot?.takeIf { goes == SplashGoes.ToName && it.place.isAttached }
+    if (spot != null) {
+        val color = PaperPalette.colorFromHex(FontStyleStore.iconColor.value.hex)
+        val place = RectF(icon.left.toFloat(), icon.top.toFloat(), icon.right.toFloat(), icon.bottom.toFloat())
+        val view = IconToNameView(context, spot, place, color.toArgb(), PaperPalette.edgeOf(color).toArgb()) {
+            SplashName.flown(null)
+            splash.remove()
+        }
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        splash.addView(view, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        SplashName.flown(view)
+        icon.animate().alpha(0f).setDuration(ICON_MS).start()
+        view.start()
+        return
     }
     val density = context.resources.displayMetrics.density
     val top = splash.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.top ?: 0

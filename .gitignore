@@ -12,6 +12,7 @@ captures/
 *.keystore
 *.p12
 *.ptabs
+!app/src/test/resources/*.ptabs
 *.apk
 *.aab
 *.db

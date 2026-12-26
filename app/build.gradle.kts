@@ -103,10 +103,9 @@ dependencies {
     implementation(libs.androidx.biometric)
 
     testImplementation(libs.junit)
-    testImplementation(libs.org.json)
-    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation(libs.robolectric)
     testImplementation(platform(libs.androidx.compose.bom))
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.room:room-testing:${libs.versions.room.get()}")
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.room.testing)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

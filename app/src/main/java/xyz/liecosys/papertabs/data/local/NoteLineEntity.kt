@@ -26,7 +26,8 @@ data class NoteLineEntity(
     val isChecklist: Boolean = false,
     val isChecked: Boolean = false,
     val lineOrder: Int = 0,
-    val lineType: String = TYPE_TEXT
+    val lineType: String = TYPE_TEXT,
+    val uuid: String? = null
 ) {
     companion object {
         const val TYPE_TEXT = "TEXT"

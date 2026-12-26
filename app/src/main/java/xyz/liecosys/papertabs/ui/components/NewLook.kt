@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -20,77 +22,77 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
-private const val TAKE_MS = 300L
-private const val SPREAD_MS = 320
-private const val FADE_MS = 200
+internal const val NEW_LOOK_MS = 700
+private const val FADE_MS = 420
+private const val HURRY_MS = 240
 
 internal val LocalNewLook = staticCompositionLocalOf<NewLook?> { null }
 
 internal fun farthestCorner(from: Offset, size: Size): Float =
     Offset(maxOf(from.x, size.width - from.x), maxOf(from.y, size.height - from.y)).getDistance()
 
-internal class NewLook(private val scope: CoroutineScope, private val layer: GraphicsLayer) {
+internal class NewLook(private val scope: CoroutineScope, private val photo: PagePhoto) {
     private val share = Animatable(0f)
     private var place: LayoutCoordinates? = null
     private var from: Offset? = null
-    private var isBusy = false
-    private var onDrawn: CompletableDeferred<Unit>? = null
-    private var isTaking by mutableStateOf(false)
+    var isBusy = false
+        private set
+    private class Wish(val start: () -> Unit, val apply: () -> Unit)
+
+    private var next: Wish? = null
+    private var goal: Any? = null
+    private var motion: Job? = null
     internal var picture by mutableStateOf<ImageBitmap?>(null)
         private set
     internal var isHidden by mutableStateOf(false)
     internal var isReduced = false
 
-    fun change(spreads: Boolean, apply: () -> Unit) {
+    fun change(to: Any, spreads: Boolean, apply: () -> Unit) {
+        if (isBusy && to == goal) return
+        goal = to
         val tapped = LastTap.take()?.source
         val host = place?.takeIf { it.isAttached }
-        if (isBusy || isReduced || host == null) {
+        if (isReduced || host == null) {
+            next = null
             apply()
             return
         }
+        if (isBusy) {
+            next = Wish({ change(spreads, tapped, host, apply) }, apply)
+            motion?.cancel()
+            return
+        }
+        change(spreads, tapped, host, apply)
+    }
+
+    private fun change(spreads: Boolean, tapped: TapSource?, host: LayoutCoordinates, apply: () -> Unit) {
         isBusy = true
         scope.launch {
             var isApplied = false
             try {
-                val old = take()
-                isTaking = false
+                val old = photo.take()
                 share.snapTo(0f)
                 from = if (spreads) tapped?.boundsIn(host)?.center ?: Offset(host.size.width / 2f, host.size.height / 2f) else null
                 picture = old
                 isApplied = true
                 apply()
-                if (old != null) share.animateTo(1f, tween(if (spreads) SPREAD_MS else FADE_MS))
+                if (old != null && next == null) {
+                    motion = launch { share.animateTo(1f, tween(if (spreads) NEW_LOOK_MS else FADE_MS)) }
+                    motion?.join()
+                }
+                if (old != null && share.value < 1f) share.animateTo(1f, tween(HURRY_MS))
             } finally {
                 if (!isApplied) apply()
-                isTaking = false
                 picture = null
+                motion = null
                 isBusy = false
+                next?.also { next = null }?.let { if (scope.isActive) it.start() else it.apply() }
             }
-        }
-    }
-
-    private suspend fun take(): ImageBitmap? = withTimeoutOrNull(TAKE_MS) {
-        val drawn = CompletableDeferred<Unit>()
-        onDrawn = drawn
-        isTaking = true
-        drawn.await()
-        try {
-            layer.toImageBitmap()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
         }
     }
 
@@ -101,13 +103,7 @@ internal class NewLook(private val scope: CoroutineScope, private val layer: Gra
     val modifier = Modifier
         .onPlaced { place = it }
         .drawWithContent {
-            if (isTaking) {
-                layer.record { this@drawWithContent.drawContent() }
-                drawLayer(layer)
-                onDrawn?.complete(Unit)
-            } else {
-                drawContent()
-            }
+            drawContent()
             val old = picture?.takeUnless { isHidden } ?: return@drawWithContent
             val at = from
             if (at == null) {
@@ -117,13 +113,14 @@ internal class NewLook(private val scope: CoroutineScope, private val layer: Gra
                 clipPath(hole, ClipOp.Difference) { drawImage(old) }
             }
         }
+        .then(photo.modifier)
 }
 
 @Composable
 internal fun rememberNewLook(isLocked: Boolean): NewLook {
     val scope = rememberCoroutineScope()
-    val layer = rememberGraphicsLayer()
-    val look = remember(scope, layer) { NewLook(scope, layer) }
+    val photo = rememberPagePhoto()
+    val look = remember(scope, photo) { NewLook(scope, photo) }
     look.isReduced = rememberReducedMotion()
     LaunchedEffect(isLocked) {
         look.isHidden = isLocked

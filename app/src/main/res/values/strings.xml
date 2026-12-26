@@ -707,7 +707,7 @@
     <string name="link_missing">This link isn\'t set up yet.</string>
     <string name="no_browser">No browser found. The link was copied.</string>
     <string name="app_icon_color">App icon color</string>
-    <string name="app_icon_color_about">Your home-screen icon may move or disappear. Add it again from the app list.</string>
+    <string name="app_icon_color_about">Changes when you leave the app. Your home-screen icon may move or disappear. Add it again from the app list.</string>
     <string name="app_font">Font</string>
     <string name="app_lock">App lock</string>
     <string name="app_lock_about">Ask for your screen lock every time you open PaperTabs</string>
@@ -748,6 +748,7 @@
     <string name="terms">Terms</string>
     <string name="privacy">Privacy</string>
     <string name="acceptable_use">Acceptable use</string>
+    <string name="license_texts">License texts</string>
     <string name="licenses_heading">Source-available license (LICENSE.md). Made with these open-source parts:</string>
     <string name="check_updates_about">Opens papertabs.liecosys.xyz in your browser. The link carries your version number.</string>
     <string name="hide_titles_about">They show as “Private note”</string>

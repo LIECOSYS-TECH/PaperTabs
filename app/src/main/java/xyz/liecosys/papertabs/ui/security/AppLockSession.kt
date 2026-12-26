@@ -42,6 +42,9 @@ object AppLockSession {
         briefExitUntil = SystemClock.elapsedRealtime() + lengthMs
     }
 
+    val isBriefExit: Boolean
+        get() = SystemClock.elapsedRealtime() < briefExitUntil
+
     val hidesFromRecents: Boolean
         get() = FontStyleStore.appLockEnabled.value || _isLockedNoteOpen.value
 

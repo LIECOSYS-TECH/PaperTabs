@@ -8,7 +8,8 @@ internal data class SavedLine(
     val id: Long,
     val text: String,
     val lineType: String,
-    val isChecked: Boolean
+    val isChecked: Boolean,
+    val uuid: String? = null
 )
 
 internal data class SavedNote(
@@ -25,7 +26,7 @@ internal fun NoteLineEntity.effectiveType(): String =
 internal fun NoteWithLines.toSavedNote() = SavedNote(
     title = note.title,
     colorHex = note.colorHex,
-    lines = sortedLines().map { SavedLine(it.id, it.text, it.effectiveType(), it.isChecked) }
+    lines = sortedLines().map { SavedLine(it.id, it.text, it.effectiveType(), it.isChecked, it.uuid) }
 )
 
 internal fun <T> merged(mine: T, before: T, now: T): T = if (mine == before) now else mine
@@ -44,7 +45,8 @@ internal fun mergeLines(
             new != null -> line.copy(
                 text = merged(line.text, old.text, new.text),
                 lineType = merged(line.lineType, old.lineType, new.lineType),
-                isChecked = merged(line.isChecked, old.isChecked, new.isChecked)
+                isChecked = merged(line.isChecked, old.isChecked, new.isChecked),
+                uuid = new.uuid ?: line.uuid
             )
             line.text == old.text && line.lineType == old.lineType && line.isChecked == old.isChecked -> null
             else -> line.copy(dbId = 0L)
@@ -54,7 +56,7 @@ internal fun mergeLines(
         if (line.id in before.byId || kept.any { it.dbId == line.id }) return@forEachIndexed
         val previous = now.lines.getOrNull(index - 1)?.id
         val at = kept.indexOfFirst { it.dbId == previous }.takeIf { it >= 0 }?.plus(1) ?: if (index == 0) 0 else kept.size
-        kept.add(at, EditableLine(keyFor(line.id), line.id, line.text, line.lineType, line.isChecked))
+        kept.add(at, EditableLine(keyFor(line.id), line.id, line.text, line.lineType, line.isChecked, line.uuid))
     }
     val ids = now.lines.mapTo(HashSet()) { it.id }
     val shared = before.lines.filter { it.id in ids }.map { it.id }

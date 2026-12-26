@@ -255,6 +255,12 @@ object PaperSonarController {
         _toasts.update { list -> list.map { if (it.leaving) it else it.copy(leaving = true) } }
     }
 
+    fun take(uid: Long): Boolean {
+        val isLive = _toasts.value.any { it.uid == uid && !it.leaving }
+        dismiss(uid)
+        return isLive
+    }
+
     fun dismiss(uid: Long) {
         _toasts.update { list -> list.map { if (it.uid == uid && !it.leaving) it.copy(leaving = true) else it } }
     }
@@ -742,8 +748,7 @@ private fun SonarCard(
                     modifier = Modifier
                         .requiredHeight(40.dp)
                         .paperPress {
-                            PaperSonarController.dismiss(toast.uid)
-                            onAction()
+                            if (PaperSonarController.take(toast.uid)) onAction()
                         },
                     contentAlignment = Alignment.Center
                 ) {

@@ -353,9 +353,14 @@ internal class QuickCaptureViewModel(
 
     fun chooseFolder(folderId: Long?) = rememberFolder(folderId)
 
+    private var isMakingFolder = false
+
     fun chooseNewFolder(name: String) {
+        if (isMakingFolder) return
+        isMakingFolder = true
         viewModelScope.launch {
             runCatching { repository.createFolder(name) }
+                .also { isMakingFolder = false }
                 .onSuccess(rememberFolder)
                 .onFailure { showError(text(R.string.folder_failed)) }
         }

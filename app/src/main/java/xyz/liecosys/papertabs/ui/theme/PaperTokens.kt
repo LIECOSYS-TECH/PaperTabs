@@ -36,4 +36,5 @@ object PaperMotion {
     fun <T> icon(): SpringSpec<T> = spring(1f, 700f)
     fun <T> tick(): SpringSpec<T> = spring(0.85f, 900f)
     fun <T> fade(): SpringSpec<T> = spring(1f, 1600f)
+    fun soft(share: Float): Float = share * share * (3f - 2f * share)
 }

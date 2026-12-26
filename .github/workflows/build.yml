@@ -322,7 +322,9 @@ jobs:
         env:
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
-          APK_PATH="$RUNNER_TEMP/PaperTabs-v${VNAME}-${BUILD_TYPE}.apk"
+          SUFFIX=""
+          [ "$BUILD_TYPE" = "release" ] || SUFFIX="-$BUILD_TYPE"
+          APK_PATH="$RUNNER_TEMP/PaperTabs-v${VNAME}${SUFFIX}.apk"
           mv "$RUNNER_TEMP/handover/app.apk" "$APK_PATH"
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
 

@@ -14,7 +14,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import android.app.Application
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class)
 class BackupCryptoManagerTest {
 
     private val passphrase = "correct horse battery staple"
@@ -95,7 +101,7 @@ class BackupCryptoManagerTest {
     @Test
     fun output_startsWithMagicHeader() {
         val blob = encrypt()
-        assertEquals("SNBK1", String(blob.copyOfRange(0, 5), Charsets.US_ASCII))
+        assertEquals("SNBK2", String(blob.copyOfRange(0, 5), Charsets.US_ASCII))
     }
 
     @Test
@@ -142,7 +148,8 @@ class BackupCryptoManagerTest {
     fun tamperedHeader_isRejected() {
         val blob = encrypt()
         val tampered = blob.copyOf()
-        tampered[5] = (tampered[5].toInt() xor 0x01).toByte()
+        val firstOfNonce = "SNBK2".length + 7 + 16
+        tampered[firstOfNonce] = (tampered[firstOfNonce].toInt() xor 0x01).toByte()
         assertThrows(IllegalArgumentException::class.java) {
             BackupCryptoManager.decryptBackupWithFolders(tampered, passphrase)
         }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import xyz.liecosys.papertabs.ui.components.rememberFeel
 import xyz.liecosys.papertabs.ui.components.unfolding
 import xyz.liecosys.papertabs.ui.components.foldable
@@ -227,6 +228,7 @@ fun MainBoardScreen(
     var beganByHold by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable(stateSaver = IdsSaver) { mutableStateOf(emptySet()) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    NewUnderTheFinger(Triple(isSelectionMode, isSearchActive, drawerState.targetValue))
     val searchQuery by viewModel.searchText.collectAsStateWithLifecycle()
     var startsSearch by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
@@ -297,6 +299,11 @@ fun MainBoardScreen(
         )
     }
     val displayedNotes = remember(sections) { sections.flatMap { it.notes } }
+    val burns = rememberBoardBurns()
+    val sectionsWithAsh = remember(sections, burns.version) {
+        val inView = gridState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
+        burns.follow(sections, isBurned = viewModel::burned, isInView = { it in inView })
+    }
 
     val isReturning = viewModel.returnsTo != null
     SideEffect {
@@ -636,7 +643,7 @@ fun MainBoardScreen(
             if (!uiState.isLoaded || (displayedNotes.isEmpty() && query.isNotEmpty() && hits.isStillLoading)) {
                 OpeningNotes()
             } else Box(Modifier.fillMaxSize()) {
-                androidx.compose.animation.AnimatedVisibility(displayedNotes.isEmpty(), Modifier.zIndex(1f), enter = fadeIn(PaperMotion.move()), exit = fadeOut(PaperMotion.fade())) {
+                androidx.compose.animation.AnimatedVisibility(displayedNotes.isEmpty() && burns.count == 0, Modifier.zIndex(1f), enter = fadeIn(PaperMotion.move()), exit = fadeOut(PaperMotion.fade())) {
                 val hint = when {
                     query.isNotEmpty() -> EmptyKind.Search(query, placeName)
                     filterType != BoardFilterType.ALL || filterColorHex != null -> EmptyKind.Filter
@@ -712,7 +719,8 @@ fun MainBoardScreen(
                         Box(
                             modifier = Modifier
                                 .then(if (!isDragging && !pages.isTurning) Modifier.animateItem(PaperMotion.fade<Float>().takeIf { noteId !in broughtBack }, PaperMotion.list(), PaperMotion.fade()) else Modifier)
-                                .zIndex(if (isDragging || noteId in broughtBack) 1f else 0f)
+                                .zIndex(if (isDragging || noteId in broughtBack || burns.of(noteId) != null) 1f else 0f)
+                                .burning(noteId, burns)
                         ) {
                         PaperNoteCard(
                             noteWithLines = noteWithLines,
@@ -763,7 +771,7 @@ fun MainBoardScreen(
                         )
                         }
                     }
-                    sections.forEachIndexed { place, section ->
+                    sectionsWithAsh.forEachIndexed { place, section ->
                         if (section.hasLabel) {
                             item(key = section.key, span = StaggeredGridItemSpan.FullLine, contentType = "label") {
                                 Text(
@@ -901,6 +909,7 @@ fun MainBoardScreen(
         }
     } else {
         ModalNavigationDrawer(
+            gesturesEnabled = !drawerState.isAnimationRunning,
             drawerState = drawerState,
             drawerContent = {
                 ModalDrawerSheet(

@@ -239,12 +239,25 @@ class MainBoardViewModel(
         }
     }
 
+    fun burned(noteId: Long): Boolean = repository.wasBurned(noteId)
+
     fun showWhenReady(noteId: Long?) {
         _newNoteId.value = noteId
     }
 
     fun createFolder(name: String, parentId: Long? = null, onFailed: () -> Unit = {}, onCreated: (Long) -> Unit = {}) =
-        saveFolder(onFailed) { onCreated(repository.createFolder(name, parentId)) }
+        if (isMakingFolder) Unit else {
+            isMakingFolder = true
+            saveFolder(onFailed) {
+                try {
+                    onCreated(repository.createFolder(name, parentId))
+                } finally {
+                    isMakingFolder = false
+                }
+            }
+        }
+
+    private var isMakingFolder = false
 
     fun renameFolder(folderId: Long, newName: String, onFailed: () -> Unit = {}, onRenamed: () -> Unit = {}) = saveFolder(onFailed) {
         repository.renameFolder(folderId, newName)

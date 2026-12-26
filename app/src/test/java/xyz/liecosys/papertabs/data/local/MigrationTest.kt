@@ -31,7 +31,7 @@ class MigrationTest {
                     " VALUES (11, 7, 'PTV3:line', 1, 1, 0, 'CHECKBOX')"
             )
         }
-        helper.runMigrationsAndValidate("old.db", 3, true).use { db ->
+        helper.runMigrationsAndValidate("old.db", 4, true).use { db ->
             db.query("SELECT title, folderId, reminderAt, uuid, snoozeUntil, trashedFolderName, placedAt, updatedAt FROM notes WHERE id = 7").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("PTV3:title", it.getString(0))
@@ -43,10 +43,16 @@ class MigrationTest {
                 assertTrue(it.isNull(6))
                 assertEquals(6L, it.getLong(7))
             }
-            db.query("SELECT text, isChecked FROM note_lines WHERE noteId = 7").use {
+            db.query("SELECT text, isChecked, uuid FROM note_lines WHERE noteId = 7").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("PTV3:line", it.getString(0))
                 assertEquals(1, it.getInt(1))
+                assertTrue(it.isNull(2))
+            }
+            db.query("SELECT name, uuid FROM folders WHERE id = 3").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("PTV3:folder", it.getString(0))
+                assertTrue(it.isNull(1))
             }
             db.query("SELECT (SELECT COUNT(*) FROM vault_canary) + (SELECT COUNT(*) FROM quick_capture_draft)").use {
                 it.moveToFirst()

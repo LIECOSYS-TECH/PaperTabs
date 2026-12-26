@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.leaveAppOnce
 import xyz.liecosys.papertabs.ui.components.brandDrawn
 import android.content.ClipData
 import android.content.Context
@@ -49,10 +50,11 @@ private class DrawnLine(val layout: StaticLayout, val indent: Float, val mark: S
 
 object NotePngShareHelper {
 
-    fun cleanupTempFiles(context: Context) {
+    fun cleanupTempFiles(context: Context, olderThanMs: Long = 0L) {
+        val before = System.currentTimeMillis() - olderThanMs
         val dir = File(context.cacheDir, "shared_notes")
         if (dir.exists()) {
-            dir.listFiles()?.forEach { runCatching { it.delete() } }
+            dir.listFiles()?.filter { olderThanMs == 0L || it.lastModified() <= before }?.forEach { runCatching { it.delete() } }
         }
     }
 
@@ -233,7 +235,7 @@ object NotePngShareHelper {
         )
     }
 
-    private fun startSharing(context: Context, intent: Intent) {
+    private fun startSharing(context: Context, intent: Intent) = leaveAppOnce {
         AppLockSession.beginBriefExit()
         context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_note)))
     }

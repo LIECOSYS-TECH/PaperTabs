@@ -18,12 +18,12 @@ import xyz.liecosys.papertabs.reminder.NoticeBlock
 import xyz.liecosys.papertabs.reminder.ReminderNotices
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 
-internal fun openNotificationSettings(context: Context, channel: String) {
+internal fun openNotificationSettings(context: Context, channel: String) = leaveAppOnce {
     AppLockSession.beginBriefExit()
     runCatching { context.startActivity(ReminderNotices.settingsIntent(context, channel)) }
 }
 
-internal fun openAppSettings(context: Context) {
+internal fun openAppSettings(context: Context) = leaveAppOnce {
     AppLockSession.beginBriefExit()
     val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
     runCatching { context.startActivity(settings) }

@@ -326,4 +326,41 @@ class LineToolsTest {
         opening.floatValue = 0.7f
         rule.waitFor { rule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
     }
+
+    @Test
+    fun aDueNoteBurnsAsItLeavesAndTakesNoMoreTyping() {
+        waitForVault(app)
+        val id = offMain {
+            app.repository.createNewNote().also { app.repository.saveNote(it, "Title", "#CBE1F5", listOf(plain("milk").copy(noteId = it))) }
+        }
+        val viewModel = stopAtEnd(NoteEditorViewModel(id, app.repository))
+        waitUntil("loaded") { viewModel.uiState.value.isLoaded }
+        val closed = mutableListOf<NoteClosed>()
+        val burn = PageBurn()
+        rule.setContent {
+            PaperTabsTheme {
+                PaperSheetProvider {
+                    CompositionLocalProvider(LocalPageBurn provides burn) {
+                        NoteEditorScreen(viewModel, onNavigateBack = {}, onBackUp = {}, onDuplicated = {}, onDeleted = {}, onClosed = { closed += it })
+                    }
+                    BurnAbovePages(burn)
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { viewModel.setDestruct(System.currentTimeMillis() + 2_500, 0) }
+        waitUntil("closed", runTimers = true) { viewModel.uiState.value.closed != null }
+        rule.mainClock.autoAdvance = false
+        repeat(6) {
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeByFrame()
+        }
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        assertEquals(listOf(NoteClosed.SelfDestructed), closed)
+        assertTrue(burn.page != null)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue(burn.page == null)
+        rule.waitFor { offMain { app.repository.getNoteRow(id) } == null }
+    }
 }

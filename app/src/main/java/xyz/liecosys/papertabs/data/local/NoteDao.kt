@@ -11,6 +11,14 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
+private const val RANDOM_UUID = "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2)" +
+    " || '-' || substr('89ab', 1 + (random() & 3), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))"
+
+internal fun newUuid(): String = UUID.randomUUID().toString()
+
+internal fun knownUuid(raw: String): String? =
+    raw.lowercase().takeIf { it.length == 36 && runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false) }
+
 data class BoxCount(val noteId: Long, val total: Int, val ticked: Int)
 
 data class NoteTitle(val id: Long, val title: String)
@@ -36,7 +44,7 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NULL AND isLocked = 0 AND (destructAt IS NULL OR destructAt > :nowMs)")
     suspend fun countOpenNotes(nowMs: Long = System.currentTimeMillis()): Int
 
-    @Query("SELECT id, noteId, text, isChecklist, isChecked, lineOrder, lineType FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY noteId ORDER BY lineOrder) AS place FROM note_lines WHERE noteId IN (:noteIds) AND text != '') WHERE place <= 3 ORDER BY noteId, lineOrder")
+    @Query("SELECT id, noteId, text, isChecklist, isChecked, lineOrder, lineType, uuid FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY noteId ORDER BY lineOrder) AS place FROM note_lines WHERE noteId IN (:noteIds) AND text != '') WHERE place <= 3 ORDER BY noteId, lineOrder")
     suspend fun getFirstLines(noteIds: List<Long>): List<NoteLineEntity>
 
     @Query("SELECT noteId, COUNT(*) AS total, SUM(isChecked) AS ticked FROM note_lines WHERE isChecklist = 1 AND text != '' AND noteId IN (:noteIds) GROUP BY noteId")
@@ -117,8 +125,22 @@ interface NoteDao {
 
     @Transaction
     suspend fun fillMissingUuids() {
-        getNoteIdsWithoutUuid().forEach { setUuid(it, UUID.randomUUID().toString()) }
+        getNoteIdsWithoutUuid().forEach { setUuid(it, newUuid()) }
+        fillLineUuids()
+        fillFolderUuids()
     }
+
+    @Query("UPDATE note_lines SET uuid = $RANDOM_UUID WHERE uuid IS NULL")
+    suspend fun fillLineUuids()
+
+    @Query("UPDATE folders SET uuid = $RANDOM_UUID WHERE uuid IS NULL")
+    suspend fun fillFolderUuids()
+
+    @Query("SELECT uuid FROM notes WHERE uuid IN (:uuids)")
+    suspend fun getNoteUuidsAmong(uuids: List<String>): List<String>
+
+    @Query("SELECT uuid FROM note_lines WHERE uuid IN (:uuids)")
+    suspend fun getLineUuidsAmong(uuids: List<String>): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveVaultCanary(canary: VaultCanaryEntity)
@@ -259,7 +281,10 @@ interface NoteDao {
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertLines(lines: List<NoteLineEntity>): List<Long>
+    suspend fun insertLineRows(lines: List<NoteLineEntity>): List<Long>
+
+    suspend fun insertLines(lines: List<NoteLineEntity>): List<Long> =
+        insertLineRows(lines.map { if (it.uuid == null) it.copy(uuid = newUuid()) else it })
 
     @Transaction
     suspend fun insertNoteWithLines(
@@ -288,7 +313,7 @@ interface NoteDao {
     @Query("SELECT substr(text, :from, :count) FROM note_lines WHERE id = :lineId")
     suspend fun getLineTextPiece(lineId: Long, from: Int, count: Int): String?
 
-    @Query("SELECT id, noteId, '' AS text, isChecklist, isChecked, lineOrder, lineType FROM note_lines WHERE id = :lineId")
+    @Query("SELECT id, noteId, '' AS text, isChecklist, isChecked, lineOrder, lineType, uuid FROM note_lines WHERE id = :lineId")
     suspend fun getLineWithoutText(lineId: Long): NoteLineEntity?
 
     @Query("UPDATE note_lines SET lineOrder = lineOrder + :by WHERE noteId = :noteId AND lineOrder > :after")
@@ -300,7 +325,7 @@ interface NoteDao {
         updateLine(line.copy(text = texts.first()))
         insertLines(
             texts.drop(1).mapIndexed { index, text ->
-                line.copy(id = 0L, text = text, lineOrder = line.lineOrder + 1 + index)
+                line.copy(id = 0L, text = text, lineOrder = line.lineOrder + 1 + index, uuid = null)
             }
         )
     }
@@ -324,9 +349,13 @@ interface NoteDao {
         val resultIds = ArrayList<Long>(lines.size)
         val toInsert = mutableListOf<Pair<Int, NoteLineEntity>>()
         val written = HashSet<Long>()
+        val usedUuids = kept.mapNotNullTo(HashSet()) { existing.getValue(it).uuid }
+        fun freeUuid(wanted: String?) = wanted?.takeIf(usedUuids::add) ?: newUuid()
         lines.forEachIndexed { index, line ->
-            val normalized = line.copy(noteId = noteId, lineOrder = index)
-            val before = existing[normalized.id]
+            val before = existing[line.id]
+            val isSameRow = before != null && line.id !in written
+            val uuid = if (isSameRow) before.uuid ?: freeUuid(line.uuid) else freeUuid(line.uuid)
+            val normalized = line.copy(noteId = noteId, lineOrder = index, uuid = uuid)
             if (before != null && written.add(normalized.id)) {
                 if (before != normalized) updateLine(normalized)
                 resultIds.add(normalized.id)

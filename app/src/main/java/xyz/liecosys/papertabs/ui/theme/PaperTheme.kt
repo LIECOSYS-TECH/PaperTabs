@@ -23,12 +23,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.ui.security.LockAgain
 import xyz.liecosys.papertabs.data.AppStorage
@@ -180,24 +177,20 @@ object FontStyleStore {
     }
 
     fun setStyle(context: Context, style: PaperFontStyle) {
+        if (_currentStyle.value == style) return
         _currentStyle.value = style
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putString(KEY_FONT_STYLE, style.key).apply()
-        val appCtx = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching { PaperNoteWidgetUpdater.updateAll(appCtx) }
-        }
+        PaperNoteWidgetUpdater.request(context)
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
+        if (_themeMode.value == mode) return
         _themeMode.value = mode
         ThemeBootstrap.apply(context, mode)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putString(KEY_THEME_MODE, mode.key).apply()
-        val appCtx = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching { PaperNoteWidgetUpdater.updateAll(appCtx) }
-        }
+        PaperNoteWidgetUpdater.request(context)
     }
 
     fun setAppLockEnabled(context: Context, enabled: Boolean) {
@@ -287,17 +280,24 @@ object FontStyleStore {
         _iconColor.value = color
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putString(KEY_ICON_COLOR, color.key).apply()
-        val pm = context.packageManager
+    }
 
-        pm.setComponentEnabledSetting(
-            ComponentName(context.packageName, color.aliasClass),
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            PackageManager.DONT_KILL_APP
-        )
-        AppIconColor.entries.filter { it != color }.forEach { entry ->
-            pm.setComponentEnabledSetting(
-                ComponentName(context.packageName, entry.aliasClass),
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+    private fun isEnabled(context: Context, color: AppIconColor): Boolean =
+        when (val state = context.packageManager.getComponentEnabledSetting(ComponentName(context.packageName, color.aliasClass))) {
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> color == AppIconColor.BLUE
+            else -> state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        }
+
+    fun isIconWaiting(context: Context): Boolean = AppIconColor.entries.any { isEnabled(context, it) != (it == _iconColor.value) }
+
+    fun applyIcon(context: Context) {
+        val chosen = _iconColor.value
+        val changes = AppIconColor.entries.sortedByDescending { it == chosen }.filter { isEnabled(context, it) != (it == chosen) }
+        if (changes.isEmpty()) return
+        changes.forEach { color ->
+            context.packageManager.setComponentEnabledSetting(
+                ComponentName(context.packageName, color.aliasClass),
+                if (color == chosen) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP
             )
         }
@@ -355,7 +355,7 @@ object FontStyleStore {
 
     fun syncShortcutIfIconChanged(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getString(KEY_SHORTCUT_ICON, null) != _iconColor.value.key) syncShortcut(context)
+        if (prefs.getString(KEY_SHORTCUT_ICON, null) != _iconColor.value.key && !isIconWaiting(context)) syncShortcut(context)
     }
 
     private fun syncShortcut(context: Context) {

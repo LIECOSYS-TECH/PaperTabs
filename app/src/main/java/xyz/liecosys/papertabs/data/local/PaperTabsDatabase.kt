@@ -17,8 +17,8 @@ import xyz.liecosys.papertabs.data.AppStorage
         VaultCanaryEntity::class,
         QuickCaptureDraftEntity::class
     ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
     exportSchema = true
 )
 abstract class PaperTabsDatabase : RoomDatabase() {
@@ -36,6 +36,10 @@ abstract class PaperTabsDatabase : RoomDatabase() {
         "SELECT EXISTS(SELECT 1 FROM note_lines WHERE text LIKE 'PTL1:%')"
     )
 
+    fun emptyTheLog() {
+        openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+    }
+
     private fun exists(sql: String): Boolean =
         openHelper.readableDatabase.query(sql).use { it.moveToFirst() && it.getInt(0) == 1 }
 
@@ -52,10 +56,23 @@ abstract class PaperTabsDatabase : RoomDatabase() {
                 )
                     .openHelperFactory(WideRowOpenHelperFactory())
                     .addCallback(NewIdsAfterWipe)
+                    .addCallback(EraseWhatIsDeleted)
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .build()
                     .also { INSTANCE = it }
             }
+        }
+    }
+}
+
+private object EraseWhatIsDeleted : RoomDatabase.Callback() {
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        db.beginTransaction()
+        try {
+            db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 }

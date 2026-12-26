@@ -234,6 +234,7 @@ class BackupTransferTest {
     fun onlyRealBackupsAreRecognised() {
         fun starts(bytes: ByteArray) = BackupCryptoManager.startsLikeBackup(bytes)
         assertTrue(starts("SNBK1".toByteArray()))
+        assertTrue(starts("SNBK2".toByteArray()))
         assertFalse(starts("SNBK".toByteArray()))
         assertFalse(starts("ftypm".toByteArray()))
         assertNull(runCatching { isBackupFile(app, Uri.parse("content://none/x")) }.getOrDefault(true).takeIf { it })

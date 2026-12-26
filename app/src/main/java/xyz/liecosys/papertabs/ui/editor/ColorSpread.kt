@@ -21,7 +21,7 @@ import xyz.liecosys.papertabs.ui.components.farthestCorner
 import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
-private const val SPREAD_MS = 280
+internal const val COLOR_SPREAD_MS = 620
 
 private class Spread(val color: Color, val from: Offset?, start: Float) {
     val share = Animatable(start)
@@ -53,7 +53,7 @@ internal fun Modifier.spreadingColor(color: Color, isLoaded: Boolean): Modifier 
             val next = Spread(color, place?.let { LastTap.take()?.source?.boundsIn(it)?.center }, 0f)
             spreads.add(next)
             scope.launch {
-                next.share.animateTo(1f, tween(SPREAD_MS))
+                next.share.animateTo(1f, tween(COLOR_SPREAD_MS))
                 val at = spreads.indexOf(next)
                 if (at > 0) spreads.removeRange(0, at)
             }

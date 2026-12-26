@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.BeforeClass
@@ -73,6 +74,20 @@ class SettingsTest {
         rule.onNodeWithText("Report a problem").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals("https://github.com/LIECOSYS-TECH/PaperTabs/issues", shadowOf(app).nextStartedActivity.dataString)
+    }
+
+    @Test
+    fun aboutShowsTheWholeLicenseTexts() {
+        val inApp = app.assets.open("CREDITS.md").use { it.readBytes().decodeToString() }
+        assertEquals(File("../CREDITS.md").readText(), inApp)
+        show()
+        rule.onNodeWithText("About PaperTabs and licenses").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("License texts").performScrollTo().performClick()
+        rule.waitForIdle()
+        listOf("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007", "Copyright (c) 2013-present Cole Bemis").forEach {
+            rule.onNodeWithText(it, substring = true).performScrollTo().assertIsDisplayed()
+        }
     }
 
     @Test

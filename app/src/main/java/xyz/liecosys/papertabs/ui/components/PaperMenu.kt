@@ -80,6 +80,7 @@ fun BoxScope.PaperMenu(
     hasPages: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    NewUnderTheFinger(isOpen)
     BackHandler(enabled = isOpen, onBack = onBack ?: onClose)
     if (isOpen) Box(Modifier.matchParentSize().pointerInput(onClose) { detectTapGestures { onClose() } })
     val growth = remember { Growth().apply { isShown = isOpen } }
@@ -211,6 +212,7 @@ fun PaperMenuPages(
     onBack: () -> Unit,
     content: @Composable ColumnScope.(Boolean) -> Unit
 ) {
+    NewUnderTheFinger(isInside)
     val turn = remember(title) { PageTurn(title) }
     val way by animateFloatAsState(if (isInside) 1f else 0f, PaperMotion.move(), label = "menuTurn")
     val showsTitle by remember { derivedStateOf { way > 0.001f } }

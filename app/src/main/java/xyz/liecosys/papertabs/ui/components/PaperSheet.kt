@@ -253,7 +253,11 @@ fun PaperSheet(
         entry.isForTyping = isForTyping
         if (!isForTyping) sheets.cover()
         sheets.entries.add(entry)
-        onDispose { entry.attached = false }
+        UnderTheFinger.changed()
+        onDispose {
+            entry.attached = false
+            UnderTheFinger.changed()
+        }
     }
 }
 
@@ -270,7 +274,7 @@ fun PaperSheetProvider(pill: Boolean = false, isLocked: Boolean = false, content
     SideEffect { sheets.clearFocus = { focus.clearFocus() } }
     val look = if (pill) rememberNewLook(isLocked) else null
     CompositionLocalProvider(LocalPaperSheets provides sheets, LocalNewLook provides look) {
-        Box(Modifier.fillMaxSize().then(look?.modifier ?: Modifier)) {
+        Box(Modifier.fillMaxSize().oneTapPerChange().then(look?.modifier ?: Modifier)) {
             val top = sheets.entries.lastOrNull { it.attached }
             Box(Modifier.fillMaxSize().then(if (top != null) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
             for (e in sheets.entries.toList()) key(e.id) { SheetLayer(e, isTop = e === top, sheets) }
@@ -532,6 +536,7 @@ private fun SheetLayer(entry: SheetEntry, isTop: Boolean, sheets: PaperSheetList
                     alpha = if (!shown) 0f else if (reduced) fade.value else (1f - gone.value) * (1f - rise.value)
                 }
                 .onSizeChanged { panelH = it.height }
+                .deafWhen(remember(entry) { { !entry.attached } })
                 .nestedScroll(connection)
                 .draggable(
                     state = dragState,

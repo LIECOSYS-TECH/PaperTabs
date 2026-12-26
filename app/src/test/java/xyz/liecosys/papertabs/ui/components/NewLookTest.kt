@@ -49,7 +49,7 @@ class NewLookTest {
     }
 
     private fun startChange() {
-        look!!.change(spreads = true) { color = Color.Blue }
+        look!!.change("blue", spreads = true) { color = Color.Blue }
         repeat(15) {
             if (look!!.picture == null) {
                 rule.mainClock.advanceTimeByFrame()
@@ -66,11 +66,11 @@ class NewLookTest {
     fun theNewLookOpensInTheMiddleOverTheOldOne() {
         show()
         startChange()
-        rule.mainClock.advanceTimeBy(140)
+        rule.mainClock.advanceTimeBy(NEW_LOOK_MS * 4L / 10)
         val half = pixels()
         assertEquals(Color.Blue, half[180, 390])
         assertEquals(Color.Red, half[2, 2])
-        rule.mainClock.advanceTimeBy(500)
+        rule.mainClock.advanceTimeBy(NEW_LOOK_MS + 100L)
         assertNull(look!!.picture)
         assertEquals(Color.Blue, pixels()[2, 2])
     }
@@ -88,11 +88,51 @@ class NewLookTest {
         assertEquals(Color.Blue, pixels()[2, 2])
     }
 
+    private fun settle() = repeat(12) {
+        rule.mainClock.advanceTimeBy(100)
+        pixels()
+        rule.waitForIdle()
+    }
+
     @Test
-    fun aSecondChangeInTheMiddleIsNeverLost() {
+    fun aSecondChangeInTheMiddleHurriesTheFirstAndWins() {
         show()
         startChange()
-        look!!.change(spreads = false) { color = Color.Green }
+        look!!.change("green", spreads = false) { color = Color.Green }
+        settle()
+        settle()
         assertEquals(Color.Green, color)
+        assertNull(look!!.picture)
+        assertEquals(Color.Green, pixels()[2, 2])
+    }
+
+    @Test
+    fun theSameChoiceAgainDoesNotHurryIt() {
+        show()
+        look!!.change("blue", spreads = true) { color = Color.Blue }
+        repeat(100) {
+            if (look!!.picture == null) {
+                rule.waitForIdle()
+                rule.onRoot().captureToImage()
+                rule.mainClock.advanceTimeByFrame()
+            }
+        }
+        repeat(4) {
+            look!!.change("blue", spreads = true) { color = Color.Red }
+            rule.mainClock.advanceTimeBy(80)
+            rule.waitForIdle()
+        }
+        assertNotNull(look!!.picture)
+        repeat(3) { settle() }
+        assertEquals(Color.Blue, color)
+    }
+
+    @Test
+    fun inABurstTheLastChoiceWins() {
+        show()
+        listOf(Color.Blue, Color.Green, Color.Yellow, Color.Magenta).forEach { wanted -> look!!.change(wanted, spreads = true) { color = wanted } }
+        repeat(3) { settle() }
+        assertEquals(Color.Magenta, color)
+        assertEquals(Color.Magenta, pixels()[2, 2])
     }
 }

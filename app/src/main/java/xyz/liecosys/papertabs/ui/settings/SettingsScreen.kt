@@ -134,7 +134,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settingsScope = rememberCoroutineScope()
     val newLook = LocalNewLook.current
-    fun changeLook(spreads: Boolean, apply: () -> Unit) = newLook?.change(spreads, apply) ?: apply()
+    fun changeLook(to: Any, spreads: Boolean, apply: () -> Unit) = newLook?.change(to, spreads, apply) ?: apply()
     var showBackupDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showBackupDialog) {
@@ -274,7 +274,7 @@ fun SettingsScreen(
                     PaperChips {
                         ThemeMode.entries.forEach { mode ->
                             PaperChip(stringResource(mode.label), mode == currentThemeMode, {
-                                if (mode != currentThemeMode) changeLook(true) { FontStyleStore.setThemeMode(context, mode) }
+                                if (mode != currentThemeMode || newLook?.isBusy == true) changeLook(mode, true) { FontStyleStore.setThemeMode(context, mode) }
                             })
                         }
                     }
@@ -287,7 +287,7 @@ fun SettingsScreen(
                                 isSelected = style == currentFontStyle,
                                 font = style,
                                 onClick = {
-                                    if (style != currentFontStyle) changeLook(false) { FontStyleStore.setStyle(context, style) }
+                                    if (style != currentFontStyle || newLook?.isBusy == true) changeLook(style, false) { FontStyleStore.setStyle(context, style) }
                                 }
                             )
                         }
@@ -510,6 +510,7 @@ fun SettingsScreen(
 
     if (showAboutDialog) {
         val versionLabel = remember { ExternalLinks.versionName(context) }
+        var showCredits by rememberSaveable { mutableStateOf(false) }
         val signingCert = remember { ExternalLinks.signingCertSha256(context) }
         PaperAlertDialog(
             titleContentColor = PaperPalette.PrimaryInk,
@@ -592,6 +593,9 @@ fun SettingsScreen(
                         text = stringResource(R.string.licenses_list),
                         style = MaterialTheme.typography.labelSmall.copy(textIndent = BulletIndent)
                     )
+                    PaperButton(onClick = { showCredits = true }) {
+                        Text(stringResource(R.string.license_texts))
+                    }
                 }
             },
             confirmButton = {
@@ -600,6 +604,7 @@ fun SettingsScreen(
                 }
             }
         )
+        if (showCredits) CreditsSheet(onClose = { showCredits = false })
     }
 }
 

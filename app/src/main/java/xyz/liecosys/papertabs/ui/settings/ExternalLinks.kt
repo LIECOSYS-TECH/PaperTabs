@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.settings
 
+import xyz.liecosys.papertabs.ui.components.leaveAppOnce
+import android.content.pm.PackageManager
+import androidx.core.content.pm.PackageInfoCompat
 import xyz.liecosys.papertabs.R
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -10,7 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.core.content.pm.PackageInfoCompat
 import java.security.MessageDigest
 
 object ExternalLinks {
@@ -34,7 +36,9 @@ object ExternalLinks {
         return "$RELEASES_URL?v=${Uri.encode(name)}&vc=$code"
     }
 
-    fun open(context: Context, url: String) {
+    fun open(context: Context, url: String) = leaveAppOnce { openNow(context, url) }
+
+    private fun openNow(context: Context, url: String) {
         if (!url.startsWith("https://")) {
             Toast.makeText(context, context.getString(R.string.link_missing), Toast.LENGTH_SHORT).show()
             return
@@ -55,8 +59,9 @@ object ExternalLinks {
     }
 
     fun signingCertSha256(context: Context): String? = runCatching {
-        PackageInfoCompat.getSignatures(context.packageManager, context.packageName)
-            .firstOrNull()
+        context.packageManager
+            .getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
+            .signingInfo?.apkContentsSigners?.firstOrNull()
             ?.let { sig ->
                 MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
                     .joinToString("") { "%02x".format(it) }

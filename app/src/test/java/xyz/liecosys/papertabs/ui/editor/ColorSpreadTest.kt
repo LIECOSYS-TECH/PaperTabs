@@ -54,16 +54,16 @@ class ColorSpreadTest {
     fun aSecondColorSpreadsOverTheFirst() {
         show()
         rule.onNodeWithTag("blue").performClick()
-        rule.mainClock.advanceTimeBy(150)
+        rule.mainClock.advanceTimeBy(COLOR_SPREAD_MS / 2L)
         val first = pixels()
         assertEquals(Color.Blue, first[180, 730])
         assertEquals(Color.Red, first[180, 4])
         rule.onNodeWithTag("green").performClick()
-        rule.mainClock.advanceTimeBy(80)
+        rule.mainClock.advanceTimeBy(COLOR_SPREAD_MS * 3L / 10)
         val second = pixels()
         assertEquals(Color.Green, second[180, 50])
         assertEquals(Color.Blue, second[180, 730])
-        rule.mainClock.advanceTimeBy(600)
+        rule.mainClock.advanceTimeBy(COLOR_SPREAD_MS + 100L)
         assertEquals(Color.Green, pixels()[2, 777])
     }
 

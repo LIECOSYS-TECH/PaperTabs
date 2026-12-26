@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
+import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import androidx.compose.animation.core.tween
 import xyz.liecosys.papertabs.ui.theme.fadingColor
 import xyz.liecosys.papertabs.ui.components.foldable
@@ -141,6 +142,7 @@ fun TrashScreen(
     var emptiesTrash by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Set<Long>?>(null) }
     var isSelecting by remember { mutableStateOf(false) }
+    NewUnderTheFinger(isSelecting)
     var selected by remember { mutableStateOf(emptySet<Long>()) }
     var isSearching by rememberSaveable { mutableStateOf(false) }
     var searchText by rememberSaveable { mutableStateOf("") }
