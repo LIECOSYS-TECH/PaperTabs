@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import android.text.format.Formatter
 import xyz.liecosys.papertabs.ui.theme.fadingColor
 import xyz.liecosys.papertabs.ui.components.fadingFill
 import xyz.liecosys.papertabs.ui.components.rememberFeel
@@ -210,6 +211,8 @@ fun BackupRestoreDialog(
         }
     }
 
+    var withPictures by rememberSaveable { mutableStateOf(true) }
+
     val build: () -> Unit = {
         errorText = null
         tooLong = null
@@ -218,10 +221,12 @@ fun BackupRestoreDialog(
             needed = hasLockedNotes,
             title = resources.getString(R.string.export_locked_title),
             subtitle = resources.getString(R.string.verify_backup_locked),
-            onReady = { viewModel.backup.prepare(passphrase) },
+            onReady = { viewModel.backup.prepare(passphrase, withPictures) },
             onDenied = { errorText = it }
         )
     }
+
+    val pictureBytes by produceState(0L) { value = viewModel.backup.pictureBytes() }
 
     val weakText = stringResource(R.string.passphrase_weak)
     val saveBackup: () -> Unit = {
@@ -562,6 +567,19 @@ fun BackupRestoreDialog(
                                     )
                                 }
                             }
+                        }
+
+                        if (pictureBytes > 0L) {
+                            ChoiceRow(
+                                label = stringResource(R.string.backup_with_pictures),
+                                about = stringResource(R.string.backup_pictures_size, Formatter.formatShortFileSize(context, pictureBytes)),
+                                isSelected = withPictures
+                            ) { withPictures = true }
+                            ChoiceRow(
+                                label = stringResource(R.string.backup_text_only),
+                                about = stringResource(R.string.backup_text_only_about),
+                                isSelected = !withPictures
+                            ) { withPictures = false }
                         }
 
                         PassphraseField(

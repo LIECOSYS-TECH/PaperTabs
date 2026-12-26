@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.ui.res.pluralStringResource
 import xyz.liecosys.papertabs.ui.components.rememberNow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,10 +43,10 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 @Composable
-internal fun CardBadges(note: NoteEntity, done: Int, boxes: Int, hidesTimes: Boolean, modifier: Modifier = Modifier) {
+internal fun CardBadges(note: NoteEntity, done: Int, boxes: Int, pictures: Int, hidesTimes: Boolean, modifier: Modifier = Modifier) {
     val reminderAt = note.reminderAt
     val destructAt = note.destructAt
-    if (boxes == 0 && reminderAt == null && destructAt == null) return
+    if (boxes == 0 && pictures == 0 && reminderAt == null && destructAt == null) return
     val context = LocalContext.current
     FlowRow(
         modifier = modifier,
@@ -77,6 +78,15 @@ internal fun CardBadges(note: NoteEntity, done: Int, boxes: Int, hidesTimes: Boo
                 icon = PaperIcons.MorphBell,
                 ink = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.MutedOliveTaupe,
                 fill = if (isOverdue) PaperPalette.DeleteIconBg else PaperPalette.NoteWell
+            )
+        }
+        if (pictures > 0) {
+            Badge(
+                text = pictures.toString(),
+                label = pluralStringResource(R.plurals.pictures_count, pictures, pictures),
+                icon = PaperIcons.MorphPicture,
+                ink = PaperPalette.MutedOliveTaupe,
+                fill = PaperPalette.NoteWell
             )
         }
         if (boxes > 0) {

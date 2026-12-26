@@ -122,7 +122,7 @@ class BackupFormatTest {
         refuses("no notes", sealed("""{"version":3}"""))
         refuses("notes is text", sealed("""{"version":3,"notes":"x"}"""))
         refuses("another app", sealed("""{"format":"something-else","version":3,"notes":[]}"""))
-        assertThrows(NewerBackupException::class.java) { open(sealed("""{"version":5,"notes":[]}""")) }
+        assertThrows(NewerBackupException::class.java) { open(sealed("""{"version":6,"notes":[]}""")) }
     }
 
     @Test

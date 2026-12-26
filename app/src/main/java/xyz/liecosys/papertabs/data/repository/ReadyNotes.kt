@@ -5,12 +5,13 @@ import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 
 internal class ReadyNote(val stored: NoteWithLines, val shown: NoteWithLines) {
-    val texts: Map<Long, Pair<String, String>> by lazy {
+    private val read: Map<Long, Pair<String, NoteLineEntity>> by lazy {
         val shownById = shown.lines.associateBy(NoteLineEntity::id)
-        stored.lines.mapNotNull { line -> shownById[line.id]?.let { line.id to (line.text to it.text) } }.toMap()
+        stored.lines.mapNotNull { line -> shownById[line.id]?.let { line.id to (line.text to it) } }.toMap()
     }
 
-    fun textOf(line: NoteLineEntity): String? = texts[line.id]?.takeIf { it.first == line.text }?.second
+    fun shownAs(line: NoteLineEntity): NoteLineEntity? =
+        read[line.id]?.takeIf { it.first == line.text }?.second?.let { line.copy(text = it.text, picture = it.picture) }
 }
 
 internal class ReadyNotes {

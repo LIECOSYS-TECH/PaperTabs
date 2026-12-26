@@ -3,6 +3,10 @@
 
 package xyz.liecosys.papertabs
 
+import androidx.core.content.IntentCompat
+import xyz.liecosys.papertabs.ui.pictures.SharedPicturesQuestion
+import xyz.liecosys.papertabs.ui.pictures.fromOthers
+import xyz.liecosys.papertabs.ui.pictures.noteFromPictures
 import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import xyz.liecosys.papertabs.ui.components.UnderTheFinger
 import xyz.liecosys.papertabs.ui.editor.rememberPageBurn
@@ -148,6 +152,7 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_KEEP_TIME = "extra_keep_time"
         private const val SHARED_FOR_MS = 10 * 60 * 1000L
         private const val WAITING_FILE = "waiting_file"
+        private const val WAITING_PICTURES = "waiting_pictures"
         private const val ROUTE_BOARD = "board"
         private const val ROUTE_SETTINGS = "settings"
         private const val ROUTE_TRASH = "trash"
@@ -159,6 +164,7 @@ class MainActivity : FragmentActivity() {
     private var pendingKeepNoteId by mutableStateOf<Long?>(null)
     private var pendingKeepTime: Long? = null
     private var pendingViewUri by mutableStateOf<Uri?>(null)
+    private var pendingPictures by mutableStateOf<List<Uri>>(emptyList())
     private var readingAhead: Job? = null
     private var isVeiled = false
     private var pageNow: () -> String? = { null }
@@ -405,6 +411,20 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                             navController.navigate("editor/$targetNoteId") {
                                 launchSingleTop = true
                             }
+                        }
+                    }
+                }
+
+                if (!locked && pendingPictures.isNotEmpty()) {
+                    SharedPicturesQuestion(pendingPictures.size, onDismiss = { pendingPictures = emptyList() }) { isFull ->
+                        val uris = pendingPictures
+                        pendingPictures = emptyList()
+                        importScope.launch {
+                            val (newId, failed) = noteFromPictures(applicationContext, repository, uris, isFull)
+                            if (failed > 0) {
+                                PaperSonarController.show(message = getString(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
+                            }
+                            newId?.let { navController.navigate("editor/$it") { launchSingleTop = true } }
                         }
                     }
                 }
@@ -737,6 +757,7 @@ if (locked) {
         pendingWidgetNoteId?.let { outState.putLong(EXTRA_NOTE_ID, it) }
         pendingKeepNoteId?.let { outState.putLong(EXTRA_KEEP_NOTE_ID, it) }
         pendingViewUri?.let { outState.putString(WAITING_FILE, it.toString()) }
+        outState.putStringArray(WAITING_PICTURES, pendingPictures.map { it.toString() }.toTypedArray())
         pendingKeepTime?.let { outState.putLong(EXTRA_KEEP_TIME, it) }
         outState.putBoolean(EXTRA_BACK_UP, pendingBackup)
         if (!isChangingConfigurations) IconSwap.keep(this, outState)
@@ -746,6 +767,7 @@ if (locked) {
         pendingWidgetNoteId = state.getLong(EXTRA_NOTE_ID).takeIf { it > 0L }
         pendingKeepNoteId = state.getLong(EXTRA_KEEP_NOTE_ID).takeIf { it > 0L }
         pendingViewUri = state.getString(WAITING_FILE)?.let(Uri::parse)
+        pendingPictures = state.getStringArray(WAITING_PICTURES).orEmpty().map(Uri::parse)
         pendingKeepTime = state.getLong(EXTRA_KEEP_TIME).takeIf { it > 0L }
         pendingBackup = state.getBoolean(EXTRA_BACK_UP)
     }
@@ -767,6 +789,16 @@ if (locked) {
         if (intent.action == Intent.ACTION_VIEW) {
             pendingViewUri = intent.data?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }
             intent.data = null
+            return
+        }
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val sent = if (intent.action == Intent.ACTION_SEND) {
+                listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            } else {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            }
+            if (intent.type.orEmpty().startsWith("image/")) pendingPictures = fromOthers(sent)
+            intent.removeExtra(Intent.EXTRA_STREAM)
             return
         }
         if (!OwnIntents.isOurs(this, intent)) return

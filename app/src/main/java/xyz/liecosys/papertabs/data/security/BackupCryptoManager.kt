@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.security
 
+import java.io.InputStream
+import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.local.knownUuid
 import java.nio.ByteBuffer
 import xyz.liecosys.papertabs.data.cutTo
@@ -31,8 +33,11 @@ data class BackupLineDto(
     val isChecklist: Boolean,
     val isChecked: Boolean,
     val lineType: String = "TEXT",
-    val uuid: String? = null
+    val uuid: String? = null,
+    val picture: String? = null
 )
+
+data class BackupBlob(val blob: String, val size: Long, val sha256: String)
 
 data class BackupFolderDto(
     val id: Long,
@@ -56,14 +61,18 @@ data class BackupSettingsDto(
     val isListView: Boolean? = null,
     val boardSort: String? = null,
     val hapticsEnabled: Boolean? = null,
-    val tellsAfterDestruct: Boolean? = null
+    val tellsAfterDestruct: Boolean? = null,
+    val fullPictures: Boolean? = null,
+    val boardPictures: Boolean? = null,
+    val widgetPictures: Boolean? = null
 )
 
 data class BackupPayload(
     val folders: List<BackupFolderDto> = emptyList(),
     val notes: List<BackupNoteDto> = emptyList(),
     val settings: BackupSettingsDto? = null,
-    val exportedAt: Long? = null
+    val exportedAt: Long? = null,
+    val pictures: List<BackupBlob> = emptyList()
 )
 
 data class BackupNoteDto(
@@ -97,8 +106,11 @@ class NewerBackupException(version: Int) : IllegalArgumentException("Backup vers
 
 object BackupCryptoManager {
 
+    const val LARGEST_PICTURES = 2L * 1024 * 1024 * 1024
+
     private val MAGIC_1 = "SNBK1".toByteArray(StandardCharsets.US_ASCII)
     private val MAGIC_2 = "SNBK2".toByteArray(StandardCharsets.US_ASCII)
+    private val MAGIC_3 = "SNBK3".toByteArray(StandardCharsets.US_ASCII)
     private const val FORMAT_2: Byte = 2
     private const val SALT_LEN = 16
     private const val XCHACHA_NONCE_LEN = 24
@@ -106,7 +118,11 @@ object BackupCryptoManager {
     private const val TAG_BITS = 128
 
     private const val EXPECTED_FORMAT = "papertabs-offline-backup"
-    private const val CURRENT_VERSION = 4
+    private const val CURRENT_VERSION = 5
+    private const val VERSION_WITHOUT_PICTURES = 4
+    private const val LENGTH_LEN = 4
+    private const val MOST_PICTURES = 100_000
+    private const val HEADER_LEN_3 = 5 + 7 + 16 + 24 + 12
     private val FirstKeySettings = KeySettings(memoryKib = 65_536, rounds = 3, lanes = 1)
     private val OwnKeySettings = KeySettings(memoryKib = 65_536, rounds = 3, lanes = 1)
     private const val MOST_MEMORY_KIB = 256 * 1024
@@ -126,7 +142,23 @@ object BackupCryptoManager {
 
     private class Header(val keys: KeySettings, val salt: ByteArray, val nonce1: ByteArray, val nonce2: ByteArray, val outerAad: ByteArray, val innerAad: ByteArray, val size: Int)
 
-    fun startsLikeBackup(start: ByteArray): Boolean = start.contentEquals(MAGIC_2) || start.contentEquals(MAGIC_1)
+    fun startsLikeBackup(start: ByteArray): Boolean =
+        start.contentEquals(MAGIC_3) || start.contentEquals(MAGIC_2) || start.contentEquals(MAGIC_1)
+
+    fun readHead(from: InputStream): ByteArray? {
+        val magic = from.readNBytes(MAGIC_3.size)
+        if (!magic.contentEquals(MAGIC_3)) {
+            val whole = magic + from.readNBytes(MAX_BACKUP_BYTES + 1 - magic.size)
+            return whole.takeIf { it.size <= MAX_BACKUP_BYTES }
+        }
+        val start = from.readNBytes(HEADER_LEN_3 - magic.size + LENGTH_LEN)
+        require(start.size == HEADER_LEN_3 - magic.size + LENGTH_LEN) { "Invalid or corrupted backup file." }
+        val length = ByteBuffer.wrap(start, start.size - LENGTH_LEN, LENGTH_LEN).getInt()
+        if (length !in 1..MAX_BACKUP_BYTES) return null
+        val body = from.readNBytes(length)
+        require(body.size == length) { "Invalid or corrupted backup file." }
+        return magic + start + body
+    }
 
     internal fun normalizeFolders(folders: List<BackupFolderDto>): List<BackupFolderDto> {
         val unique = LinkedHashMap<Long, BackupFolderDto>()
@@ -182,7 +214,8 @@ object BackupCryptoManager {
         notes: List<NoteWithLines>,
         passphrase: String,
         folders: List<xyz.liecosys.papertabs.data.local.FolderEntity> = emptyList(),
-        settings: BackupSettingsDto? = null
+        settings: BackupSettingsDto? = null,
+        blobs: List<BackupBlob> = emptyList()
     ): ByteArray {
         val normalized = normalizePassphrase(passphrase)
         require(normalized.length >= MIN_PASSPHRASE_LENGTH) {
@@ -194,9 +227,10 @@ object BackupCryptoManager {
             folders.map { BackupFolderDto(it.id, it.name, it.parentId, it.sortOrder, it.createdAt, it.uuid) }
         )
 
+        val included = blobs.mapTo(HashSet()) { it.blob }
         val jsonRoot = JSONObject().apply {
             put("format", EXPECTED_FORMAT)
-            put("version", CURRENT_VERSION)
+            put("version", if (blobs.isEmpty()) VERSION_WITHOUT_PICTURES else CURRENT_VERSION)
             put("exportedAt", System.currentTimeMillis())
             val arr = JSONArray()
             notes.forEach { item ->
@@ -216,7 +250,7 @@ object BackupCryptoManager {
                     item.note.placedAt?.let { put("placedAt", it) }
                     item.note.uuid?.let { put("uuid", it) }
                     val linesArr = JSONArray()
-                    item.sortedLines().forEach { line ->
+                    item.sortedLines().filter { line -> line.picture?.let(Picture::read)?.blob.let { if (line.lineType == NoteLineEntity.TYPE_PICTURE) it in included else true } }.forEach { line ->
                         linesArr.put(
                             JSONObject().apply {
                                 put("text", line.text)
@@ -224,6 +258,7 @@ object BackupCryptoManager {
                                 put("isChecked", line.isChecked)
                                 put("lineType", line.lineType)
                                 line.uuid?.let { put("uuid", it) }
+                                line.picture?.let { put("picture", it) }
                             }
                         )
                     }
@@ -244,6 +279,11 @@ object BackupCryptoManager {
                     }
                 )
             }
+            if (blobs.isNotEmpty()) {
+                put("pictures", JSONArray().apply {
+                    blobs.forEach { put(JSONObject().put("blob", it.blob).put("size", it.size).put("sha256", it.sha256)) }
+                })
+            }
             put("folders", folderArr)
             put("notes", arr)
             if (settings != null) {
@@ -263,6 +303,9 @@ object BackupCryptoManager {
                         settings.boardSort?.let { put("boardSort", it) }
                         settings.hapticsEnabled?.let { put("hapticsEnabled", it) }
                         settings.tellsAfterDestruct?.let { put("tellsAfterDestruct", it) }
+                        settings.fullPictures?.let { put("fullPictures", it) }
+                        settings.boardPictures?.let { put("boardPictures", it) }
+                        settings.widgetPictures?.let { put("widgetPictures", it) }
                     }
                 )
             }
@@ -274,7 +317,7 @@ object BackupCryptoManager {
         val nonce1 = ByteArray(XCHACHA_NONCE_LEN).also { rng.nextBytes(it) }
         val nonce2 = ByteArray(AES_GCM_NONCE_LEN).also { rng.nextBytes(it) }
 
-        val header = MAGIC_2 + ByteBuffer.allocate(SETTINGS_LEN)
+        val header = (if (blobs.isEmpty()) MAGIC_2 else MAGIC_3) + ByteBuffer.allocate(SETTINGS_LEN)
             .put(FORMAT_2).putInt(OwnKeySettings.memoryKib).put(OwnKeySettings.rounds.toByte()).put(OwnKeySettings.lanes.toByte())
             .array() + salt + nonce1 + nonce2
         val derived = deriveKeys(normalized, salt, OwnKeySettings)
@@ -287,7 +330,7 @@ object BackupCryptoManager {
             layer1 = xchacha20Poly1305Encrypt(xchachaKey, nonce1, plaintext, header)
             val layer2 = aesGcmEncrypt(aesKey, nonce2, layer1, header)
 
-            val blob = header + layer2
+            val blob = if (blobs.isEmpty()) header + layer2 else header + ByteBuffer.allocate(LENGTH_LEN).putInt(layer2.size).array() + layer2
             check(blob.size <= MAX_BACKUP_BYTES) {
                 "This backup would be too large (max ${MAX_BACKUP_BYTES / (1024 * 1024)} MB)."
             }
@@ -326,7 +369,8 @@ object BackupCryptoManager {
         val normalized = normalizePassphrase(passphrase)
         val nonce1 = header.nonce1
         val nonce2 = header.nonce2
-        val layer2 = blob.copyOfRange(header.size, blob.size)
+        val isLong = blob.copyOf(MAGIC_3.size).contentEquals(MAGIC_3)
+        val layer2 = blob.copyOfRange(header.size + if (isLong) LENGTH_LEN else 0, blob.size)
 
         val derived = deriveKeys(normalized, header.salt, header.keys)
         val xchachaKey = derived.copyOfRange(0, 32)
@@ -372,14 +416,21 @@ object BackupCryptoManager {
                     val rawType = lObj.optString("lineType", "").ifBlank {
                         if (isChk) NoteLineEntity.TYPE_CHECKBOX else NoteLineEntity.TYPE_TEXT
                     }
-                    val safeType = if (rawType in VALID_LINE_TYPES) rawType else NoteLineEntity.TYPE_TEXT
+                    val picture = lObj.optString("picture", "").takeIf { it.isNotEmpty() && Picture.read(it) != null }
+                    if (picture == null && rawType == NoteLineEntity.TYPE_PICTURE) continue
+                    val safeType = when {
+                        picture != null -> NoteLineEntity.TYPE_PICTURE
+                        rawType in VALID_LINE_TYPES -> rawType
+                        else -> NoteLineEntity.TYPE_TEXT
+                    }
                     lines.add(
                         BackupLineDto(
-                            text = lObj.optString("text", "").let(::cleanText).cutTo(TextLimits.LINE),
+                            text = if (picture != null) "" else lObj.optString("text", "").let(::cleanText).cutTo(TextLimits.LINE),
                             isChecklist = isChk || safeType == NoteLineEntity.TYPE_CHECKBOX,
                             isChecked = lObj.optBoolean("isChecked", false),
                             lineType = safeType,
-                            uuid = knownUuid(lObj.optString("uuid", ""))
+                            uuid = knownUuid(lObj.optString("uuid", "")),
+                            picture = picture
                         )
                     )
                 }
@@ -434,10 +485,23 @@ object BackupCryptoManager {
                     isListView = if (s.has("isListView")) s.optBoolean("isListView") else null,
                     boardSort = if (s.has("boardSort")) s.optString("boardSort") else null,
                     hapticsEnabled = if (s.has("hapticsEnabled")) s.optBoolean("hapticsEnabled") else null,
-                    tellsAfterDestruct = if (s.has("tellsAfterDestruct")) s.optBoolean("tellsAfterDestruct") else null
+                    tellsAfterDestruct = if (s.has("tellsAfterDestruct")) s.optBoolean("tellsAfterDestruct") else null,
+                    fullPictures = if (s.has("fullPictures")) s.optBoolean("fullPictures") else null,
+                    boardPictures = if (s.has("boardPictures")) s.optBoolean("boardPictures") else null,
+                    widgetPictures = if (s.has("widgetPictures")) s.optBoolean("widgetPictures") else null
                 )
             }
+            val pictureArr = json.optJSONArray("pictures") ?: JSONArray()
+            require(pictureArr.length() <= MOST_PICTURES) { "Invalid or corrupted backup file." }
+            val pictures = (0 until pictureArr.length()).map { i ->
+                val p = pictureArr.getJSONObject(i)
+                BackupBlob(p.getString("blob"), p.getLong("size"), p.getString("sha256"))
+            }
+            require(pictures.all { Picture.isBlobName(it.blob) && it.size in 1..LARGEST_PICTURES } && pictures.sumOf { it.size } <= LARGEST_PICTURES) {
+                "Invalid or corrupted backup file."
+            }
             BackupPayload(
+                pictures = pictures,
                 folders = normalizeFolders(folders),
                 notes = result,
                 settings = parsedSettings,
@@ -457,7 +521,7 @@ object BackupCryptoManager {
 
     private fun readHeader(blob: ByteArray): Header {
         val magic = blob.copyOf(MAGIC_1.size)
-        val isNew = magic.contentEquals(MAGIC_2)
+        val isNew = magic.contentEquals(MAGIC_2) || magic.contentEquals(MAGIC_3)
         require(isNew || magic.contentEquals(MAGIC_1)) { "Unrecognized backup format." }
         val saltAt = magic.size + if (isNew) SETTINGS_LEN else 0
         val size = saltAt + SALT_LEN + XCHACHA_NONCE_LEN + AES_GCM_NONCE_LEN

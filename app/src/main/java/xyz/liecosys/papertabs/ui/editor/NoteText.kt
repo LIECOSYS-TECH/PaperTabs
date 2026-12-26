@@ -66,6 +66,10 @@ internal fun writeNote(title: String, lines: List<MarkedLine>, style: NoteText):
     val (ticked, open) = if (style == NoteText.Markdown) "- [x] " to "- [ ] " else "\u2611 " to "\u2610 "
     lines.forEachIndexed { at, line ->
         if (isMessage && line.text.isBlank()) return@forEachIndexed
+        if (line.lineType == NoteLineEntity.TYPE_PICTURE) {
+            out.append("![Picture](<").append(line.text).append(">)\n")
+            return@forEachIndexed
+        }
         val mark = when (line.lineType) {
             NoteLineEntity.TYPE_CHECKBOX -> if (line.isChecked) ticked else open
             NoteLineEntity.TYPE_BULLET -> bullet

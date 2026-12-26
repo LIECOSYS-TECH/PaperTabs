@@ -13,7 +13,7 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Four kinds of lines:** plain text, checkboxes, bullets and numbers, mixed freely in one note. Pick the kind from a menu, or type `- `, `1. ` or `[] ` at the start of a line.
 - **Checklists:** tick, uncheck everything at once, clear what's done, and let finished items move to the bottom of their section by themselves if you like.
 - **Undo and redo** word by word for up to 200 steps, including moved lines and colors. The note scrolls to what changed.
-- **Tools at the bottom of a note,** right above the keyboard: undo, line type, color, reminder, pin and lock.
+- **Tools at the bottom of a note,** right above the keyboard: undo, line type, picture, color, reminder, pin and lock.
 - **Reorder lines** by holding their handle. The note scrolls along at the edge of the screen.
 - **Long notes:** notes with thousands of lines open at once and stay fast to type in.
 - **Open notes save while you type.**
@@ -21,6 +21,16 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Hard keyboards:** arrows and Tab run through the whole note, `Ctrl+N` starts a note, `Ctrl+F` searches and `Ctrl+Enter` saves.
 - **Duplicate** a note with one tap.
 - **Move a note** by tapping the folder under its title.
+
+### Pictures
+
+- **Add pictures** from your gallery, the camera, the clipboard, the share menu of another app, or by dragging them over in split screen. PaperTabs asks for no camera or storage permission.
+- **Each picture is its own line,** which you can drag like any other.
+- **Full screen** with pinch to zoom and swiping between the pictures of a note.
+- **Crop, rotate and draw** with a pen, a highlighter and an eraser. The original stays, so a change can be taken back later.
+- **Encrypted like your text,** and locked a second time in a locked note.
+- **Location and camera details are removed.** Pictures are made smaller by default, and PNG stays PNG. Full quality is a setting you turn on.
+- **On the board and widgets** a mark shows that a note has pictures. Showing the picture itself is a separate setting for each, and locked notes never show one.
 
 ### Organize
 
@@ -71,11 +81,11 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 ### Back up and share
 
-- **Encrypted backups** (`.ptabs`) of your notes, folders and settings, protected by a passphrase. Each one is checked by decrypting it again. Backups from older versions still open. Notes in Trash are not included.
+- **Encrypted backups** (`.ptabs`) of your notes, pictures, folders and settings, protected by a passphrase. Each backup asks: with pictures (up to 2 GB of them) or text only. Each one is checked. Backups from older versions still open. Notes in Trash are not included.
 - **Strong passphrases:** PaperTabs can suggest one, and refuses those that are easy to guess.
 - **A reminder to back up,** every week or month if you like, as a small card on the board.
 - **Look before you restore:** PaperTabs shows what is in a backup and can add only what's missing, even if you edited or renamed something since. It never lowers the protection on your phone, and locked notes stay locked.
-- **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders.
+- **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders. A note with pictures asks whether to take them along.
 - **Share** a note as text or as a picture (PNG) that looks like the note, or copy it as text.
 - **Clear all data** erases everything PaperTabs keeps on your phone, after offering a backup and a clear confirmation.
 
@@ -103,7 +113,8 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 
 - The interface is English only; strings are not yet translatable.
 - The number of notes, folders and lines, and roughly how long each text is, can be seen in the database without decrypting it. Everything else about a note is encrypted. See [SECURITY.md](SECURITY.md).
-- Markdown .zip exports and PNG shares are not encrypted; only .ptabs backups are.
+- Exports and shares, pictures included, are not encrypted; only .ptabs backups are.
+- A moving picture (GIF) keeps its first frame.
 
 ## Permissions
 

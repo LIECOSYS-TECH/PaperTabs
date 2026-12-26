@@ -181,6 +181,7 @@ private fun boardPictures(context: Context, row: BoardRow, ink: WidgetInk, width
     val textWidth = (widthDp - if (count == null) 0f else 44f).coerceAtLeast(40f)
     val text = when {
         line == null -> null
+        line.lineType == NoteLineEntity.TYPE_PICTURE -> "\u25A3 " + context.getString(R.string.picture)
         isBox -> line.text
         line.lineType == NoteLineEntity.TYPE_BULLET -> "\u2022 ${line.text}"
         line.lineType == NoteLineEntity.TYPE_NUMBER -> "1. ${line.text}"

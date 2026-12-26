@@ -39,13 +39,13 @@ abstract class PaperTabsDatabase : RoomDatabase() {
 
     fun holdsEncryptedNotes(): Boolean = exists(
         "SELECT EXISTS(SELECT 1 FROM vault_canary)" +
-            " OR EXISTS(SELECT 1 FROM note_lines WHERE text LIKE 'PTV3:%' OR text LIKE 'PTL1:%')" +
+            " OR EXISTS(SELECT 1 FROM note_lines WHERE text LIKE 'PTV3:%' OR text LIKE 'PTL1:%' OR text LIKE 'PTPIC:%')" +
             " OR EXISTS(SELECT 1 FROM notes WHERE title LIKE 'PTV3:%' OR meta LIKE 'PTV3:%')" +
             " OR EXISTS(SELECT 1 FROM folders WHERE name LIKE 'PTV3:%' OR meta LIKE 'PTV3:%')"
     )
 
     fun holdsLockedLines(): Boolean = exists(
-        "SELECT EXISTS(SELECT 1 FROM note_lines WHERE text LIKE 'PTL1:%')"
+        "SELECT EXISTS(SELECT 1 FROM note_lines WHERE text LIKE 'PTL1:%' OR text LIKE 'PTPIC:%:PTL1:%')"
     )
 
     fun emptyTheLog() {

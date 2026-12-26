@@ -100,6 +100,9 @@ object PaperPalette {
     val SurfaceCard: Color
         get() = if (isDarkMode) Color(0xFF211F1C) else Color(0xFFFCF9F0)
 
+    val LinkInk: Color
+        get() = if (isDarkMode) Color(0xFF9CCBFF) else Color(0xFF0B57D0)
+
     val AccentTint: Color
         get() = if (isDarkMode) Color(0xFFA1D2FA) else Color(0xFF154E7A)
 

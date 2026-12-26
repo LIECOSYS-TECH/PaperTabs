@@ -73,13 +73,13 @@ internal class FindState {
     val position: Int get() = at.coerceIn(0, (matches.size - 1).coerceAtLeast(0))
 
     fun open() {
+        query = ""
+        at = 0
         isOpen = true
     }
 
     fun close() {
         isOpen = false
-        query = ""
-        at = 0
         matches = emptyList()
     }
 

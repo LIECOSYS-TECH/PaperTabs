@@ -1,6 +1,18 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.ui.pictures.rememberPicture
+import xyz.liecosys.papertabs.ui.components.paperPress
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.derivedStateOf
@@ -165,6 +177,17 @@ internal class EditorLinesController(
     var focusedKey by mutableStateOf<Long?>(null)
     val find = FindState()
     var tapped by mutableStateOf<TappedSpan?>(null)
+    var viewing by mutableStateOf<Long?>(null)
+    val pictureBounds = HashMap<Long, Rect>()
+    var clearTyping: () -> Unit = {}
+
+    fun view(key: Long) {
+        viewModel.forgetCursor()
+        clearTyping()
+        viewing = key
+    }
+
+    val store get() = viewModel.pictures
     var showKeyboard: () -> Unit = {}
     var droppedKey by mutableStateOf<Long?>(null)
         private set
@@ -248,14 +271,16 @@ internal class EditorLinesController(
         val move = cursorMove(event, field) ?: return viewModel.onLineKey(line, field, event)
         val all = lines
         val at = all.indexOfFirst { it.clientKey == line.clientKey }
-        val to = all.getOrNull(at + move.by)
+        var next = at + move.by
+        while (all.getOrNull(next)?.isPicture == true) next += move.by
+        val to = all.getOrNull(next)
         return when {
             at == -1 -> false
             to != null -> {
                 if (event.type == KeyEventType.KeyDown) viewModel.focusLine(to.clientKey, landingOffset(move, fields[to.clientKey], to.text.length))
                 true
             }
-            at + move.by < 0 -> {
+            next < 0 -> {
                 if (event.type == KeyEventType.KeyDown) {
                     title.place(title.value.text, landingOffset(move, title, title.value.text.length))
                     runCatching { title.focus.requestFocus() }
@@ -269,7 +294,7 @@ internal class EditorLinesController(
     fun onTitleKey(event: KeyEvent): Boolean {
         val isEnter = event.key == Key.Enter || event.key == Key.NumPadEnter
         val move = if (isEnter && !event.isCtrlPressed) CursorMove.ToEdge(1) else cursorMove(event, title)?.takeIf { it.by > 0 } ?: return false
-        val first = lines.firstOrNull() ?: return false
+        val first = lines.firstOrNull { !it.isPicture } ?: return false
         if (event.type == KeyEventType.KeyDown) viewModel.focusLine(first.clientKey, landingOffset(move, fields[first.clientKey], first.text.length))
         return true
     }
@@ -585,6 +610,7 @@ private fun LazyItemScope.EditorLineRow(
         val drawn = field.layout ?: return@LaunchedEffect
         if (match.end <= drawn.layoutInput.text.length) reveal.bringIntoView(drawn.getBoundingBox(match.start))
     }
+    val openPicture = stringResource(R.string.open_picture)
     val openWords = spans.map { stringResource(R.string.open_named, it.text) }
     val canMove = !isOnlyLine
     val moveUp = stringResource(R.string.move_up)
@@ -592,12 +618,12 @@ private fun LazyItemScope.EditorLineRow(
     val lineType = stringResource(R.string.line_type)
     val deleteLine = stringResource(R.string.delete_line)
     val actions = Modifier.semantics {
-        customActions = spans.mapIndexed { at, span ->
+        customActions = (if (line.isPicture) listOf(CustomAccessibilityAction(openPicture) { controller.view(key); true }) else emptyList()) + spans.mapIndexed { at, span ->
             CustomAccessibilityAction(openWords[at]) { controller.tapped = TappedSpan(span, key); true }
         } + listOfNotNull(
             if (canMove) CustomAccessibilityAction(moveUp) { controller.move(key, -1); true } else null,
             if (canMove) CustomAccessibilityAction(moveDown) { controller.move(key, 1); true } else null,
-            CustomAccessibilityAction(lineType) { controller.menuKey = key; true },
+            if (line.isPicture) null else CustomAccessibilityAction(lineType) { controller.menuKey = key; true },
             CustomAccessibilityAction(deleteLine) { controller.delete(key); true }
         )
     }
@@ -630,7 +656,9 @@ private fun LazyItemScope.EditorLineRow(
                 verticalAlignment = Alignment.Top
             ) {
                 LineMark(line, number, onToggle = { controller.toggleChecked(key) })
-                Box(modifier = Modifier.weight(1f).alignByBaseline(), contentAlignment = Alignment.CenterStart) {
+                if (line.picture != null) {
+                    PictureTile(line.picture, key, controller, Modifier.weight(1f).then(actions))
+                } else Box(modifier = Modifier.weight(1f).alignByBaseline(), contentAlignment = Alignment.CenterStart) {
                     if (isOnlyLine && line.text.isEmpty()) {
                         Text(
                             text = stringResource(R.string.write_a_note),
@@ -706,7 +734,7 @@ private fun LazyItemScope.EditorLineRow(
                 ) {
                     MorphIcon(
                         icon = PaperIcons.MorphDrag,
-                        contentDescription = stringResource(R.string.reorder_line),
+                        contentDescription = stringResource(if (line.isPicture) R.string.reorder_picture else R.string.reorder_line),
                         tint = if (isDragging) PaperPalette.PrimaryInk else PaperPalette.MutedOliveTaupe,
                         modifier = Modifier.size(PaperTokens.IconMedium)
                     )
@@ -715,6 +743,38 @@ private fun LazyItemScope.EditorLineRow(
         }
         LaunchedEffect(focusAt) {
             if (focusAt != null) controller.landFocus(key, field)
+        }
+    }
+}
+
+@Composable
+private fun PictureTile(written: String, key: Long, controller: EditorLinesController, modifier: Modifier) {
+    val picture = remember(written) { Picture.read(written) }
+    if (picture == null) {
+        Text(stringResource(R.string.picture_unreadable), modifier = modifier)
+        return
+    }
+    val side = LocalWindowInfo.current.containerSize.width
+    val loaded = rememberPicture(controller.store, picture, side)
+    val description = stringResource(R.string.picture)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .heightIn(max = 360.dp)
+                .aspectRatio(picture.shownWidth.toFloat() / picture.shownHeight)
+                .onGloballyPositioned { controller.pictureBounds[key] = it.boundsInRoot() }
+                .paperPress { controller.view(key) }
+                .clip(LineShape)
+                .background(PaperPalette.NoteWell)
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center
+        ) {
+            val bitmap = loaded.bitmap
+            if (bitmap != null) {
+                Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
+            } else if (loaded.isMissing) {
+                Text(stringResource(R.string.picture_unreadable), modifier = Modifier.padding(12.dp))
+            }
         }
     }
 }

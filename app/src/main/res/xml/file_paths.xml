@@ -3,4 +3,7 @@
     <cache-path
         name="shared_notes"
         path="shared_notes/" />
+    <cache-path
+        name="camera"
+        path="camera/" />
 </paths>

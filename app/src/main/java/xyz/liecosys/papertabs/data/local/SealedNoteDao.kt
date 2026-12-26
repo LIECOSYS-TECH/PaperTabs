@@ -499,4 +499,8 @@ internal class SealedNoteDao(
 
     override suspend fun fileUnfiled(noteIds: List<Long>, folderId: Long) =
         change(noteIds) { if (it.folderId == null) it.copy(folderId = folderId) else it }
+
+    override suspend fun getPictureBlobs() = rows.pictureBlobs()
+
+    override suspend fun getPictureBlobsOf(noteIds: List<Long>) = noteIds.chunked(AT_ONCE).flatMap { rows.pictureBlobsOf(it) }
 }

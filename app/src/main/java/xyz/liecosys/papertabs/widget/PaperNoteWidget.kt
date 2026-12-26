@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import android.graphics.Bitmap
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
+import xyz.liecosys.papertabs.data.pictures.PictureStore
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -202,7 +206,17 @@ internal fun NoteWidgetContent(view: WidgetView, appWidgetId: Int, alpha: Float,
     }
 }
 
-private class LinePicture(val line: NoteLineEntity, val isBox: Boolean, val isChecked: Boolean, val picture: TextPicture)
+private class LinePicture(
+    val line: NoteLineEntity,
+    val isBox: Boolean,
+    val isChecked: Boolean,
+    val picture: TextPicture,
+    val image: Bitmap? = null
+)
+
+private const val PICTURES_SHOWN = 2
+private const val PICTURE_SIDE = 360
+private val PICTURE_HEIGHT = 120.dp
 
 private fun linePictures(
     context: Context,
@@ -213,8 +227,25 @@ private fun linePictures(
 ): List<LinePicture> {
     val budget = PictureBudget()
     val numbers = numberLines(lines)
+    val showsPictures = FontStyleStore.widgetPictures.value
+    var images = 0
     return buildList {
         for ((index, line) in lines.withIndex()) {
+            if (line.picture != null) {
+                val image = if (showsPictures && images < PICTURES_SHOWN) {
+                    Picture.read(line.picture)?.let { PictureBitmaps.load(PictureStore(context), it, PICTURE_SIDE) }
+                } else {
+                    null
+                }
+                if (image != null) images++
+                val mark = WidgetTextRenderer.draw(
+                    context,
+                    "\u25A3 " + context.getString(R.string.picture),
+                    TextLook(13.5f, ink.quiet, widthDp, maxLines = 1)
+                )
+                add(LinePicture(line, isBox = false, isChecked = false, picture = mark, image = image))
+                continue
+            }
             val isBox = line.isChecklist || line.lineType == NoteLineEntity.TYPE_CHECKBOX
             val isChecked = ticks[line.id] ?: line.isChecked
             val picture = if (isBox) {
@@ -297,7 +328,16 @@ private fun NoteText(view: WidgetView.Shown, ink: WidgetInk, widthDp: Float, isL
                 TickRow(row, note.id, ink)
             } else {
                 Box(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.5.dp).clickable(openNote)) {
-                    Picture(row.picture)
+                    if (row.image == null) {
+                        Picture(row.picture)
+                    } else {
+                        Image(
+                            provider = ImageProvider(row.image),
+                            contentDescription = context.getString(R.string.picture),
+                            contentScale = ContentScale.Fit,
+                            modifier = GlanceModifier.fillMaxWidth().height(PICTURE_HEIGHT)
+                        )
+                    }
                 }
             }
         }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import xyz.liecosys.papertabs.data.pictures.PictureLine
 import kotlinx.coroutines.flow.combine
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
@@ -75,8 +76,14 @@ fun firstWrittenLines(
         if (lines.size == maxLines) {
             return lines to stored.subList(index, stored.size).count { it.text.isNotEmpty() }
         }
-        val text = decrypt(line.text)
-        if (text.isNotBlank()) lines += line.copy(text = text)
+        val text = decrypt(PictureLine.body(line.text))
+        if (text.isNotBlank()) {
+            lines += if (PictureLine.blobOf(line.text) == null) {
+                line.copy(text = text)
+            } else {
+                line.copy(text = "", lineType = NoteLineEntity.TYPE_PICTURE, picture = text)
+            }
+        }
     }
     return lines to 0
 }
@@ -126,8 +133,10 @@ internal fun readBoard(stored: StoredBoard, decrypt: Decrypt): WidgetBoard {
             BoardRow(
                 note = note.copy(title = decrypt(note.title, "note:${note.id}:title")),
                 line = lines[note.id]?.firstNotNullOfOrNull { line ->
+                    if (PictureLine.blobOf(line.text) != null) return@firstNotNullOfOrNull null
                     decrypt(line.text, "note:${note.id}:line").takeIf { it.isNotBlank() }?.let { line.copy(text = it) }
-                },
+                } ?: lines[note.id]?.firstOrNull { PictureLine.blobOf(it.text) != null }
+                    ?.copy(text = "", lineType = NoteLineEntity.TYPE_PICTURE),
                 boxes = boxes[note.id]
             )
         }.getOrNull()

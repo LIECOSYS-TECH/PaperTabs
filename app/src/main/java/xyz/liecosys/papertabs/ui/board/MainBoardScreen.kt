@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import xyz.liecosys.papertabs.ui.components.rememberFeel
 import xyz.liecosys.papertabs.ui.components.unfolding
@@ -166,6 +167,7 @@ fun MainBoardScreen(
     var showsColors by remember { mutableStateOf(false) }
     var showRemindersDialog by remember { mutableStateOf(false) }
     var showExportMdWarning by remember { mutableStateOf(false) }
+    var exportsPictures by rememberSaveable { mutableStateOf(true) }
     var fileProblems by remember { mutableStateOf(emptyList<FileProblem>()) }
     var showMoveToFolderDialog by remember { mutableStateOf(false) }
 
@@ -209,15 +211,15 @@ fun MainBoardScreen(
         AppLockSession.whenUnlocked {
             val activity = context as? FragmentActivity
             when {
-                viewModel.uiState.value.notes.none { it.note.isLocked } -> viewModel.exportMarkdown(context, uri, withLocked = true)
-                activity == null || !BiometricHelper.canAuthenticate(context) -> viewModel.exportMarkdown(context, uri, withLocked = false)
+                viewModel.uiState.value.notes.none { it.note.isLocked } -> viewModel.exportMarkdown(context, uri, withLocked = true, withPictures = exportsPictures)
+                activity == null || !BiometricHelper.canAuthenticate(context) -> viewModel.exportMarkdown(context, uri, withLocked = false, withPictures = exportsPictures)
                 else -> BiometricHelper.authenticate(
                     activity = activity,
                     title = resources.getString(R.string.export_locked_title),
                     subtitle = resources.getString(R.string.export_locked_reason),
                     requireLockedKey = true,
-                    onSuccess = { viewModel.exportMarkdown(context, uri, withLocked = true) },
-                    onError = { viewModel.exportMarkdown(context, uri, withLocked = false) }
+                    onSuccess = { viewModel.exportMarkdown(context, uri, withLocked = true, withPictures = exportsPictures) },
+                    onError = { viewModel.exportMarkdown(context, uri, withLocked = false, withPictures = exportsPictures) }
                 )
             }
         }
@@ -966,6 +968,13 @@ fun MainBoardScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = PaperPalette.DeleteIconTint
                         )
+                    }
+                    val pictureBytes by produceState(0L) { value = viewModel.backup.pictureBytes() }
+                    if (pictureBytes > 0L) {
+                        PaperSwitchRow(
+                            title = stringResource(R.string.with_pictures),
+                            checked = exportsPictures
+                        ) { exportsPictures = it }
                     }
                     PaperButton(
                         onClick = {

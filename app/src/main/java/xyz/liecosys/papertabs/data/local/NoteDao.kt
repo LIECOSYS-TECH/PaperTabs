@@ -226,4 +226,8 @@ interface NoteDao {
     suspend fun fileUnfiled(noteIds: List<Long>, folderId: Long)
 
     suspend fun updateLineTexts(lines: List<NoteLineEntity>)
+
+    suspend fun getPictureBlobs(): List<String>
+
+    suspend fun getPictureBlobsOf(noteIds: List<Long>): List<String>
 }

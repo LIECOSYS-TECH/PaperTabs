@@ -5,6 +5,7 @@ import android.util.LruCache
 import java.security.MessageDigest
 import java.util.Base64
 import xyz.liecosys.papertabs.data.local.DetailCache
+import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
 
 object DecryptCache {
     internal const val LONGEST_VALUE = 16_384
@@ -32,6 +33,7 @@ object DecryptCache {
     fun clear() {
         synchronized(cache) { cache.evictAll() }
         DetailCache.clear()
+        PictureBitmaps.clear()
         board.clear()
         trash.clear()
     }

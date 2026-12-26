@@ -1,10 +1,29 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
-import androidx.compose.animation.AnimatedContent
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import xyz.liecosys.papertabs.ui.board.writeNoteWithPictures
+import xyz.liecosys.papertabs.ui.pictures.PictureChoice
+import androidx.compose.runtime.key
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.ui.pictures.AddPicture
+import xyz.liecosys.papertabs.ui.pictures.PictureViewer
+import xyz.liecosys.papertabs.ui.pictures.ViewedPicture
+import xyz.liecosys.papertabs.ui.pictures.imagesIn
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.togetherWith
 import java.time.LocalDateTime
 import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -172,6 +191,13 @@ import xyz.liecosys.papertabs.ui.theme.written
 private const val CURSOR_AT = 0.6f
 
 @OptIn(ExperimentalLayoutApi::class)
+private fun <T> FindMotion() = tween<T>(durationMillis = 360, easing = FastOutSlowInEasing)
+
+@Composable
+private fun FindSlide(visible: Boolean, enter: EnterTransition, exit: ExitTransition, modifier: Modifier, content: @Composable () -> Unit) {
+    AnimatedVisibility(visible = visible, modifier = modifier, enter = enter, exit = exit) { content() }
+}
+
 @Composable
 fun NoteEditorScreen(
     viewModel: NoteEditorViewModel,
@@ -215,7 +241,7 @@ fun NoteEditorScreen(
         if (!didAutoFocusNewNote && loaded.isLoaded &&
             loaded.title.isEmpty() &&
             loaded.lines.size == 1 &&
-            loaded.lines[0].text.isEmpty()
+            loaded.lines[0].text.isEmpty() && !loaded.lines[0].isPicture
         ) {
             if (opening != null) snapshotFlow { opening.value }.first { it >= CURSOR_AT }
             didAutoFocusNewNote = true
@@ -291,6 +317,41 @@ fun NoteEditorScreen(
         contract = ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
         if (uri != null) writeExport(uri, resources.getString(R.string.saved_plain)) { viewModel.written(NoteText.Plain) }
+    }
+
+    var pictureChoice by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val askPictures: ((Boolean) -> Unit) -> Unit = { action ->
+        if (viewModel.shownPictures().isEmpty()) action(false) else pictureChoice = action
+    }
+    val zipScope = rememberCoroutineScope()
+    val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            AppLockSession.whenUnlocked {
+                viewModel.whenReadable { readable ->
+                    zipScope.launch {
+                        val saved = readable && withContext(Dispatchers.IO) {
+                            runCatching {
+                                ZipOutputStream(context.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")).use { zip ->
+                                    writeNoteWithPictures(
+                                        zip,
+                                        viewModel.pictures,
+                                        viewModel.suggestedExportBaseName(),
+                                        viewModel.uiState.value.title,
+                                        viewModel.exportLines()
+                                    )
+                                }
+                            }.isSuccess
+                        }
+                        if (!saved) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                        PaperSonarController.show(
+                            message = resources.getString(if (saved) R.string.saved_markdown else R.string.export_failed),
+                            tone = if (saved) SonarTone.SUCCESS else SonarTone.DESTRUCTIVE,
+                            icon = PaperIcons.ExportFile
+                        )
+                    }
+                }
+            }
+        }
     }
 
     val guardLockedExport: (() -> Unit) -> Unit = guard@{ action ->
@@ -490,7 +551,26 @@ fun NoteEditorScreen(
             linesController.tapped = null
         }
     }
-    SideEffect { linesController.showKeyboard = { softKeyboard?.show() } }
+    SideEffect {
+        linesController.showKeyboard = { softKeyboard?.show() }
+        linesController.clearTyping = { typing.clearFocus() }
+    }
+    var showAddPicture by remember { mutableStateOf(false) }
+    var addingAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var dropped by remember { mutableStateOf<List<android.net.Uri>?>(null) }
+    val dropTarget = remember {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val drag = event.toAndroidDragEvent()
+                (context as? android.app.Activity)?.requestDragAndDropPermissions(drag)
+                val uris = imagesIn(drag.clipData)
+                if (uris.isEmpty()) return false
+                addingAt = linesController.focusedKey
+                dropped = uris
+                return true
+            }
+        }
+    }
     val canType = canUse && uiState.isLoaded && (isAppUnlocked || !hasAppLock)
     LaunchedEffect(canType) { if (canType) linesController.giveBack() }
     var showsColors by rememberSaveable { mutableStateOf(false) }
@@ -499,7 +579,7 @@ fun NoteEditorScreen(
     var showMoveSheet by remember { mutableStateOf(false) }
     val folders by viewModel.folders.collectAsStateWithLifecycle(emptyList())
     val hasText by remember(fullState) {
-        derivedStateOf { fullState.value.let { note -> note.title.isNotBlank() || note.lines.any { it.text.isNotBlank() } } }
+        derivedStateOf { fullState.value.let { note -> note.title.isNotBlank() || note.lines.any { !it.isEmpty } } }
     }
     var toolbarHeight by remember { mutableStateOf(0.dp) }
     val clipboard = LocalClipboard.current
@@ -543,7 +623,18 @@ fun NoteEditorScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().then(picture.modifier({ uiState.closed == NoteClosed.SelfDestructed }, burn)).then(photo.modifier).spreadingColor(PaperPalette.colorFromHex(uiState.colorHex), uiState.isLoaded)) {
+    val acceptsDrop = canUse && uiState.isLoaded
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(picture.modifier({ uiState.closed == NoteClosed.SelfDestructed }, burn))
+            .then(photo.modifier)
+            .spreadingColor(PaperPalette.colorFromHex(uiState.colorHex), uiState.isLoaded)
+            .dragAndDropTarget(
+                shouldStartDragAndDrop = { event -> acceptsDrop && event.mimeTypes().any { it.startsWith("image/") } },
+                target = dropTarget
+            )
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -552,19 +643,17 @@ fun NoteEditorScreen(
     ) {
         val find = linesController.find
         AnimatedVisibility(!isLow || find.isOpen) {
-            AnimatedContent(
-                targetState = find.isOpen && canUse,
-                transitionSpec = {
-                    (expandHorizontally(PaperMotion.move(), Alignment.End) + fadeIn(PaperMotion.fade()))
-                        .togetherWith(shrinkHorizontally(PaperMotion.move(), Alignment.End) + fadeOut(PaperMotion.fade()))
-                },
-                contentAlignment = Alignment.CenterEnd,
-                label = "findBar"
-            ) { isFinding ->
-                if (isFinding) {
-                    CompositionLocalProvider(LocalAlwaysPrivateKeyboard provides uiState.isLocked) { FindBar(find) }
-                } else {
-                    topRow()
+            Box {
+                topRow()
+                FindSlide(
+                    visible = find.isOpen && canUse,
+                    enter = expandHorizontally(FindMotion(), Alignment.End) + fadeIn(FindMotion()),
+                    exit = shrinkHorizontally(FindMotion(), Alignment.End) + fadeOut(FindMotion()),
+                    modifier = Modifier.matchParentSize().wrapContentWidth(Alignment.End)
+                ) {
+                    CompositionLocalProvider(LocalAlwaysPrivateKeyboard provides uiState.isLocked) {
+                        Box(Modifier.fillMaxWidth().background(PaperPalette.colorFromHex(uiState.colorHex))) { FindBar(find) }
+                    }
                 }
             }
         }
@@ -782,7 +871,11 @@ fun NoteEditorScreen(
                     chooseColor = viewModel::selectColor,
                     openReminder = openReminderPicker,
                     togglePin = togglePin,
-                    toggleLock = toggleLock
+                    toggleLock = toggleLock,
+                    addPicture = {
+                        addingAt = linesController.focusedKey
+                        showAddPicture = true
+                    }
                 ),
                 onHeight = {
                     toolbarHeight = it
@@ -844,10 +937,17 @@ fun NoteEditorScreen(
                 ShareMenuRows(
                     onText = choose {
                         guardLockedExport {
-                            val text = viewModel.written(NoteText.Message)
-                            if (text.isNotEmpty()) {
-                                runCatching { NotePngShareHelper.shareText(context, text, viewModel.suggestedExportBaseName()) }
-                                    .onFailure { didNotWork(R.string.share_failed) }
+                            askPictures { withPictures ->
+                                val text = viewModel.written(NoteText.Message)
+                                if (withPictures) {
+                                    scope.launch {
+                                        runCatching { NotePngShareHelper.shareWithPictures(context, viewModel.pictures, text, viewModel.shownPictures()) }
+                                            .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
+                                    }
+                                } else if (text.isNotEmpty()) {
+                                    runCatching { NotePngShareHelper.shareText(context, text, viewModel.suggestedExportBaseName()) }
+                                        .onFailure { didNotWork(R.string.share_failed) }
+                                }
                             }
                         }
                     },
@@ -859,36 +959,34 @@ fun NoteEditorScreen(
                     },
                     onPicture = choose {
                         guardLockedExport {
-                            val snapshot = NoteWithLines(
-                                note = xyz.liecosys.papertabs.data.local.NoteEntity(
-                                    id = uiState.noteId,
-                                    title = fullState.value.title,
-                                    colorHex = uiState.colorHex,
-                                    isPinned = uiState.isPinned,
-                                    isLocked = uiState.isLocked
-                                ),
-                                lines = fullState.value.lines.mapIndexed { idx, l ->
-                                    NoteLineEntity(
-                                        id = l.dbId,
-                                        noteId = uiState.noteId,
-                                        text = l.text,
-                                        isChecklist = l.isChecklist,
-                                        isChecked = l.isChecked,
-                                        lineOrder = idx,
-                                        lineType = l.lineType
-                                    )
+                            askPictures { withPictures ->
+                                val snapshot = NoteWithLines(
+                                    note = xyz.liecosys.papertabs.data.local.NoteEntity(
+                                        id = uiState.noteId,
+                                        title = fullState.value.title,
+                                        colorHex = uiState.colorHex,
+                                        isPinned = uiState.isPinned,
+                                        isLocked = uiState.isLocked
+                                    ),
+                                    lines = viewModel.exportLines()
+                                )
+                                scope.launch {
+                                    runCatching { NotePngShareHelper.shareNoteAsPng(context, snapshot, viewModel.pictures.takeIf { withPictures }) }
+                                        .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
                                 }
-                            )
-                            scope.launch {
-                                runCatching { NotePngShareHelper.shareNoteAsPng(context, snapshot) }
-                                    .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
                             }
                         }
                     },
                     onMarkdown = choose {
                         guardLockedExport {
-                            AppLockSession.beginBriefExit()
-                            exportMarkdownLauncher.launch("${viewModel.suggestedExportBaseName()}.md")
+                            askPictures { withPictures ->
+                                AppLockSession.beginBriefExit()
+                                if (withPictures) {
+                                    exportZipLauncher.launch("${viewModel.suggestedExportBaseName()}.zip")
+                                } else {
+                                    exportMarkdownLauncher.launch("${viewModel.suggestedExportBaseName()}.md")
+                                }
+                            }
                         }
                     },
                     onPlainText = choose {
@@ -924,6 +1022,41 @@ fun NoteEditorScreen(
             }
         }
     }
+        val viewing = linesController.viewing
+        if (viewing != null && canUse) {
+            val pictures by remember(fullState) {
+                derivedStateOf {
+                    fullState.value.lines.mapNotNull { line -> line.picture?.let(Picture::read)?.let { ViewedPicture(line.clientKey, it) } }
+                }
+            }
+            key(viewing) {
+                PictureViewer(
+                    store = viewModel.pictures,
+                    pictures = pictures,
+                    first = viewing,
+                    from = linesController.pictureBounds::get,
+                    canChange = uiState.isLoaded,
+                    onChange = { key, changed -> viewModel.changePicture(key, changed.write()) },
+                    onShare = { shared ->
+                        guardLockedExport {
+                            scope.launch {
+                                runCatching { NotePngShareHelper.sharePicture(context, viewModel.pictures, shared) }
+                                    .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
+                            }
+                        }
+                    },
+                    onDelete = { key ->
+                        viewModel.deleteLine(key)
+                        PaperSonarController.show(
+                            message = resources.getString(R.string.picture_deleted),
+                            actionLabel = resources.getString(R.string.undo),
+                            onAction = { viewModel.undo() }
+                        )
+                    },
+                    onClosed = { linesController.viewing = null }
+                )
+            }
+        }
     }
 
     if (showMoveSheet) {
@@ -998,6 +1131,13 @@ fun NoteEditorScreen(
         )
     }
 
+    pictureChoice?.let { action ->
+        PictureChoice(onDismiss = { pictureChoice = null }) { withPictures ->
+            pictureChoice = null
+            action(withPictures)
+        }
+    }
+
     if (showLockedExportWarning) {
         PaperAlertDialog(
             titleContentColor = PaperPalette.PrimaryInk,
@@ -1040,6 +1180,12 @@ fun NoteEditorScreen(
                 }
             }
         )
+    }
+
+    if (canUse) {
+        AddPicture(showAddPicture, { showAddPicture = false }, dropped, { dropped = null }) { uris, isFull, leftover ->
+            viewModel.importPictures(context, uris, isFull, leftover, addingAt)
+        }
     }
 
     linesController.tapped?.let { tapped ->

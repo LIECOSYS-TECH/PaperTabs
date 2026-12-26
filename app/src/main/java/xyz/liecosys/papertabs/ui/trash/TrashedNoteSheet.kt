@@ -1,6 +1,15 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.ui.pictures.rememberPicture
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.runtime.getValue
@@ -53,6 +62,8 @@ import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.written
+
+private const val TRASHED_PICTURE_SIDE = 720
 
 @Composable
 internal fun TrashedNoteSheet(
@@ -112,7 +123,7 @@ internal fun TrashedNoteSheet(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = PaperTokens.Space2),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (lines.none { it.text.isNotBlank() }) {
+            if (lines.none { it.text.isNotBlank() || it.picture != null }) {
                 item {
                     Text(stringResource(R.string.empty_note), style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.EmptyNoteInk))
                 }
@@ -135,6 +146,10 @@ internal fun TrashedNoteSheet(
 
 @Composable
 private fun TrashedLine(line: NoteLineEntity, number: Int, onTap: (SmartSpan) -> Unit) {
+    if (line.lineType == NoteLineEntity.TYPE_PICTURE) {
+        line.picture?.let(Picture::read)?.let { TrashedPicture(it) }
+        return
+    }
     val spans = rememberSpans(line.text)
     val tint = PaperPalette.AccentTint
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -165,4 +180,16 @@ private fun TrashedLine(line: NoteLineEntity, number: Int, onTap: (SmartSpan) ->
             )
         }
     }
+}
+
+@Composable
+private fun TrashedPicture(picture: Picture) {
+    val store = (LocalContext.current.applicationContext as PaperTabsApp).repository.pictures
+    val bitmap = rememberPicture(store, picture, TRASHED_PICTURE_SIDE).bitmap ?: return
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = stringResource(R.string.picture),
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(PaperTokens.CornerSmall))
+    )
 }

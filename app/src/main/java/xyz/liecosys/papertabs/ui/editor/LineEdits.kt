@@ -107,6 +107,12 @@ internal fun backspaceAtStart(lines: List<EditableLine>, key: Long): JoinResult?
     val index = lines.indexOfFirst { it.clientKey == key }
     if (index == -1) return null
     val line = lines[index]
+    if (line.isPicture) return null
+    if (index > 0 && lines[index - 1].isPicture) {
+        if (line.text.isNotEmpty()) return null
+        val land = lines.take(index).lastOrNull { !it.isPicture } ?: lines.drop(index + 1).firstOrNull { !it.isPicture } ?: return null
+        return JoinResult(lines.filterNot { it.clientKey == key }, land.clientKey, land.text.length)
+    }
     if (index > 0) {
         val above = lines[index - 1]
         val base = if (above.text.isBlank() && line.text.isNotBlank()) {
@@ -122,7 +128,8 @@ internal fun backspaceAtStart(lines: List<EditableLine>, key: Long): JoinResult?
         return JoinResult(rest, joined.clientKey, base.text.length)
     }
     if (line.text.isEmpty() && lines.size > 1) {
-        return JoinResult(lines.drop(1), lines[1].clientKey, 0)
+        val land = lines.drop(1).firstOrNull { !it.isPicture } ?: return null
+        return JoinResult(lines.drop(1), land.clientKey, 0)
     }
     if (line.lineType != NoteLineEntity.TYPE_TEXT) {
         val plain = line.copy(lineType = NoteLineEntity.TYPE_TEXT, isChecked = false)
@@ -346,7 +353,7 @@ internal fun pasteIntoTitle(newTitle: String, lines: List<EditableLine>, newKey:
         )
         shortened(SplitResult(listOf(line), 0, 0), newKey).lines
     }
-    val rest = if (lines.size == 1 && lines[0].text.isBlank()) emptyList() else lines
+    val rest = if (lines.size == 1 && lines[0].isEmpty) emptyList() else lines
     return TitlePaste(rows.first(), added + rest)
 }
 
@@ -438,7 +445,7 @@ internal class ChangedSpot(val key: Long, val offset: Int)
 
 internal fun changedSpot(before: List<EditableLine>, after: List<EditableLine>): ChangedSpot? {
     fun isSame(a: EditableLine, b: EditableLine) =
-        a.clientKey == b.clientKey && a.text == b.text && a.lineType == b.lineType && a.isChecked == b.isChecked
+        a.clientKey == b.clientKey && a.text == b.text && a.lineType == b.lineType && a.isChecked == b.isChecked && a.picture == b.picture
     val shorter = minOf(before.size, after.size)
     var start = 0
     while (start < shorter && isSame(before[start], after[start])) start++

@@ -9,8 +9,8 @@ private const val STEP = 256
 private const val FIELD = '\u001F'
 private const val PART = '\u001E'
 private const val NOTHING = "-"
-private const val TYPES = "TCBN"
-private val TypeNames = listOf(NoteLineEntity.TYPE_TEXT, NoteLineEntity.TYPE_CHECKBOX, NoteLineEntity.TYPE_BULLET, NoteLineEntity.TYPE_NUMBER)
+private const val TYPES = "TCBNP"
+private val TypeNames = listOf(NoteLineEntity.TYPE_TEXT, NoteLineEntity.TYPE_CHECKBOX, NoteLineEntity.TYPE_BULLET, NoteLineEntity.TYPE_NUMBER, NoteLineEntity.TYPE_PICTURE)
 
 internal data class LineDetail(val id: Long, val type: String, val isChecklist: Boolean, val isChecked: Boolean)
 

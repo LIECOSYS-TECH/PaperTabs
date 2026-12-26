@@ -1369,6 +1369,20 @@ object PaperIcons {
 
     val MorphPage: MorphIconData by lazy { strokes("Page", *page) }
 
+    val MorphCamera: MorphIconData by lazy {
+        strokes("Camera", listOf(3f to 8f, 7f to 8f, 9f to 5f, 15f to 5f, 17f to 8f, 21f to 8f, 21f to 19f, 3f to 19f, 3f to 8f), ring(12f, 13f, 3.5f))
+    }
+
+    val MorphCrop: MorphIconData by lazy { strokes("Crop", listOf(7f to 3f, 7f to 17f, 21f to 17f), listOf(3f to 7f, 17f to 7f, 17f to 21f)) }
+
+    val MorphEraser: MorphIconData by lazy {
+        strokes("Eraser", listOf(8f to 20f, 3f to 15f, 14f to 4f, 21f to 11f, 12f to 20f, 8f to 20f), listOf(8.5f to 9.5f, 15.5f to 16.5f), listOf(12f to 20f, 21f to 20f))
+    }
+
+    val MorphHighlighter: MorphIconData by lazy {
+        strokes("Highlighter", listOf(9f to 11f, 16f to 4f, 20f to 8f, 13f to 15f, 9f to 11f), listOf(9f to 11f, 7f to 15f, 9f to 17f, 13f to 15f), listOf(7f to 15f, 4f to 18f), listOf(4f to 21f, 20f to 21f))
+    }
+
     val MorphTextPage: MorphIconData by lazy {
         strokes("TextPage", *page, listOf(8f to 13f, 16f to 13f), listOf(8f to 17f, 14f to 17f))
     }

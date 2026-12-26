@@ -564,14 +564,14 @@ class MainBoardViewModel(
 
     internal fun fileImport(context: Context) = FileImport.from(context.applicationContext, repository)
 
-    fun exportMarkdown(context: Context, uri: Uri, withLocked: Boolean) {
+    fun exportMarkdown(context: Context, uri: Uri, withLocked: Boolean, withPictures: Boolean = false) {
         val app = context.applicationContext
         BackupWork.start(app, uri) {
             val progress = ProgressMessage("export-markdown")
             try {
                 val result = withContext(Dispatchers.IO) {
                     val out = app.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")
-                    writeMarkdownZip(repository, out, withLocked) { done, total ->
+                    writeMarkdownZip(repository, out, withLocked, withPictures) { done, total ->
                         progress.show(text(R.string.exporting_notes, done, total))
                     }
                 }

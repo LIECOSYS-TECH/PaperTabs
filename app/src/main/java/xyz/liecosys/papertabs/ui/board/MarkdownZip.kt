@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -19,6 +20,7 @@ internal suspend fun writeMarkdownZip(
     repository: NoteRepository,
     out: OutputStream,
     withLocked: Boolean,
+    withPictures: Boolean = false,
     onProgress: (Int, Int) -> Unit
 ): MarkdownExport = withContext(Dispatchers.IO) {
     val notes = repository.getAllNotesOnce()
@@ -49,10 +51,15 @@ internal suspend fun writeMarkdownZip(
             val name = generateSequence(1) { it + 1 }
                 .map { if (it == 1) "$base.md" else "${base}_$it.md" }
                 .first { used.add(it.lowercase()) }
-            val lines = item.sortedLines().map { MarkedLine(it.lineType, it.text, it.isChecked) }
-            zip.putNextEntry(ZipEntry(name))
-            zip.write(writeNote(item.note.title, lines, NoteText.Markdown).toByteArray())
-            zip.closeEntry()
+            if (withPictures) {
+                writeNoteWithPictures(zip, repository.pictures, name.removeSuffix(".md"), item.note.title, item.sortedLines())
+            } else {
+                val lines = item.sortedLines().filter { it.lineType != NoteLineEntity.TYPE_PICTURE }
+                    .map { MarkedLine(it.lineType, it.text, it.isChecked) }
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(writeNote(item.note.title, lines, NoteText.Markdown).toByteArray())
+                zip.closeEntry()
+            }
             written++
         }
     }

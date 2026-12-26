@@ -71,6 +71,9 @@ object FontStyleStore {
     private const val KEY_APP_LOCK = "app_lock_enabled"
     private const val KEY_AUTO_SORT_CHECKED = "auto_sort_checked"
     private const val KEY_ICON_COLOR = "app_icon_color"
+    private const val KEY_FULL_PICTURES = "full_pictures"
+    private const val KEY_BOARD_PICTURES = "board_pictures"
+    private const val KEY_WIDGET_PICTURES = "widget_pictures"
     private const val KEY_SHORTCUT_ICON = "shortcut_icon_color"
     private const val KEY_FLAG_SECURE = "flag_secure_enabled"
     private const val KEY_HAPTICS = "haptics_enabled"
@@ -99,6 +102,15 @@ object FontStyleStore {
 
     private val _autoSortChecked = MutableStateFlow(false)
     val autoSortChecked: StateFlow<Boolean> = _autoSortChecked.asStateFlow()
+
+    private val _fullPictures = MutableStateFlow(false)
+    val fullPictures: StateFlow<Boolean> = _fullPictures.asStateFlow()
+
+    private val _boardPictures = MutableStateFlow(false)
+    val boardPictures: StateFlow<Boolean> = _boardPictures.asStateFlow()
+
+    private val _widgetPictures = MutableStateFlow(false)
+    val widgetPictures: StateFlow<Boolean> = _widgetPictures.asStateFlow()
 
     private val _iconColor = MutableStateFlow(AppIconColor.BLUE)
     val iconColor: StateFlow<AppIconColor> = _iconColor.asStateFlow()
@@ -150,6 +162,9 @@ object FontStyleStore {
         _themeMode.value = ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, null))
         _appLockEnabled.value = prefs.getBoolean(KEY_APP_LOCK, false)
         _autoSortChecked.value = prefs.getBoolean(KEY_AUTO_SORT_CHECKED, false)
+        _fullPictures.value = prefs.getBoolean(KEY_FULL_PICTURES, false)
+        _boardPictures.value = prefs.getBoolean(KEY_BOARD_PICTURES, false)
+        _widgetPictures.value = prefs.getBoolean(KEY_WIDGET_PICTURES, false)
         _iconColor.value = AppIconColor.fromKey(prefs.getString(KEY_ICON_COLOR, null))
         _flagSecureEnabled.value = prefs.getBoolean(KEY_FLAG_SECURE, true)
         _hapticsEnabled.value = prefs.getBoolean(KEY_HAPTICS, true)
@@ -217,6 +232,24 @@ object FontStyleStore {
         _autoSortChecked.value = enabled
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_AUTO_SORT_CHECKED, enabled).apply()
+    }
+
+    fun setFullPictures(context: Context, enabled: Boolean) {
+        _fullPictures.value = enabled
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_FULL_PICTURES, enabled).apply()
+    }
+
+    fun setBoardPictures(context: Context, enabled: Boolean) {
+        _boardPictures.value = enabled
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_BOARD_PICTURES, enabled).apply()
+    }
+
+    fun setWidgetPictures(context: Context, enabled: Boolean) {
+        _widgetPictures.value = enabled
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_WIDGET_PICTURES, enabled).apply()
     }
 
     fun setHapticsEnabled(context: Context, enabled: Boolean) {
@@ -317,7 +350,10 @@ object FontStyleStore {
         isListView = _isListView.value,
         boardSort = _boardSort.value.ifEmpty { null },
         hapticsEnabled = _hapticsEnabled.value,
-        tellsAfterDestruct = _tellsAfterDestruct.value
+        tellsAfterDestruct = _tellsAfterDestruct.value,
+        fullPictures = _fullPictures.value,
+        boardPictures = _boardPictures.value,
+        widgetPictures = _widgetPictures.value
     )
 
     fun hasCustomSettings(): Boolean =
@@ -334,6 +370,9 @@ object FontStyleStore {
             _boardSort.value.isNotEmpty() ||
             !_hapticsEnabled.value ||
             _tellsAfterDestruct.value ||
+            _fullPictures.value ||
+            _boardPictures.value ||
+            _widgetPictures.value ||
             _lockAgain.value != LockAgain.NOW
 
     fun applyBackupSettings(context: Context, settings: BackupSettingsDto) {
@@ -351,6 +390,9 @@ object FontStyleStore {
         settings.boardSort?.takeIf { it in BOARD_SORTS }?.let { setBoardSort(context, it) }
         settings.hapticsEnabled?.let { setHapticsEnabled(context, it) }
         settings.tellsAfterDestruct?.let { setTellsAfterDestruct(context, it) }
+        settings.fullPictures?.let { setFullPictures(context, it) }
+        settings.boardPictures?.let { setBoardPictures(context, it) }
+        settings.widgetPictures?.let { setWidgetPictures(context, it) }
     }
 
     fun syncShortcutIfIconChanged(context: Context) {

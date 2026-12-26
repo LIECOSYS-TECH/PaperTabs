@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import kotlinx.coroutines.NonCancellable
+import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.pictures.PictureStore
+import xyz.liecosys.papertabs.data.security.BackupBlob
 import xyz.liecosys.papertabs.ui.components.PlainProblem
 import android.content.Context
 import android.net.Uri
@@ -51,7 +56,9 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
     private val _stage = MutableStateFlow<BackupStage>(BackupStage.Idle)
     val stage: StateFlow<BackupStage> = _stage.asStateFlow()
 
-    private var ready: ByteArray? = null
+    private class Sealed(val head: ByteArray, val blobs: List<BackupBlob>)
+
+    private var ready: Sealed? = null
     private var opened: BackupPayload? = null
     private val dropOpened: () -> Boolean = {
         if (_stage.value is BackupStage.Opened || _stage.value == BackupStage.Kept) reset()
@@ -88,30 +95,47 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         e
     }
 
-    fun prepare(passphrase: String) {
+    suspend fun pictureBytes(): Long = withContext(Dispatchers.IO) {
+        repository.pictureBlobs().sumOf { repository.pictures.file(it).length() }
+    }
+
+    fun prepare(passphrase: String, withPictures: Boolean = true) {
         _stage.value = BackupStage.Working(R.string.backup_encrypting)
         scope.launch {
-            val problem = attempt { ready = encrypted(passphrase) }
+            val problem = attempt { ready = encrypted(passphrase, withPictures) }
             _stage.value = if (problem == null) BackupStage.Ready else BackupStage.Failed(problem)
         }
     }
 
-    private suspend fun encrypted(passphrase: String): ByteArray {
+    private suspend fun encrypted(passphrase: String, withPictures: Boolean): Sealed {
         val notes = repository.getAllNotesOnce()
         if (notes.any { it.hasDecryptError }) {
             throw PlainProblem(repository.text(if (notes.any { it.isSealed }) R.string.backup_locked_closed else R.string.backup_unreadable))
         }
         val folders = repository.getAllFoldersOnce()
         val settings = FontStyleStore.exportSettingsDto()
+        val blobs = if (withPictures) withContext(Dispatchers.IO) { blobsOf(notes) } else emptyList()
         return withContext(Dispatchers.Default) {
-            BackupCryptoManager.encryptBackup(notes, passphrase, folders, settings)
+            Sealed(BackupCryptoManager.encryptBackup(notes, passphrase, folders, settings, blobs), blobs)
+        }
+    }
+
+    private fun blobsOf(notes: List<NoteWithLines>): List<BackupBlob> {
+        val pictures = notes.flatMap { it.lines }.mapNotNull { line -> line.picture?.let(Picture::read) }.distinctBy { it.blob }
+        if (pictures.sumOf { repository.pictures.file(it.blob).length() } > BackupCryptoManager.LARGEST_PICTURES) {
+            throw PlainProblem(repository.text(R.string.backup_pictures_too_big))
+        }
+        return pictures.map { picture ->
+            if (repository.pictures.read(picture) == null) throw PlainProblem(repository.text(R.string.backup_picture_unreadable))
+            val file = repository.pictures.file(picture.blob)
+            BackupBlob(picture.blob, file.length(), PictureStore.hex(file.inputStream().use(::sha256)))
         }
     }
 
     fun save(context: Context, uri: Uri) {
-        val bytes = ready
+        val sealed = ready
         ready = null
-        if (bytes == null) {
+        if (sealed == null) {
             scope.launch(Dispatchers.IO) { deleteDocumentIfEmpty(context, uri) }
             _stage.value = BackupStage.Failed(PlainProblem(repository.text(R.string.backup_not_saved)))
             tell(R.string.backup_not_saved, SonarTone.WARNING)
@@ -119,7 +143,7 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         }
         _stage.value = BackupStage.Working(R.string.backup_saving)
         BackupWork.start(context, uri) {
-            val problem = attempt { withContext(Dispatchers.IO) { writeAndCompare(context, uri, bytes) } }
+            val problem = attempt { withContext(Dispatchers.IO) { writeAndCompare(context, uri, sealed) } }
             if (problem == null) {
                 BackupRecord.save(context)
                 _stage.value = BackupStage.Done
@@ -134,11 +158,18 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         }
     }
 
-    private fun writeAndCompare(context: Context, uri: Uri, bytes: ByteArray) {
+    private fun writeAndCompare(context: Context, uri: Uri, sealed: Sealed) {
         val resolver = context.contentResolver
-        resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("no stream")
+        val digest = MessageDigest.getInstance("SHA-256")
+        resolver.openOutputStream(uri, "wt")?.use { out ->
+            out.write(sealed.head)
+            digest.update(sealed.head)
+            sealed.blobs.forEach { blob ->
+                repository.pictures.file(blob.blob).inputStream().use { PictureStore.copy(it, out, blob.size, digest) }
+            }
+        } ?: error("no stream")
         val written = resolver.openInputStream(uri)?.use(::sha256) ?: error("no stream")
-        check(written.contentEquals(sha256(bytes.inputStream()))) { "the file differs" }
+        check(written.contentEquals(digest.digest())) { "the file differs" }
     }
 
     fun open(context: Context, uri: Uri, passphrase: String) {
@@ -161,14 +192,20 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
     }
 
     private suspend fun read(context: Context, uri: Uri, passphrase: String): BackupPayload {
-        val blob = withContext(Dispatchers.IO) {
-            val limit = BackupCryptoManager.MAX_BACKUP_BYTES
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readNBytes(limit + 1) }
-                ?: error(repository.text(R.string.file_unreadable))
-            check(bytes.size <= limit) { repository.text(R.string.backup_too_big) }
-            bytes
+        val head = withContext(Dispatchers.IO) {
+            val input = context.contentResolver.openInputStream(uri) ?: error(repository.text(R.string.file_unreadable))
+            input.use { checkNotNull(BackupCryptoManager.readHead(it)) { repository.text(R.string.backup_too_big) } }
         }
-        return withContext(Dispatchers.Default) { BackupCryptoManager.decryptTypedPassphrase(blob, passphrase) }
+        return withContext(Dispatchers.Default) { BackupCryptoManager.decryptTypedPassphrase(head, passphrase) }
+    }
+
+    private suspend fun bringPictures(context: Context, uri: Uri, payload: BackupPayload) = withContext(Dispatchers.IO) {
+        if (payload.pictures.isEmpty()) return@withContext
+        val input = context.contentResolver.openInputStream(uri) ?: error(repository.text(R.string.file_unreadable))
+        input.buffered().use { from ->
+            checkNotNull(BackupCryptoManager.readHead(from))
+            payload.pictures.forEach { repository.pictures.put(it.blob, from, it.size, it.sha256) }
+        }
     }
 
     fun restore(context: Context, uri: Uri, passphrase: String, choice: RestoreChoice) {
@@ -177,8 +214,13 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         BackupWork.start(context, uri) {
             val problem = attempt {
                 val payload = opened ?: read(context, uri, passphrase).also { opened = it }
-                val result = repository.importBackupPayload(payload, choice) { done, all ->
-                    _stage.value = BackupStage.Restoring(done, all)
+                val result = try {
+                    bringPictures(context, uri, payload)
+                    repository.importBackupPayload(payload, choice) { done, all ->
+                        _stage.value = BackupStage.Restoring(done, all)
+                    }
+                } finally {
+                    withContext(NonCancellable) { repository.forgetPictures(payload.pictures.map { it.blob }) }
                 }
                 opened = null
                 PaperSonarController.show(

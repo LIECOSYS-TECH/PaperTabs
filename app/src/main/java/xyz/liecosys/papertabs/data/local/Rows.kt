@@ -90,6 +90,12 @@ interface RowDao {
     @Query("UPDATE folders SET uuid = $RANDOM_UUID WHERE uuid IS NULL")
     suspend fun fillFolderUuids()
 
+    @Query("SELECT substr(text, 7, 32) FROM note_lines WHERE text LIKE 'PTPIC:%'")
+    suspend fun pictureBlobs(): List<String>
+
+    @Query("SELECT substr(text, 7, 32) FROM note_lines WHERE noteId IN (:noteIds) AND text LIKE 'PTPIC:%'")
+    suspend fun pictureBlobsOf(noteIds: List<Long>): List<String>
+
     @Query("SELECT * FROM note_lines WHERE noteId = :noteId ORDER BY id")
     suspend fun lines(noteId: Long): List<LineRow>
 
@@ -105,7 +111,7 @@ interface RowDao {
     @Query("SELECT id, noteId FROM note_lines WHERE text != '' AND noteId IN (:noteIds)")
     suspend fun writtenLines(noteIds: List<Long>): List<LinePlace>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM note_lines WHERE noteId = :noteId AND text LIKE 'PTL1:%')")
+    @Query("SELECT EXISTS(SELECT 1 FROM note_lines WHERE noteId = :noteId AND (text LIKE 'PTL1:%' OR text LIKE 'PTPIC:%:PTL1:%'))")
     suspend fun hasWrappedLines(noteId: Long): Boolean
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

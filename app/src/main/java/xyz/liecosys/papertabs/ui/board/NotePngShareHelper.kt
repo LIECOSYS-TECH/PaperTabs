@@ -1,6 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import android.graphics.Path
+import androidx.core.graphics.withClip
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
+import xyz.liecosys.papertabs.data.pictures.PictureImport
+import xyz.liecosys.papertabs.data.pictures.PictureStore
 import xyz.liecosys.papertabs.ui.components.leaveAppOnce
 import xyz.liecosys.papertabs.ui.components.brandDrawn
 import android.content.ClipData
@@ -35,6 +41,9 @@ import xyz.liecosys.papertabs.ui.theme.PaperTypefaces
 
 private const val WIDTH = 960
 private const val MAX_HEIGHT = 3_200f
+private const val MAX_HEIGHT_WITH_PICTURES = 9_600f
+private const val PICTURE_CORNER = 24f
+private const val PICTURE_MAX_HEIGHT = 1_100f
 private const val PAD = 72f
 private const val GAP = 16f
 private const val CARD_TOP = 44f
@@ -46,7 +55,9 @@ private const val BOX_SIZE = 36f
 private const val BOX_INDENT = 52f
 private const val MARK_INDENT = 30f
 
-private class DrawnLine(val layout: StaticLayout, val indent: Float, val mark: String?, val isTicked: Boolean?)
+private class DrawnLine(val layout: StaticLayout?, val indent: Float, val mark: String?, val isTicked: Boolean?, val picture: Bitmap? = null, val width: Float = 0f, val pictureHeight: Float = 0f) {
+    val height get() = layout?.height?.toFloat() ?: pictureHeight
+}
 
 object NotePngShareHelper {
 
@@ -58,11 +69,41 @@ object NotePngShareHelper {
         }
     }
 
-    suspend fun shareNoteAsPng(context: Context, noteWithLines: NoteWithLines) {
+    internal suspend fun shareWithPictures(context: Context, store: PictureStore, text: String, pictures: List<Picture>) {
+        val types = HashSet<String>()
+        val files = withContext(Dispatchers.IO) {
+            cleanupTempFiles(context)
+            val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
+            pictures.mapIndexed { index, picture ->
+                val exported = requireNotNull(exportedOf(store, picture))
+                types.add(exported.type)
+                File(dir, "papertabs_picture_${index + 1}.${exported.extension}").also { it.writeBytes(exported.bytes) }
+            }
+        }
+        val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
+        val title = context.getString(R.string.app_name)
+        val clip = ClipData.newUri(context.contentResolver, title, uris.first())
+        uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE)
+            .setType(types.singleOrNull() ?: "image/*")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = clip
+        if (text.isNotEmpty() && text.length <= TextLimits.MESSAGE_CHARS) intent.putExtra(Intent.EXTRA_TEXT, text)
+        startSharing(context, intent)
+    }
+
+    suspend fun shareNoteAsPng(context: Context, noteWithLines: NoteWithLines, store: PictureStore? = null) {
         val colors = PictureColors(noteWithLines.note.colorHex)
         val file = withContext(Dispatchers.Default) {
             cleanupTempFiles(context)
-            val picture = draw(context, noteWithLines, colors)
+            val bitmaps = noteWithLines.lines.mapNotNull { line ->
+                val stored = line.picture ?: return@mapNotNull null
+                val shown = store?.let { pictures -> Picture.read(stored)?.let { PictureBitmaps.load(pictures, it, WIDTH) } }
+                    ?: return@mapNotNull null
+                stored to shown
+            }.toMap()
+            val picture = draw(context, noteWithLines, colors, bitmaps)
             val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
             val outFile = File(dir, "papertabs_${noteWithLines.note.id}.png")
             try {
@@ -78,6 +119,16 @@ object NotePngShareHelper {
         shareFile(context, file, "image/png", title ?: context.getString(R.string.app_name))
     }
 
+    internal suspend fun sharePicture(context: Context, store: PictureStore, picture: Picture) {
+        val (file, type) = withContext(Dispatchers.IO) {
+            cleanupTempFiles(context)
+            val exported = requireNotNull(exportedOf(store, picture))
+            val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
+            File(dir, "papertabs_picture.${exported.extension}").also { it.writeBytes(exported.bytes) } to exported.type
+        }
+        shareFile(context, file, type, context.getString(R.string.app_name))
+    }
+
     internal class PictureColors(colorHex: String) {
         val note = PaperPalette.colorFromHex(colorHex)
         val isDark = PaperPalette.isDarkMode
@@ -90,7 +141,12 @@ object NotePngShareHelper {
         val tapeEdge = if (isDark) 0x40CFC8B6 else 0x405A5038
     }
 
-    internal fun draw(context: Context, noteWithLines: NoteWithLines, colors: PictureColors): Bitmap {
+    internal fun draw(
+        context: Context,
+        noteWithLines: NoteWithLines,
+        colors: PictureColors,
+        pictures: Map<String, Bitmap> = emptyMap()
+    ): Bitmap {
         FontStyleStore.init(context)
         val font = FontStyleStore.currentStyle.value
         val scale = PaperTypefaces.scaleOf(font)
@@ -120,12 +176,25 @@ object NotePngShareHelper {
             ?.let { layoutOf(brandDrawn(context, it, colors.isDark, scale), titlePaint, innerWidth) }
         val bottom = PAD + markPaint.textSize + GAP * 2
         var height = CARD_TOP + PAD + (title?.let { it.height + GAP * 1.5f } ?: 0f)
-        val room = MAX_HEIGHT - CARD_SIDE - bottom - smallPaint.textSize * 1.5f
+        val room = (if (pictures.isEmpty()) MAX_HEIGHT else MAX_HEIGHT_WITH_PICTURES) - CARD_SIDE - bottom - smallPaint.textSize * 1.5f
 
-        val lines = noteWithLines.sortedLines().filter { it.text.isNotBlank() }
+        val lines = noteWithLines.sortedLines().filter { it.text.isNotBlank() || it.picture in pictures }
         val numbers = numberLines(lines)
         val drawn = ArrayList<DrawnLine>()
         for ((index, line) in lines.withIndex()) {
+            val shown = line.picture?.let(pictures::get)
+            if (shown != null) {
+                var width = innerWidth.toFloat()
+                var tall = width * shown.height / shown.width
+                if (tall > PICTURE_MAX_HEIGHT) {
+                    width *= PICTURE_MAX_HEIGHT / tall
+                    tall = PICTURE_MAX_HEIGHT
+                }
+                if (index > 0 && height + tall > room) break
+                drawn += DrawnLine(null, 0f, null, null, shown, width, tall)
+                height += tall + GAP
+                continue
+            }
             val isBox = line.lineType == NoteLineEntity.TYPE_CHECKBOX || (line.isChecklist && line.lineType == NoteLineEntity.TYPE_TEXT)
             val mark = when {
                 isBox -> null
@@ -165,6 +234,11 @@ object NotePngShareHelper {
             y += title.height + GAP * 1.5f
         }
         drawn.forEach { line ->
+            if (line.layout == null) {
+                line.picture?.let { drawPicture(canvas, it, (WIDTH - line.width) / 2f, y, line.width, line.height) }
+                y += line.height + GAP
+                return@forEach
+            }
             val isRtl = line.layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
             canvas.withTranslation(if (isRtl) WIDTH - PAD - BOX_SIZE else PAD, y) {
                 if (line.isTicked != null) {
@@ -182,6 +256,13 @@ object NotePngShareHelper {
         val name = context.getString(R.string.app_name)
         canvas.drawText(name, WIDTH - PAD - markPaint.measureText(name), totalHeight - CARD_SIDE - PAD * 0.6f, markPaint)
         return bitmap
+    }
+
+    private fun drawPicture(canvas: Canvas, picture: Bitmap, left: Float, top: Float, width: Float, height: Float) {
+        val clip = Path().apply { addRoundRect(left, top, left + width, top + height, PICTURE_CORNER, PICTURE_CORNER, Path.Direction.CW) }
+        canvas.withClip(clip) {
+            drawBitmap(picture, null, RectF(left, top, left + width, top + height), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
     }
 
     private fun outline(ink: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -1,5 +1,7 @@
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.pictures.Picture
+import org.junit.Assert.assertArrayEquals
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
@@ -78,9 +80,9 @@ class BackupTransferTest {
         return board.backup.stage.value as T
     }
 
-    private fun saved(): ByteArray {
+    private fun saved(withPictures: Boolean = true): ByteArray {
         val out = ByteArrayOutputStream()
-        board.backup.prepare(PASSPHRASE)
+        board.backup.prepare(PASSPHRASE, withPictures)
         waitFor<BackupStage.Ready>()
         val resolver = shadowOf(app.contentResolver)
         resolver.registerOutputStream(uri, out)
@@ -100,6 +102,58 @@ class BackupTransferTest {
         board.backup.restore(app, uri, PASSPHRASE, choice)
         waitFor<BackupStage.Done>()
         board.backup.reset()
+    }
+
+    private val pixels = ByteArray(70_000) { (it % 241).toByte() }
+
+    private fun addPicture(): Pair<Long, Picture> {
+        val picture = repo.pictures.add(pixels, 100, 80)
+        val line = NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture.write())
+        return offMain { repo.importNotes(listOf(NewNote("Photo", listOf(line))), null).single() } to picture
+    }
+
+    private fun picturesShown() = offMain { repo.getAllNotesOnce() }.flatMap { it.lines }.mapNotNull { it.picture?.let(Picture::read) }
+
+    @Test
+    fun picturesComeBackFromABackup() {
+        val (id, picture) = addPicture()
+        val file = saved()
+        assertEquals("SNBK3", String(file, 0, 5))
+        assertTrue(file.size > pixels.size)
+        offMain { repo.permanentlyDelete(id) }
+        assertFalse(repo.pictures.file(picture.blob).exists())
+        assertEquals(1, open().missing)
+        restore()
+        assertArrayEquals(pixels, repo.pictures.read(picturesShown().single()))
+        assertEquals(0, open().missing)
+    }
+
+    @Test
+    fun aTextOnlyBackupLeavesPicturesOutAndKeepsTheOldFormat() {
+        val (id, _) = addPicture()
+        val file = saved(withPictures = false)
+        assertEquals("SNBK2", String(file, 0, 5))
+        assertTrue(file.size < pixels.size)
+        offMain { repo.permanentlyDelete(id) }
+        open()
+        restore()
+        assertEquals(1, count())
+        assertTrue(picturesShown().isEmpty())
+    }
+
+    @Test
+    fun aDamagedPictureInABackupAddsNothing() {
+        val (id, picture) = addPicture()
+        val file = saved()
+        file[file.size - 10] = (file[file.size - 10] + 1).toByte()
+        offMain { repo.permanentlyDelete(id) }
+        val resolver = shadowOf(app.contentResolver)
+        resolver.registerInputStreamSupplier(uri) { ByteArrayInputStream(file) }
+        open()
+        board.backup.restore(app, uri, PASSPHRASE, RestoreChoice())
+        waitFor<BackupStage.Failed>()
+        assertEquals(0, count())
+        assertFalse(repo.pictures.file(picture.blob).exists())
     }
 
     @Test

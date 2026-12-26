@@ -88,7 +88,7 @@ internal fun AnnotatedString.marked(
     if (spans.isEmpty() && marks.isEmpty()) return this
     return buildAnnotatedString {
         append(this@marked)
-        spans.filter { it.end <= length }.forEach { addStyle(SpanStyle(textDecoration = TextDecoration.Underline), it.start, it.end) }
+        spans.filter { it.end <= length }.forEach { addStyle(SpanStyle(color = PaperPalette.LinkInk, textDecoration = TextDecoration.Underline), it.start, it.end) }
         marks.filter { it.last < length }.forEach {
             addStyle(SpanStyle(background = tint.copy(alpha = if (it == current) 0.6f else 0.25f)), it.first, it.last + 1)
         }

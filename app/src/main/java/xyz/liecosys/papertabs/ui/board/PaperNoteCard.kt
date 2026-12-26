@@ -1,6 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.ui.pictures.rememberPicture
 import xyz.liecosys.papertabs.ui.theme.fadingColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import xyz.liecosys.papertabs.ui.components.rememberStrike
@@ -115,6 +122,7 @@ import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.written
 
 internal val TAPE_ABOVE = 7.dp
+private const val CARD_PICTURE_SIDE = 480
 
 internal fun restingTilt(noteId: Long): Float = when ((noteId % 4L).toInt()) {
     0 -> -1.2f
@@ -183,7 +191,10 @@ fun PaperNoteCard(
     val currentIgnoreLongPress by rememberUpdatedState(ignoreLongPress)
 
     val visibleLines = remember(noteWithLines) {
-        noteWithLines.sortedLines().filter { it.text.isNotBlank() }
+        noteWithLines.sortedLines().filter { it.lineType != NoteLineEntity.TYPE_PICTURE && it.text.isNotBlank() }
+    }
+    val pictures = remember(noteWithLines) {
+        if (noteWithLines.note.isLocked) emptyList() else noteWithLines.sortedLines().filter { it.lineType == NoteLineEntity.TYPE_PICTURE }
     }
     val checklistLines = remember(visibleLines) {
         visibleLines.filter { it.lineType == NoteLineEntity.TYPE_CHECKBOX || it.isChecklist }
@@ -199,7 +210,7 @@ fun PaperNoteCard(
     val hits = remember(visibleLines, query) { if (query.isEmpty()) emptyList() else visibleLines.indices.filter { visibleLines[it].text.foldedContains(query) } }
     val from = hits.firstOrNull()?.takeIf { it > LINES_ALWAYS_SEEN } ?: 0
     val hitsBelow = hits.count { it >= from + if (height == null) PREVIEW_LINES else LINES_IN_GRID }
-    val isEmptyNote = !hasTitle && visibleLines.isEmpty()
+    val isEmptyNote = !hasTitle && visibleLines.isEmpty() && pictures.isEmpty()
     val hasTopRow = hasTitle || note.isPinned
     val besideHandle = if (hasTopRow || dragHandle == null) Modifier else Modifier.padding(end = 28.dp)
 
@@ -512,7 +523,12 @@ fun PaperNoteCard(
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
+            val showsPictures by FontStyleStore.boardPictures.collectAsStateWithLifecycle()
+            if (showsPictures) {
+                pictures.firstNotNullOfOrNull { line -> line.picture?.let(Picture::read) }?.let { CardPicture(it) }
+            }
             CardBadges(
+                pictures = pictures.size,
                 note = note,
                 done = checkedCount,
                 boxes = checklistLines.size,
@@ -622,4 +638,17 @@ internal fun formatShortReminder(context: Context, at: Long): String = if (DateU
     val isThisYear = localTime(at, ZoneId.systemDefault()).year == LocalDate.now().year
     val year = if (isThisYear) DateUtils.FORMAT_NO_YEAR else DateUtils.FORMAT_SHOW_YEAR
     dateText(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL or year)
+}
+
+@Composable
+private fun CardPicture(picture: Picture) {
+    val store = (LocalContext.current.applicationContext as PaperTabsApp).repository.pictures
+    val loaded = rememberPicture(store, picture, CARD_PICTURE_SIDE)
+    val bitmap = loaded.bitmap ?: return
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = stringResource(R.string.picture),
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.padding(top = 6.dp).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(PaperTokens.CornerSmall))
+    )
 }

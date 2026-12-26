@@ -9,12 +9,14 @@ data class NoteLineEntity(
     val isChecked: Boolean = false,
     val lineOrder: Int = 0,
     val lineType: String = TYPE_TEXT,
-    val uuid: String? = null
+    val uuid: String? = null,
+    val picture: String? = null
 ) {
     companion object {
         const val TYPE_TEXT = "TEXT"
         const val TYPE_CHECKBOX = "CHECKBOX"
         const val TYPE_BULLET = "BULLET"
         const val TYPE_NUMBER = "NUMBER"
+        const val TYPE_PICTURE = "PICTURE"
     }
 }

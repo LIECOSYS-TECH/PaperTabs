@@ -1,6 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.data.pictures.Picture
+import android.content.Context
+import android.net.Uri
+import java.io.File
+import xyz.liecosys.papertabs.data.pictures.PictureImport
+import xyz.liecosys.papertabs.data.pictures.PictureStore
 import xyz.liecosys.papertabs.data.local.newUuid
 import xyz.liecosys.papertabs.ui.components.plainError
 import android.os.SystemClock
@@ -59,7 +65,8 @@ private fun NoteLineEntity.toEditableLine(key: Long) = EditableLine(
     text = text,
     lineType = effectiveType(),
     isChecked = isChecked,
-    uuid = uuid
+    uuid = uuid,
+    picture = picture
 )
 
 data class EditableLine(
@@ -68,8 +75,15 @@ data class EditableLine(
     val text: String = "",
     val lineType: String = NoteLineEntity.TYPE_TEXT,
     val isChecked: Boolean = false,
-    val uuid: String? = null
+    val uuid: String? = null,
+    val picture: String? = null
 ) {
+    val isPicture: Boolean
+        get() = picture != null
+
+    val isEmpty: Boolean
+        get() = picture == null && text.isBlank()
+
     val isChecklist: Boolean
         get() = lineType == NoteLineEntity.TYPE_CHECKBOX
 
@@ -89,7 +103,8 @@ private data class EditorSnapshot(
 private data class PersistedLineSnapshot(
     val text: String,
     val lineType: String,
-    val isChecked: Boolean
+    val isChecked: Boolean,
+    val picture: String? = null
 )
 
 private data class PersistedContentSnapshot(
@@ -141,7 +156,7 @@ data class NoteEditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false
 ) {
-    val isBlank: Boolean get() = title.isBlank() && lines.all { it.text.isBlank() }
+    val isBlank: Boolean get() = title.isBlank() && lines.all { it.isEmpty }
 }
 
 @OptIn(FlowPreview::class)
@@ -191,7 +206,7 @@ class NoteEditorViewModel(
     ): PersistedContentSnapshot = PersistedContentSnapshot(
         title = title,
         colorHex = colorHex,
-        lines = lines.map { PersistedLineSnapshot(it.text, it.lineType, it.isChecked) }
+        lines = lines.map { PersistedLineSnapshot(it.text, it.lineType, it.isChecked, it.picture) }
     )
 
     private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -336,7 +351,7 @@ class NoteEditorViewModel(
         lastPersistedContent = PersistedContentSnapshot(
             now.title,
             now.colorHex,
-            now.lines.map { PersistedLineSnapshot(it.text, it.lineType, it.isChecked) }
+            now.lines.map { PersistedLineSnapshot(it.text, it.lineType, it.isChecked, it.picture) }
         )
     }
 
@@ -382,7 +397,7 @@ class NoteEditorViewModel(
             loads++
             savedRow = row
             if (!loaded.hasDecryptError) {
-                if (loaded.note.title.isNotBlank() || editableLines.any { it.text.isNotBlank() }) {
+                if (loaded.note.title.isNotBlank() || editableLines.any { !it.isEmpty }) {
                     hadText = true
                     textAtOpening = EditorSnapshot(loaded.note.title, loaded.note.colorHex, editableLines)
                 }
@@ -760,8 +775,23 @@ class NoteEditorViewModel(
     }
 
     internal fun written(style: NoteText): String = _uiState.value.let { state ->
-        writeNote(state.title, state.lines.map { MarkedLine(it.lineType, it.text, it.isChecked) }, style)
+        writeNote(state.title, state.lines.filterNot { it.isPicture }.map { MarkedLine(it.lineType, it.text, it.isChecked) }, style)
     }
+
+    internal fun exportLines(): List<NoteLineEntity> = _uiState.value.lines.mapIndexed { index, line ->
+        NoteLineEntity(
+            id = line.dbId,
+            noteId = noteId,
+            text = line.text,
+            isChecklist = line.isChecklist,
+            isChecked = line.isChecked,
+            lineOrder = index,
+            lineType = line.lineType,
+            picture = line.picture
+        )
+    }
+
+    internal fun shownPictures(): List<Picture> = _uiState.value.lines.mapNotNull { line -> line.picture?.let(Picture::read) }
 
     fun suggestedExportBaseName(): String = noteFileName(_uiState.value.title, noteId)
 
@@ -808,7 +838,7 @@ class NoteEditorViewModel(
 
     fun focusFirstLine() {
         _uiState.update { state ->
-            val first = state.lines.firstOrNull() ?: return@update state
+            val first = state.lines.firstOrNull { !it.isPicture } ?: return@update state
             state.copy(pendingFocusKey = first.clientKey, pendingFocusOffset = first.text.length)
         }
     }
@@ -909,7 +939,7 @@ class NoteEditorViewModel(
         }
         val at = placeForNewLine(_uiState.value.lines, FontStyleStore.autoSortChecked.value)
         val waiting = _uiState.value.lines.getOrNull(at - 1)
-            ?.takeIf { it.text.isBlank() && it.lineType == _uiState.value.lines.last().lineType }
+            ?.takeIf { it.isEmpty && it.lineType == _uiState.value.lines.last().lineType }
         if (waiting != null) {
             _uiState.update { it.copy(pendingFocusKey = waiting.clientKey, pendingFocusOffset = waiting.text.length) }
             return
@@ -920,7 +950,7 @@ class NoteEditorViewModel(
             val newLine = EditableLine(
                 clientKey = newKey,
                 text = "",
-                lineType = state.lines.lastOrNull()?.lineType ?: NoteLineEntity.TYPE_TEXT,
+                lineType = state.lines.lastOrNull()?.takeIf { !it.isPicture }?.lineType ?: NoteLineEntity.TYPE_TEXT,
                 isChecked = false
             )
             state.copy(
@@ -934,7 +964,7 @@ class NoteEditorViewModel(
 
     fun writeAtTheEnd() {
         val last = _uiState.value.lines.lastOrNull() ?: return
-        if (last.lineType == NoteLineEntity.TYPE_TEXT || last.text.isBlank()) {
+        if (!last.isPicture && (last.lineType == NoteLineEntity.TYPE_TEXT || last.text.isBlank())) {
             if (canEdit) _uiState.update { it.copy(pendingFocusKey = last.clientKey, pendingFocusOffset = last.text.length) }
         } else {
             appendLineAtEnd()
@@ -948,9 +978,60 @@ class NoteEditorViewModel(
         if (at == -1) return
         pushUndoSnapshot()
         val rest = lines.toMutableList().apply { removeAt(at) }.ifEmpty { listOf(EditableLine(clientKey = allocateKey())) }
-        val next = rest[(at - 1).coerceIn(rest.indices)]
-        _uiState.update { it.copy(lines = rest, pendingFocusKey = next.clientKey, pendingFocusOffset = next.text.length) }
+        val next = rest[(at - 1).coerceIn(rest.indices)].takeIf { !lines[at].isPicture && !it.isPicture }
+        _uiState.update { it.copy(lines = rest, pendingFocusKey = next?.clientKey, pendingFocusOffset = next?.text?.length ?: 0) }
         markDirty()
+    }
+
+    fun addPictures(added: List<String>, atKey: Long?) {
+        if (!canEdit || added.isEmpty()) return
+        val lines = _uiState.value.lines
+        val at = lines.indexOfFirst { it.clientKey == atKey }
+        val from = when {
+            at == -1 -> lines.size - if (lines.lastOrNull()?.isEmpty == true) 1 else 0
+            lines[at].isEmpty -> at
+            else -> at + 1
+        }
+        val rows = lines.toMutableList()
+        rows.addAll(from, added.map { EditableLine(clientKey = allocateKey(), lineType = NoteLineEntity.TYPE_PICTURE, picture = it) })
+        if (rows.getOrNull(from + added.size)?.isPicture != false) rows.add(from + added.size, EditableLine(clientKey = allocateKey()))
+        if (!fits(rows)) return
+        pushUndoSnapshot()
+        _uiState.update { it.copy(lines = rows) }
+        flushSave()
+    }
+
+    val pictures: PictureStore get() = repository.pictures
+
+    fun importPictures(context: Context, uris: List<Uri>, isFull: Boolean, leftover: File?, atKey: Long?) {
+        val resolver = context.applicationContext.contentResolver
+        repository.saves.begin()
+        viewModelScope.launch {
+            try {
+                val added = withContext(Dispatchers.Default) {
+                    uris.mapNotNull { uri ->
+                        runCatching {
+                            val ready = PictureImport.read(resolver, uri, isFull)
+                            repository.pictures.add(ready.bytes, ready.width, ready.height).write()
+                        }.getOrNull()
+                    }
+                }
+                leftover?.delete()
+                whenReadable { readable -> if (readable) addPictures(added, atKey) }
+                if (added.size < uris.size) {
+                    PaperSonarController.show(repository.text(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
+                }
+            } finally {
+                repository.saves.end()
+            }
+        }
+    }
+
+    fun changePicture(clientKey: Long, picture: String) {
+        if (!canEdit || line(clientKey)?.picture.let { it == null || it == picture }) return
+        pushUndoSnapshot()
+        rewrite(clientKey) { it.copy(picture = picture) }
+        flushSave()
     }
 
     fun moveLine(clientKey: Long, by: Int) {
@@ -1056,7 +1137,7 @@ class NoteEditorViewModel(
         if (missing.isEmpty()) return
         pushUndoSnapshot()
         _uiState.update { state ->
-            val lines = if (state.lines.all { it.text.isBlank() }) ArrayList() else state.lines.toMutableList()
+            val lines = if (state.lines.all { it.isEmpty }) ArrayList() else state.lines.toMutableList()
             missing.forEach { (index, line) -> lines.add(index.coerceAtMost(lines.size), line) }
             state.copy(lines = lines)
         }
@@ -1222,7 +1303,8 @@ class NoteEditorViewModel(
                 isChecked = line.isChecked,
                 lineOrder = index,
                 lineType = line.lineType,
-                uuid = uuids[line.clientKey]
+                uuid = uuids[line.clientKey],
+                picture = line.picture
             )
         }
         val savedAt = System.currentTimeMillis()
@@ -1243,7 +1325,7 @@ class NoteEditorViewModel(
                     state.title,
                     state.colorHex,
                     state.lines.mapIndexed { index, line ->
-                        SavedLine(persistedIds[index], line.text, line.lineType, line.isChecked, uuids[line.clientKey])
+                        SavedLine(persistedIds[index], line.text, line.lineType, line.isChecked, uuids[line.clientKey], line.picture)
                     }
                 )
             } else {

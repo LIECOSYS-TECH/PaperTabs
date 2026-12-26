@@ -1,6 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.settings
 
+import android.text.format.Formatter
+import xyz.liecosys.papertabs.data.pictures.PictureStore
+import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 import xyz.liecosys.papertabs.ui.components.LocalNewLook
 import xyz.liecosys.papertabs.ui.components.ColorDot
 import xyz.liecosys.papertabs.ui.components.paperSelected
@@ -347,6 +351,8 @@ fun SettingsScreen(
                             tone = SonarTone.NEUTRAL
                         )
                     }
+                    Hairline()
+                    PictureRows()
                 }
 
                 SettingsSection(stringResource(R.string.reminders_and_timers)) { ReminderRows(viewModel.lastReminderCheck()) }
@@ -772,5 +778,55 @@ private fun FooterLink(text: String, url: String) {
     val context = LocalContext.current
     PaperTapSurface(onClick = { ExternalLinks.open(context, url) }) {
         Text(text, style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe))
+    }
+}
+
+@Composable
+private fun PictureRows() {
+    val context = LocalContext.current
+    val onBoard by FontStyleStore.boardPictures.collectAsStateWithLifecycle()
+    val onWidgets by FontStyleStore.widgetPictures.collectAsStateWithLifecycle()
+    val isFull by FontStyleStore.fullPictures.collectAsStateWithLifecycle()
+    var isWarning by remember { mutableStateOf(false) }
+    val used by produceState(0L) {
+        value = withContext(Dispatchers.IO) { PictureStore(context.applicationContext).totalBytes() }
+    }
+    PaperSwitchRow(
+        title = stringResource(R.string.pictures_on_board),
+        about = stringResource(R.string.pictures_on_board_about),
+        checked = onBoard
+    ) { FontStyleStore.setBoardPictures(context, it) }
+    PaperSwitchRow(
+        title = stringResource(R.string.pictures_on_widgets),
+        about = stringResource(R.string.pictures_on_widgets_about),
+        checked = onWidgets
+    ) {
+        FontStyleStore.setWidgetPictures(context, it)
+        PaperNoteWidgetUpdater.request(context.applicationContext)
+    }
+    PaperSwitchRow(
+        title = stringResource(R.string.full_quality),
+        about = stringResource(
+            R.string.full_quality_about,
+            Formatter.formatShortFileSize(context, used),
+            Formatter.formatShortFileSize(context, BackupCryptoManager.LARGEST_PICTURES)
+        ),
+        checked = isFull
+    ) { if (it) isWarning = true else FontStyleStore.setFullPictures(context, false) }
+    if (isWarning) {
+        PaperAlertDialog(
+            titleContentColor = PaperPalette.PrimaryInk,
+            textContentColor = PaperPalette.PrimaryInk,
+            onDismissRequest = { isWarning = false },
+            title = { Text(stringResource(R.string.full_quality_warning_title)) },
+            text = { Text(stringResource(R.string.full_quality_warning)) },
+            dismissButton = { PaperButton(onClick = { isWarning = false }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = {
+                PaperButton(primary = true, onClick = {
+                    isWarning = false
+                    FontStyleStore.setFullPictures(context, true)
+                }) { Text(stringResource(R.string.turn_on)) }
+            }
+        )
     }
 }

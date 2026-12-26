@@ -1,0 +1,128 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.data.pictures
+
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+import android.content.Context
+import android.util.Base64
+import java.io.File
+import java.io.IOException
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import org.bouncycastle.crypto.modes.ChaCha20Poly1305
+import org.bouncycastle.crypto.params.AEADParameters
+import org.bouncycastle.crypto.params.KeyParameter
+
+class PictureStore(context: Context) {
+    private val folder = File(context.filesDir, FOLDER)
+    private val random = SecureRandom()
+
+    fun file(blob: String): File {
+        require(Picture.isBlobName(blob))
+        return File(folder, blob)
+    }
+
+    fun add(plain: ByteArray, width: Int, height: Int): Picture {
+        val blob = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        val key = ByteArray(64).also(random::nextBytes)
+        try {
+            val sealed = seal(plain, key, blob)
+            if (!folder.isDirectory && !folder.mkdirs()) throw IOException("No room for pictures.")
+            val half = File(folder, "$blob.part")
+            half.outputStream().use {
+                it.write(sealed)
+                it.fd.sync()
+            }
+            if (!half.renameTo(file(blob))) throw IOException("The picture could not be saved.")
+            return Picture(blob, Base64.encodeToString(key, Base64.NO_WRAP), width, height, plain.size.toLong())
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    fun read(picture: Picture): ByteArray? = runCatching {
+        val key = Base64.decode(picture.key, Base64.NO_WRAP)
+        try {
+            open(file(picture.blob).readBytes(), key, picture.blob)
+        } finally {
+            key.fill(0)
+        }
+    }.getOrNull()
+
+    fun put(blob: String, from: InputStream, size: Long, sha256: String) {
+        if (!folder.isDirectory && !folder.mkdirs()) throw IOException("No room for pictures.")
+        val half = File(folder, "$blob.part")
+        val digest = MessageDigest.getInstance("SHA-256")
+        try {
+            half.outputStream().use { out ->
+                copy(from, out, size, digest)
+                out.fd.sync()
+            }
+            if (hex(digest.digest()) != sha256) throw IOException("A picture in the backup is damaged.")
+            if (!half.renameTo(file(blob))) throw IOException("The picture could not be saved.")
+        } finally {
+            half.delete()
+        }
+    }
+
+    fun delete(blobs: Collection<String>) {
+        blobs.filter(Picture::isBlobName).forEach { File(folder, it).delete() }
+    }
+
+    fun keepOnly(blobs: Set<String>, olderThanMs: Long = System.currentTimeMillis()) {
+        folder.listFiles()?.filter { it.name !in blobs && it.lastModified() < olderThanMs }?.forEach { it.delete() }
+    }
+
+    fun totalBytes(): Long = folder.listFiles()?.sumOf { it.length() } ?: 0L
+
+    private fun seal(plain: ByteArray, key: ByteArray, blob: String): ByteArray {
+        val aad = blob.toByteArray()
+        val first = ByteArray(12).also(random::nextBytes)
+        val chacha = ChaCha20Poly1305()
+        chacha.init(true, AEADParameters(KeyParameter(key, 0, 32), 128, first, aad))
+        val inner = ByteArray(first.size + chacha.getOutputSize(plain.size))
+        first.copyInto(inner)
+        val length = chacha.processBytes(plain, 0, plain.size, inner, first.size)
+        chacha.doFinal(inner, first.size + length)
+        val second = ByteArray(12).also(random::nextBytes)
+        val aes = Cipher.getInstance("AES/GCM/NoPadding")
+        aes.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, 32, 32, "AES"), GCMParameterSpec(128, second))
+        aes.updateAAD(aad)
+        return second + aes.doFinal(inner)
+    }
+
+    private fun open(sealed: ByteArray, key: ByteArray, blob: String): ByteArray {
+        val aad = blob.toByteArray()
+        val aes = Cipher.getInstance("AES/GCM/NoPadding")
+        aes.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, 32, 32, "AES"), GCMParameterSpec(128, sealed, 0, 12))
+        aes.updateAAD(aad)
+        val inner = aes.doFinal(sealed, 12, sealed.size - 12)
+        val chacha = ChaCha20Poly1305()
+        chacha.init(false, AEADParameters(KeyParameter(key, 0, 32), 128, inner.copyOfRange(0, 12), aad))
+        val plain = ByteArray(chacha.getOutputSize(inner.size - 12))
+        val length = chacha.processBytes(inner, 12, inner.size - 12, plain, 0)
+        chacha.doFinal(plain, length)
+        return plain
+    }
+
+    companion object {
+        fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+
+        fun copy(from: InputStream, to: OutputStream, size: Long, digest: MessageDigest) {
+            val buffer = ByteArray(64 * 1024)
+            var left = size
+            while (left > 0L) {
+                val count = from.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+                if (count < 0) throw IOException("The file ends too early.")
+                to.write(buffer, 0, count)
+                digest.update(buffer, 0, count)
+                left -= count
+            }
+        }
+
+        const val FOLDER = "pictures"
+    }
+}

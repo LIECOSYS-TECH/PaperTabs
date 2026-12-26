@@ -129,7 +129,8 @@ internal class ToolbarActions(
     val chooseColor: (String) -> Unit,
     val openReminder: () -> Unit,
     val togglePin: () -> Unit,
-    val toggleLock: () -> Unit
+    val toggleLock: () -> Unit,
+    val addPicture: () -> Unit
 )
 
 @Composable
@@ -180,6 +181,7 @@ internal fun EditorToolbar(
                     state = lineType?.let { stringResource(lineTypeName(it)) },
                     clickLabel = stringResource(R.string.change)
                 )
+                Tool(PaperIcons.MorphPicture, stringResource(R.string.add_picture), actions.addPicture)
                 Tool(PaperIcons.MorphPalette, stringResource(R.string.color), actions.showColors, isOn = showsColors)
                 Tool(
                     icon = if (state.reminderAt != null) PaperIcons.MorphBellActive else PaperIcons.MorphBell,
