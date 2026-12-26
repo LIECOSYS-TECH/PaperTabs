@@ -2,6 +2,27 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.10] - 2026-12-26
+
+A drawing board without edges, where rough shapes snap clean.
+
+### New
+- Meet the drawing board: a whole desk inside your note, with no edges.
+- Zoom in until a dot is as big as a page. Draw there, zoom back out. Every line stays sharp.
+- Draw it badly, hold still, and it snaps clean: arrows, circles, boxes, stars, clouds, speech bubbles and more.
+- Arrows hold on. Move a shape and its arrows follow.
+- Write anywhere, label your shapes, fill them with color and put pictures between them.
+- Draw a loop around anything to move it, resize it or copy it, even to another board.
+- Lost in all that space? One tap shows everything, and saved spots take you straight back.
+- Take a drawing with you as SVG, PDF or PNG.
+
+### Changed
+- Backups take your drawings along. Older versions of the app can't open a backup that has some.
+- All icons now share one rounded style.
+
+### Security
+- Drawings are encrypted like your text, and a second time in locked notes. No account, no cloud.
+
 ## [0.1.9] - 2026-12-26
 
 Encrypted pictures in notes, with crop and drawing.
