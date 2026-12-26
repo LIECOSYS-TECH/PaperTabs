@@ -2,6 +2,20 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.7] - 2026-12-26
+
+Colors, folders, times and ticks of your notes are encrypted too.
+
+### Changed
+- After this update, older versions of PaperTabs can't open your notes any more. A backup first is a good idea.
+
+### Fixed
+- Ticking a box on a widget no longer flashes or leaves an empty card in recent apps.
+
+### Security
+- Colors, pins, folders, order, times, reminders and ticks are now encrypted on your phone, not only the text.
+- The update checks every note before it finishes. If something goes wrong, your notes stay as they were.
+
 ## [0.1.6] - 2026-12-26
 
 Self-destructing notes burn away, deleted notes are overwritten.
