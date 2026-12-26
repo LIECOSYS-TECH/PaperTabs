@@ -2,6 +2,32 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.6] - 2026-12-26
+
+Self-destructing notes burn away, deleted notes are overwritten.
+
+### New
+- A note that deletes itself burns away from its edges. While it is open, the board shows through.
+- At the start, the icon turns into the name on the board, line by line into letters.
+- The full license texts of everything PaperTabs is built with are in the app, under About.
+
+### Changed
+- Backups have a new format. Older backups still open, but older versions of PaperTabs can't open new ones.
+- "Add only what's missing" also recognizes notes you edited and folders you renamed since the backup.
+- A new app icon color is applied when you leave the app, and PaperTabs opens again where you were.
+- A new theme, a new font and a note's new color spread more calmly.
+
+### Fixed
+- Fast taps no longer reach into the note, menu or question that just opened.
+- Fast taps no longer make a folder or a copy twice, ask for your fingerprint twice or undo twice.
+- When you tap several themes or fonts quickly, the last one always wins.
+- The side menu no longer stops at every tap while it opens.
+
+### Security
+- Deleted notes are overwritten in the app's storage instead of only marked as deleted.
+- PaperTabs deletes its own copy of a shared picture after about 10 minutes.
+- Links on websites can no longer open PaperTabs.
+
 ## [0.1.5] - 2026-12-25
 
 Every screen and card moves smoothly, and the app opens faster.
