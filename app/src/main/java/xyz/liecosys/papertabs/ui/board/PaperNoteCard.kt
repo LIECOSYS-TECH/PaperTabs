@@ -647,7 +647,7 @@ private fun CardPicture(picture: Picture) {
     val bitmap = loaded.bitmap ?: return
     Image(
         bitmap = bitmap.asImageBitmap(),
-        contentDescription = stringResource(R.string.picture),
+        contentDescription = stringResource(if (picture.isSketch) R.string.drawing_board else R.string.picture),
         contentScale = ContentScale.Crop,
         modifier = Modifier.padding(top = 6.dp).fillMaxWidth().height(96.dp).clip(RoundedCornerShape(PaperTokens.CornerSmall))
     )

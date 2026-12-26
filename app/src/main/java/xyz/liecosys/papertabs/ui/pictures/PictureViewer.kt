@@ -610,7 +610,7 @@ private fun DrawPage(store: PictureStore, picture: Picture, onCancel: () -> Unit
 }
 
 @Composable
-private fun UnsavedDialog(onKeep: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit) {
+internal fun UnsavedDialog(onKeep: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit) {
     PaperAlertDialog(
         onDismissRequest = onKeep,
         title = { Text(stringResource(R.string.save_picture_title)) },

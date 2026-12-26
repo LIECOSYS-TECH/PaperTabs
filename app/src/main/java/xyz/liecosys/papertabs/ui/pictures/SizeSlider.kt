@@ -23,8 +23,17 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun SizeSlider(share: Float, label: String, track: Color, knob: Color, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+internal fun SizeSlider(
+    share: Float,
+    label: String,
+    track: Color,
+    knob: Color,
+    modifier: Modifier = Modifier,
+    onDone: () -> Unit = {},
+    onChange: (Float) -> Unit
+) {
     val change by rememberUpdatedState(onChange)
+    val done by rememberUpdatedState(onDone)
     Canvas(
         modifier
             .fillMaxWidth()
@@ -42,6 +51,7 @@ internal fun SizeSlider(share: Float, label: String, track: Color, knob: Color, 
                         take(moved.position.x)
                         moved.consume()
                     } while (moved.pressed)
+                    done()
                 }
             }
             .semantics {
@@ -49,6 +59,7 @@ internal fun SizeSlider(share: Float, label: String, track: Color, knob: Color, 
                 progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f)
                 setProgress {
                     change(it.coerceIn(0f, 1f))
+                    done()
                     true
                 }
             }

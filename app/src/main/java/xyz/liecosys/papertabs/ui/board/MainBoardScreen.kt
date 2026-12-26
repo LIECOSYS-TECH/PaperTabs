@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.sketch.SketchFormat
+import xyz.liecosys.papertabs.ui.pictures.DrawingFormats
 import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import xyz.liecosys.papertabs.ui.components.rememberFeel
@@ -168,6 +171,7 @@ fun MainBoardScreen(
     var showRemindersDialog by remember { mutableStateOf(false) }
     var showExportMdWarning by remember { mutableStateOf(false) }
     var exportsPictures by rememberSaveable { mutableStateOf(true) }
+    var drawingsAs by rememberSaveable { mutableStateOf(SketchFormat.Svg) }
     var fileProblems by remember { mutableStateOf(emptyList<FileProblem>()) }
     var showMoveToFolderDialog by remember { mutableStateOf(false) }
 
@@ -211,15 +215,15 @@ fun MainBoardScreen(
         AppLockSession.whenUnlocked {
             val activity = context as? FragmentActivity
             when {
-                viewModel.uiState.value.notes.none { it.note.isLocked } -> viewModel.exportMarkdown(context, uri, withLocked = true, withPictures = exportsPictures)
-                activity == null || !BiometricHelper.canAuthenticate(context) -> viewModel.exportMarkdown(context, uri, withLocked = false, withPictures = exportsPictures)
+                viewModel.uiState.value.notes.none { it.note.isLocked } -> viewModel.exportMarkdown(context, uri, withLocked = true, withPictures = exportsPictures, format = drawingsAs)
+                activity == null || !BiometricHelper.canAuthenticate(context) -> viewModel.exportMarkdown(context, uri, withLocked = false, withPictures = exportsPictures, format = drawingsAs)
                 else -> BiometricHelper.authenticate(
                     activity = activity,
                     title = resources.getString(R.string.export_locked_title),
                     subtitle = resources.getString(R.string.export_locked_reason),
                     requireLockedKey = true,
-                    onSuccess = { viewModel.exportMarkdown(context, uri, withLocked = true, withPictures = exportsPictures) },
-                    onError = { viewModel.exportMarkdown(context, uri, withLocked = false, withPictures = exportsPictures) }
+                    onSuccess = { viewModel.exportMarkdown(context, uri, withLocked = true, withPictures = exportsPictures, format = drawingsAs) },
+                    onError = { viewModel.exportMarkdown(context, uri, withLocked = false, withPictures = exportsPictures, format = drawingsAs) }
                 )
             }
         }
@@ -975,6 +979,10 @@ fun MainBoardScreen(
                             title = stringResource(R.string.with_pictures),
                             checked = exportsPictures
                         ) { exportsPictures = it }
+                        val hasDrawings = remember(uiState.notes) {
+                            uiState.notes.any { note -> note.lines.any { line -> line.picture?.let(Picture::read)?.isSketch == true } }
+                        }
+                        if (exportsPictures && hasDrawings) DrawingFormats(drawingsAs) { drawingsAs = it }
                     }
                     PaperButton(
                         onClick = {

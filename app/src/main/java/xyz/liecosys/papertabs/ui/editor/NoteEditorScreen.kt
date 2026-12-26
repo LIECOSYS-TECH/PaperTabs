@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.sketch.SketchScreen
+import xyz.liecosys.papertabs.ui.pictures.ShareDrawing
+import xyz.liecosys.papertabs.data.sketch.SketchFormat
+import xyz.liecosys.papertabs.data.sketch.Sketch
+import androidx.activity.result.PickVisualMediaRequest
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -320,8 +325,12 @@ fun NoteEditorScreen(
     }
 
     var pictureChoice by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
-    val askPictures: ((Boolean) -> Unit) -> Unit = { action ->
-        if (viewModel.shownPictures().isEmpty()) action(false) else pictureChoice = action
+    var asksFormat by remember { mutableStateOf(false) }
+    var drawingsAs by rememberSaveable { mutableStateOf(SketchFormat.Png) }
+    val askPictures: (Boolean, (Boolean) -> Unit) -> Unit = { canChooseFormat, action ->
+        val shown = viewModel.shownPictures()
+        asksFormat = canChooseFormat && shown.any { it.isSketch }
+        if (shown.isEmpty()) action(false) else pictureChoice = action
     }
     val zipScope = rememberCoroutineScope()
     val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -337,7 +346,8 @@ fun NoteEditorScreen(
                                         viewModel.pictures,
                                         viewModel.suggestedExportBaseName(),
                                         viewModel.uiState.value.title,
-                                        viewModel.exportLines()
+                                        viewModel.exportLines(),
+                                        drawingsAs
                                     )
                                 }
                             }.isSuccess
@@ -375,6 +385,7 @@ fun NoteEditorScreen(
             if (event == Lifecycle.Event.ON_START) viewModel.closeIfExpired()
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 viewModel.sortTicked()
+                viewModel.draftSketch()
                 viewModel.flushSave()
             }
             if (event == Lifecycle.Event.ON_PAUSE && linesController.isTyping) linesController.keep()
@@ -555,6 +566,11 @@ fun NoteEditorScreen(
         linesController.showKeyboard = { softKeyboard?.show() }
         linesController.clearTyping = { typing.clearFocus() }
     }
+    SideEffect { linesController.onUnreadable = { didNotWork(R.string.board_unreadable) } }
+    var sharedSketch by remember { mutableStateOf<Sketch?>(null) }
+    val sketchPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.importSketchPhoto(context, uri)
+    }
     var showAddPicture by remember { mutableStateOf(false) }
     var addingAt by rememberSaveable { mutableStateOf<Long?>(null) }
     var dropped by remember { mutableStateOf<List<android.net.Uri>?>(null) }
@@ -635,9 +651,11 @@ fun NoteEditorScreen(
                 target = dropTarget
             )
     ) {
+    val isCovered = canUse && (linesController.viewing != null || viewModel.sketching != null)
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (isCovered) Modifier.clearAndSetSemantics {} else Modifier)
             .windowInsetsPadding(screenInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .paperPageWidth()
     ) {
@@ -937,11 +955,11 @@ fun NoteEditorScreen(
                 ShareMenuRows(
                     onText = choose {
                         guardLockedExport {
-                            askPictures { withPictures ->
+                            askPictures(true) { withPictures ->
                                 val text = viewModel.written(NoteText.Message)
                                 if (withPictures) {
                                     scope.launch {
-                                        runCatching { NotePngShareHelper.shareWithPictures(context, viewModel.pictures, text, viewModel.shownPictures()) }
+                                        runCatching { NotePngShareHelper.shareWithPictures(context, viewModel.pictures, text, viewModel.shownPictures(), drawingsAs) }
                                             .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
                                     }
                                 } else if (text.isNotEmpty()) {
@@ -959,7 +977,7 @@ fun NoteEditorScreen(
                     },
                     onPicture = choose {
                         guardLockedExport {
-                            askPictures { withPictures ->
+                            askPictures(false) { withPictures ->
                                 val snapshot = NoteWithLines(
                                     note = xyz.liecosys.papertabs.data.local.NoteEntity(
                                         id = uiState.noteId,
@@ -979,7 +997,7 @@ fun NoteEditorScreen(
                     },
                     onMarkdown = choose {
                         guardLockedExport {
-                            askPictures { withPictures ->
+                            askPictures(true) { withPictures ->
                                 AppLockSession.beginBriefExit()
                                 if (withPictures) {
                                     exportZipLauncher.launch("${viewModel.suggestedExportBaseName()}.zip")
@@ -1026,7 +1044,7 @@ fun NoteEditorScreen(
         if (viewing != null && canUse) {
             val pictures by remember(fullState) {
                 derivedStateOf {
-                    fullState.value.lines.mapNotNull { line -> line.picture?.let(Picture::read)?.let { ViewedPicture(line.clientKey, it) } }
+                    fullState.value.lines.mapNotNull { line -> line.picture?.let(Picture::read)?.takeUnless { it.isSketch }?.let { ViewedPicture(line.clientKey, it) } }
                 }
             }
             key(viewing) {
@@ -1054,6 +1072,37 @@ fun NoteEditorScreen(
                         )
                     },
                     onClosed = { linesController.viewing = null }
+                )
+            }
+        }
+        val sketching = viewModel.sketching
+        if (sketching != null && canUse) {
+            key(sketching) {
+                SketchScreen(
+                    session = sketching,
+                    from = { sketching.key?.let { linesController.pictureBounds[it] } },
+                    clipboard = noteClipboard,
+                    onSave = { done -> viewModel.saveSketch(sketching, done) },
+                    onDiscard = { viewModel.discardSketch(sketching) },
+                    onDelete = {
+                        val lineKey = sketching.key
+                        if (lineKey != null) {
+                            viewModel.deleteLine(lineKey)
+                            PaperSonarController.show(
+                                message = resources.getString(R.string.board_deleted),
+                                actionLabel = resources.getString(R.string.undo),
+                                onAction = { viewModel.undo() }
+                            )
+                        }
+                    },
+                    onShare = { sketch -> guardLockedExport { sharedSketch = sketch } },
+                    onAddPhoto = {
+                        leaveAppOnce {
+                            AppLockSession.beginBriefExit()
+                            sketchPhotoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                    },
+                    onClosed = viewModel::closeSketch
                 )
             }
         }
@@ -1132,9 +1181,20 @@ fun NoteEditorScreen(
     }
 
     pictureChoice?.let { action ->
-        PictureChoice(onDismiss = { pictureChoice = null }) { withPictures ->
+        PictureChoice(asksFormat, onDismiss = { pictureChoice = null }) { withPictures, format ->
             pictureChoice = null
+            drawingsAs = format
             action(withPictures)
+        }
+    }
+
+    sharedSketch?.let { sketch ->
+        ShareDrawing(onDismiss = { sharedSketch = null }) { format ->
+            sharedSketch = null
+            scope.launch {
+                runCatching { NotePngShareHelper.shareSketch(context, viewModel.pictures, sketch, format) }
+                    .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
+            }
         }
     }
 
@@ -1183,7 +1243,7 @@ fun NoteEditorScreen(
     }
 
     if (canUse) {
-        AddPicture(showAddPicture, { showAddPicture = false }, dropped, { dropped = null }) { uris, isFull, leftover ->
+        AddPicture(showAddPicture, { showAddPicture = false }, dropped, { dropped = null }, { viewModel.openSketch(null, addingAt) }) { uris, isFull, leftover ->
             viewModel.importPictures(context, uris, isFull, leftover, addingAt)
         }
     }

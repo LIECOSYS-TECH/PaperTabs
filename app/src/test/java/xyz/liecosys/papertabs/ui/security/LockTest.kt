@@ -1,5 +1,9 @@
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.sketch.BLACK_INK
+import xyz.liecosys.papertabs.data.sketch.Ink
+import xyz.liecosys.papertabs.data.sketch.Sketch
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.Looper
@@ -177,6 +181,41 @@ class LockTest {
         assertEquals(0, ran)
         AppLockSession.unlock()
         assertEquals(1, ran)
+    }
+
+    @Test
+    fun aDrawingInALockedNoteSurvivesBeingHidden() {
+        FontStyleStore.setAppLockEnabled(app, false)
+        val repo = app.repository
+        assertEquals(UnsealResult.Ready, LockedNoteVault.unseal(app))
+        val first = Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))
+        val board = repo.pictures.add(Sketch(listOf(first))).write()
+        val id = offMain {
+            repo.createNewNote().also {
+                repo.saveNote(it, "Title", "#CBE1F5", listOf(NoteLineEntity(noteId = it, lineType = NoteLineEntity.TYPE_PICTURE, picture = board)))
+                repo.setLocked(it, true)
+            }
+        }
+        fun opened() = stopAtEnd(NoteEditorViewModel(id, repo)).also { editor ->
+            waitUntil("loaded") { editor.uiState.value.isLoaded }
+            editor.openSketch(editor.uiState.value.lines.first { it.isSketch }.clientKey)
+            waitUntil("board") { editor.sketching != null }
+        }
+        val editor = opened()
+        editor.sketching!!.commit(listOf(first, Ink(2, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 9.0, 80.0, 49.0))))
+        AppLockSession.onBackground()
+        assertNull("nothing of the drawing stays behind", editor.sketching)
+        waitUntil("text dropped") { editor.uiState.value.lines.isEmpty() }
+        waitUntil("sealed") { !LockedNoteVault.isUnsealed() }
+
+        assertEquals(UnsealResult.Ready, LockedNoteVault.unseal(app))
+        val again = opened()
+        val session = again.sketching!!
+        assertEquals(2, session.sketch.items.size)
+        assertTrue(session.isChanged)
+        again.discardSketch(session)
+        val back = Picture.read(again.uiState.value.lines.first { it.isSketch }.picture!!)!!
+        assertEquals(1, repo.pictures.sketch(back)!!.sketch.items.size)
     }
 
     @Test

@@ -181,10 +181,12 @@ internal class EditorLinesController(
     val pictureBounds = HashMap<Long, Rect>()
     var clearTyping: () -> Unit = {}
 
+    var onUnreadable: () -> Unit = {}
+
     fun view(key: Long) {
         viewModel.forgetCursor()
         clearTyping()
-        viewing = key
+        if (viewModel.uiState.value.lines.firstOrNull { it.clientKey == key }?.isSketch == true) viewModel.openSketch(key) { onUnreadable() } else viewing = key
     }
 
     val store get() = viewModel.pictures
@@ -610,7 +612,8 @@ private fun LazyItemScope.EditorLineRow(
         val drawn = field.layout ?: return@LaunchedEffect
         if (match.end <= drawn.layoutInput.text.length) reveal.bringIntoView(drawn.getBoundingBox(match.start))
     }
-    val openPicture = stringResource(R.string.open_picture)
+    val isSketch = remember(line.picture) { line.isSketch }
+    val openPicture = stringResource(if (isSketch) R.string.open_drawing else R.string.open_picture)
     val openWords = spans.map { stringResource(R.string.open_named, it.text) }
     val canMove = !isOnlyLine
     val moveUp = stringResource(R.string.move_up)
@@ -734,7 +737,7 @@ private fun LazyItemScope.EditorLineRow(
                 ) {
                     MorphIcon(
                         icon = PaperIcons.MorphDrag,
-                        contentDescription = stringResource(if (line.isPicture) R.string.reorder_picture else R.string.reorder_line),
+                        contentDescription = stringResource(if (isSketch) R.string.reorder_drawing else if (line.isPicture) R.string.reorder_picture else R.string.reorder_line),
                         tint = if (isDragging) PaperPalette.PrimaryInk else PaperPalette.MutedOliveTaupe,
                         modifier = Modifier.size(PaperTokens.IconMedium)
                     )
@@ -756,7 +759,7 @@ private fun PictureTile(written: String, key: Long, controller: EditorLinesContr
     }
     val side = LocalWindowInfo.current.containerSize.width
     val loaded = rememberPicture(controller.store, picture, side)
-    val description = stringResource(R.string.picture)
+    val description = stringResource(if (picture.isSketch) R.string.drawing_board else R.string.picture)
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
@@ -773,7 +776,7 @@ private fun PictureTile(written: String, key: Long, controller: EditorLinesContr
             if (bitmap != null) {
                 Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
             } else if (loaded.isMissing) {
-                Text(stringResource(R.string.picture_unreadable), modifier = Modifier.padding(12.dp))
+                Text(stringResource(if (picture.isSketch) R.string.board_unreadable else R.string.picture_unreadable), modifier = Modifier.padding(12.dp))
             }
         }
     }

@@ -181,7 +181,7 @@ internal fun EditorToolbar(
                     state = lineType?.let { stringResource(lineTypeName(it)) },
                     clickLabel = stringResource(R.string.change)
                 )
-                Tool(PaperIcons.MorphPicture, stringResource(R.string.add_picture), actions.addPicture)
+                Tool(PaperIcons.MorphPicture, stringResource(R.string.add_to_note), actions.addPicture)
                 Tool(PaperIcons.MorphPalette, stringResource(R.string.color), actions.showColors, isOn = showsColors)
                 Tool(
                     icon = if (state.reminderAt != null) PaperIcons.MorphBellActive else PaperIcons.MorphBell,

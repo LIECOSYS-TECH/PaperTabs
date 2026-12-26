@@ -32,6 +32,20 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Location and camera details are removed.** Pictures are made smaller by default, and PNG stays PNG. Full quality is a setting you turn on.
 - **On the board and widgets** a mark shows that a note has pictures. Showing the picture itself is a separate setting for each, and locked notes never show one.
 
+### Drawing board
+
+- **A drawing board is its own line in a note.** Tap it to draw on the full screen.
+- **Room without edges:** zoom far in, draw there, zoom out again. Lines and text stay sharp and everything stays where it was. The closest view is more than 100,000 times nearer than the farthest.
+- **Draw roughly and hold:** the line becomes a straight line, an arrow (single, double or curved), a circle, box, diamond, triangle, polygon, star, speech bubble, cloud or cylinder. One undo brings your own line back.
+- **Arrows stick to shapes** and follow them when you move them.
+- **Text anywhere,** and labels inside shapes that move along.
+- **Select** by tapping or drawing around things, then move, resize, color, fill, copy, paste, duplicate or delete them, also from one board to another.
+- **Pen, highlighter and eraser** with their own sizes, solid, dashed or dotted lines, and pictures on the board.
+- **Dots, lines, squares or plain paper,** in light and dark.
+- **Show everything** with one tap, and save spots to come back to.
+- **Share a drawing** as SVG, PDF or PNG.
+- **Encrypted like your text,** and a second time in a locked note. If you leave the app while drawing, an encrypted draft is kept.
+
 ### Organize
 
 - **Folders in two levels,** with encrypted names, in the order you drag them to.
@@ -81,11 +95,11 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 ### Back up and share
 
-- **Encrypted backups** (`.ptabs`) of your notes, pictures, folders and settings, protected by a passphrase. Each backup asks: with pictures (up to 2 GB of them) or text only. Each one is checked. Backups from older versions still open. Notes in Trash are not included.
+- **Encrypted backups** (`.ptabs`) of your notes, pictures, drawings, folders and settings, protected by a passphrase. Each backup asks: with pictures and drawings (up to 2 GB of them) or text only. Each one is checked. Backups from older versions still open. Notes in Trash are not included.
 - **Strong passphrases:** PaperTabs can suggest one, and refuses those that are easy to guess.
 - **A reminder to back up,** every week or month if you like, as a small card on the board.
 - **Look before you restore:** PaperTabs shows what is in a backup and can add only what's missing, even if you edited or renamed something since. It never lowers the protection on your phone, and locked notes stay locked.
-- **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders. A note with pictures asks whether to take them along.
+- **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders. A note with pictures or drawings asks whether to take them along, and drawings can go as SVG, PDF or PNG.
 - **Share** a note as text or as a picture (PNG) that looks like the note, or copy it as text.
 - **Clear all data** erases everything PaperTabs keeps on your phone, after offering a backup and a clear confirmation.
 
@@ -113,7 +127,11 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 
 - The interface is English only; strings are not yet translatable.
 - The number of notes, folders and lines, and roughly how long each text is, can be seen in the database without decrypting it. Everything else about a note is encrypted. See [SECURITY.md](SECURITY.md).
-- Exports and shares, pictures included, are not encrypted; only .ptabs backups are.
+- Exports and shares, pictures and drawings included, are not encrypted; only .ptabs backups are.
+- Search and Find in note do not look at text on a drawing board.
+- A shape is guessed from your line, and the guess can be wrong.
+- PDF and PNG do not keep the finest details of a drawing that was zoomed in very far. SVG keeps more, but not every app can show it.
+- What you copy on a drawing board is forgotten when you leave the app.
 - A moving picture (GIF) keeps its first frame.
 
 ## Permissions

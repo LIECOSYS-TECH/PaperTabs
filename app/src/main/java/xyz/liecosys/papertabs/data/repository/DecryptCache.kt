@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import xyz.liecosys.papertabs.data.local.DetailCache
 import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
+import xyz.liecosys.papertabs.data.sketch.SketchClipboard
 
 object DecryptCache {
     internal const val LONGEST_VALUE = 16_384
@@ -34,6 +35,7 @@ object DecryptCache {
         synchronized(cache) { cache.evictAll() }
         DetailCache.clear()
         PictureBitmaps.clear()
+        SketchClipboard.clear()
         board.clear()
         trash.clear()
     }

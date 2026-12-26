@@ -188,7 +188,7 @@ private fun TrashedPicture(picture: Picture) {
     val bitmap = rememberPicture(store, picture, TRASHED_PICTURE_SIDE).bitmap ?: return
     Image(
         bitmap = bitmap.asImageBitmap(),
-        contentDescription = stringResource(R.string.picture),
+        contentDescription = stringResource(if (picture.isSketch) R.string.drawing_board else R.string.picture),
         contentScale = ContentScale.Fit,
         modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(PaperTokens.CornerSmall))
     )

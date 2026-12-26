@@ -118,7 +118,8 @@ object BackupCryptoManager {
     private const val TAG_BITS = 128
 
     private const val EXPECTED_FORMAT = "papertabs-offline-backup"
-    private const val CURRENT_VERSION = 5
+    private const val CURRENT_VERSION = 6
+    private const val VERSION_WITHOUT_DRAWINGS = 5
     private const val VERSION_WITHOUT_PICTURES = 4
     private const val LENGTH_LEN = 4
     private const val MOST_PICTURES = 100_000
@@ -230,7 +231,8 @@ object BackupCryptoManager {
         val included = blobs.mapTo(HashSet()) { it.blob }
         val jsonRoot = JSONObject().apply {
             put("format", EXPECTED_FORMAT)
-            put("version", if (blobs.isEmpty()) VERSION_WITHOUT_PICTURES else CURRENT_VERSION)
+            val hasDrawings = blobs.isNotEmpty() && notes.any { item -> item.lines.any { line -> line.picture?.let(Picture::read)?.isSketch == true } }
+            put("version", if (blobs.isEmpty()) VERSION_WITHOUT_PICTURES else if (hasDrawings) CURRENT_VERSION else VERSION_WITHOUT_DRAWINGS)
             put("exportedAt", System.currentTimeMillis())
             val arr = JSONArray()
             notes.forEach { item ->

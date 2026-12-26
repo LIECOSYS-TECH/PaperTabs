@@ -219,7 +219,7 @@ class PictureScreenTest {
     @Test
     fun theToolbarOffersEveryWayToAddOne() {
         open()
-        press("Add picture")
+        press("Add picture or drawing")
         listOf("From gallery", "Take a photo", "Paste a picture").forEach { label ->
             waitUntil(label, runTimers = true) {
                 rule.waitForIdle()

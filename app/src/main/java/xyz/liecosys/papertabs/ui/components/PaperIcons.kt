@@ -3,6 +3,8 @@ package xyz.liecosys.papertabs.ui.components
 
 import kotlin.math.sin
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.PI
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -1302,12 +1304,39 @@ object PaperIcons {
     }
 
     private val page = arrayOf(
-        listOf(14f to 2f, 6f to 2f, 4.6f to 2.6f, 4f to 4f, 4f to 20f, 4.6f to 21.4f, 6f to 22f, 18f to 22f, 19.4f to 21.4f, 20f to 20f, 20f to 8f, 14f to 2f),
-        listOf(14f to 2f, 14f to 8f, 20f to 8f)
+        soft(2f, 14f to 2f, 4f to 2f, 4f to 22f, 20f to 22f, 20f to 8f) + (14f to 2f),
+        soft(1f, 14f to 2f, 14f to 8f, 20f to 8f)
     )
 
-    private fun box(left: Float, top: Float, right: Float, bottom: Float) =
-        listOf(left to top, right to top, right to bottom, left to bottom, left to top)
+    private fun soft(radius: Float, vararg corners: Pair<Float, Float>): List<Pair<Float, Float>> {
+        val isClosed = corners.first() == corners.last()
+        val points = if (isClosed) corners.dropLast(1) else corners.toList()
+        val line = points.indices.flatMap { i ->
+            if (!isClosed && (i == 0 || i == points.lastIndex)) return@flatMap listOf(points[i])
+            val (x, y) = points[i]
+            val before = points[(i + points.size - 1) % points.size]
+            val after = points[(i + 1) % points.size]
+            fun toward(other: Pair<Float, Float>): Pair<Float, Float> {
+                val length = hypot(other.first - x, other.second - y)
+                val share = min(radius, length / 2) / length
+                return x + (other.first - x) * share to y + (other.second - y) * share
+            }
+            val from = toward(before)
+            val to = toward(after)
+            (0..6).map { step ->
+                val at = step / 6f
+                val a = (1 - at) * (1 - at)
+                val b = 1.17f * at * (1 - at)
+                val c = at * at
+                val sum = a + b + c
+                (a * from.first + b * x + c * to.first) / sum to (a * from.second + b * y + c * to.second) / sum
+            }
+        }
+        return if (isClosed) line + line.first() else line
+    }
+
+    private fun box(left: Float, top: Float, right: Float, bottom: Float, radius: Float = 2f) =
+        soft(radius, left to top, right to top, right to bottom, left to bottom, left to top)
 
     val MorphMore: MorphIconData by lazy { strokes("More", ring(12f, 5f, 0.7f), ring(12f, 12f, 0.7f), ring(12f, 19f, 0.7f)) }
 
@@ -1325,7 +1354,7 @@ object PaperIcons {
     }
 
     val MorphGrid: MorphIconData by lazy {
-        strokes("Grid", box(3f, 3f, 10f, 10f), box(14f, 3f, 21f, 10f), box(14f, 14f, 21f, 21f), box(3f, 14f, 10f, 21f))
+        strokes("Grid", box(3f, 3f, 10f, 10f, 1f), box(14f, 3f, 21f, 10f, 1f), box(14f, 14f, 21f, 21f, 1f), box(3f, 14f, 10f, 21f, 1f))
     }
 
     val MorphDrag: MorphIconData by lazy {
@@ -1346,41 +1375,132 @@ object PaperIcons {
     }
 
     val MorphSubfolder: MorphIconData by lazy {
-        strokes("Subfolder", listOf(5f to 4f, 5f to 12f, 6f to 14f, 8f to 15f, 19f to 15f), listOf(15f to 11f, 19f to 15f, 15f to 19f))
+        strokes("Subfolder", soft(4f, 5f to 4f, 5f to 15f, 19f to 15f), listOf(15f to 11f, 19f to 15f, 15f to 19f))
     }
 
     val MorphPalette: MorphIconData by lazy {
         strokes(
             "Palette",
-            (0..34).map { step ->
-                val angle = step * 1.72 * PI / 34 + 0.62
-                (12 + 9.5 * cos(angle)).toFloat() to (12 + 9.5 * sin(angle)).toFloat()
-            } + listOf(21f to 13.6f, 19f to 15f, 16.4f to 15f, 15f to 16.2f, 15.4f to 18f, 16f to 19.2f, 15.4f to 20.6f),
-            dot(8f, 8.5f),
-            dot(12.5f, 6.5f),
-            dot(16.5f, 9f),
-            dot(6.8f, 13f)
+            listOf(
+                12f to 22f, 10.44f to 21.88f, 8.91f to 21.51f, 7.46f to 20.91f, 6.12f to 20.09f, 4.93f to 19.07f, 3.91f to 17.88f, 3.09f to 16.54f, 2.49f to 15.09f,
+                2.12f to 13.56f, 2f to 12f, 2.12f to 10.44f, 2.49f to 8.91f, 3.09f to 7.46f, 3.91f to 6.12f, 4.93f to 4.93f, 6.12f to 3.91f, 7.46f to 3.09f,
+                8.91f to 2.49f, 10.44f to 2.12f, 12f to 2f, 13.56f to 2.11f, 15.09f to 2.44f, 16.54f to 2.98f, 17.88f to 3.72f, 19.07f to 4.64f, 20.09f to 5.71f,
+                20.91f to 6.91f, 21.51f to 8.22f, 21.88f to 9.59f, 22f to 11f, 21.87f to 12.11f, 21.5f to 13.17f, 20.91f to 14.12f, 20.12f to 14.91f, 19.17f to 15.5f,
+                18.11f to 15.87f, 17f to 16f, 14.75f to 16f, 14.12f to 16.12f, 13.57f to 16.46f, 13.18f to 16.97f, 13.01f to 17.59f, 13.07f to 18.23f, 13.35f to 18.8f,
+                13.65f to 19.2f, 13.93f to 19.77f, 13.99f to 20.41f, 13.82f to 21.03f, 13.43f to 21.54f, 12.88f to 21.88f, 12.25f to 22f, 12f to 22f
+            ),
+            dot(8.5f, 7.5f),
+            dot(13.5f, 6.5f),
+            dot(17.5f, 10.5f),
+            dot(6.5f, 12.5f)
         )
     }
 
     val MorphPicture: MorphIconData by lazy {
-        strokes("Picture", box(3f, 3f, 21f, 21f), ring(8.5f, 8.5f, 1.6f), listOf(21f to 15f, 16f to 10f, 5f to 21f))
+        strokes(
+            "Picture",
+            box(3f, 3f, 21f, 21f),
+            ring(9f, 9f, 2f),
+            soft(2.4f, 21f to 15f, 16.5f to 10.5f, 6f to 21f)
+        )
     }
 
     val MorphPage: MorphIconData by lazy { strokes("Page", *page) }
 
     val MorphCamera: MorphIconData by lazy {
-        strokes("Camera", listOf(3f to 8f, 7f to 8f, 9f to 5f, 15f to 5f, 17f to 8f, 21f to 8f, 21f to 19f, 3f to 19f, 3f to 8f), ring(12f, 13f, 3.5f))
+        strokes(
+            "Camera",
+            soft(2f, 2f to 7f, 7f to 7f, 9.5f to 4f, 14.5f to 4f, 17f to 7f, 22f to 7f, 22f to 20f, 2f to 20f, 2f to 7f),
+            ring(12f, 13f, 3f)
+        )
     }
 
-    val MorphCrop: MorphIconData by lazy { strokes("Crop", listOf(7f to 3f, 7f to 17f, 21f to 17f), listOf(3f to 7f, 17f to 7f, 17f to 21f)) }
+    val MorphCrop: MorphIconData by lazy {
+        strokes(
+            "Crop",
+            soft(2f, 6f to 2f, 6f to 18f, 22f to 18f),
+            soft(2f, 18f to 22f, 18f to 6f, 2f to 6f)
+        )
+    }
 
     val MorphEraser: MorphIconData by lazy {
-        strokes("Eraser", listOf(8f to 20f, 3f to 15f, 14f to 4f, 21f to 11f, 12f to 20f, 8f to 20f), listOf(8.5f to 9.5f, 15.5f to 16.5f), listOf(12f to 20f, 21f to 20f))
+        strokes(
+            "Eraser",
+            soft(2.6f, 7f to 21f, 1f to 15f, 14f to 2f, 23f to 11f, 13f to 21f),
+            listOf(22f to 21f, 7f to 21f),
+            listOf(5f to 11f, 14f to 20f)
+        )
     }
 
     val MorphHighlighter: MorphIconData by lazy {
-        strokes("Highlighter", listOf(9f to 11f, 16f to 4f, 20f to 8f, 13f to 15f, 9f to 11f), listOf(9f to 11f, 7f to 15f, 9f to 17f, 13f to 15f), listOf(7f to 15f, 4f to 18f), listOf(4f to 21f, 20f to 21f))
+        strokes(
+            "Highlighter",
+            listOf(9f to 11f, 3f to 17f, 3f to 20f, 12f to 20f, 15f to 17f),
+            soft(2.2f, 22f to 12f, 16f to 18f, 8f to 10f, 14f to 4f)
+        )
+    }
+
+    val MorphPointer: MorphIconData by lazy {
+        strokes(
+            "Pointer",
+            soft(1.4f, 3.2f to 3.2f, 10.8f to 22f, 13.6f to 13.6f, 22f to 10.8f, 3.2f to 3.2f)
+        )
+    }
+
+    val MorphLetter: MorphIconData by lazy {
+        strokes(
+            "Letter",
+            soft(1f, 4f to 7f, 4f to 4f, 20f to 4f, 20f to 7f),
+            listOf(9f to 20f, 15f to 20f),
+            listOf(12f to 4f, 12f to 20f)
+        )
+    }
+
+    val MorphSpot: MorphIconData by lazy {
+        strokes(
+            "Spot",
+            listOf(4f to 10f, 4.15f to 8.44f, 4.61f to 6.94f, 5.35f to 5.56f, 6.34f to 4.34f, 7.56f to 3.35f, 8.94f to 2.61f, 10.44f to 2.15f, 12f to 2f, 13.56f to 2.15f, 15.06f to 2.61f, 16.44f to 3.35f, 17.66f to 4.34f, 18.65f to 5.56f, 19.39f to 6.94f, 19.85f to 8.44f, 20f to 10f, 19.76f to 11.87f, 19.11f to 13.72f, 18.15f to 15.5f, 17f to 17.17f, 15.76f to 18.68f, 14.54f to 19.98f, 13.45f to 21.04f, 12.6f to 21.8f, 12f to 22f, 11.4f to 21.8f, 10.55f to 21.04f, 9.46f to 19.98f, 8.24f to 18.68f, 7f to 17.17f, 5.85f to 15.5f, 4.89f to 13.72f, 4.24f to 11.87f, 4f to 10f),
+            ring(12f, 10f, 3f)
+        )
+    }
+
+    val MorphShowAll: MorphIconData by lazy {
+        strokes(
+            "ShowAll",
+            soft(2f, 3f to 8f, 3f to 3f, 8f to 3f),
+            soft(2f, 16f to 3f, 21f to 3f, 21f to 8f),
+            soft(2f, 21f to 16f, 21f to 21f, 16f to 21f),
+            soft(2f, 8f to 21f, 3f to 21f, 3f to 16f)
+        )
+    }
+
+    val MorphLineSolid: MorphIconData by lazy { strokes("LineSolid", listOf(4f to 12f, 9f to 12f), listOf(9f to 12f, 15f to 12f), listOf(15f to 12f, 20f to 12f)) }
+
+    val MorphLineDashed: MorphIconData by lazy { strokes("LineDashed", listOf(3f to 12f, 6.5f to 12f), listOf(10.2f to 12f, 13.8f to 12f), listOf(17.5f to 12f, 21f to 12f)) }
+
+    val MorphLineDotted: MorphIconData by lazy { strokes("LineDotted", ring(5f, 12f, 0.6f), ring(12f, 12f, 0.6f), ring(19f, 12f, 0.6f)) }
+
+    val MorphDrop: MorphIconData by lazy {
+        strokes(
+            "Drop",
+            listOf(12f to 22f, 13.37f to 21.87f, 14.68f to 21.47f, 15.89f to 20.82f, 16.95f to 19.95f, 17.82f to 18.89f, 18.47f to 17.68f, 18.87f to 16.37f, 19f to 15f, 18.88f to 13.81f, 18.52f to 12.66f, 17.92f to 11.55f, 17.08f to 10.49f, 16f to 9.5f, 14.86f to 8.45f, 13.87f to 7.24f, 13.05f to 5.91f, 12.42f to 4.48f, 12f to 3f, 11.58f to 4.48f, 10.95f to 5.91f, 10.13f to 7.24f, 9.14f to 8.45f, 8f to 9.5f, 6.92f to 10.49f, 6.08f to 11.55f, 5.48f to 12.66f, 5.12f to 13.81f, 5f to 15f, 5.13f to 16.37f, 5.53f to 17.68f, 6.18f to 18.89f, 7.05f to 19.95f, 8.11f to 20.82f, 9.32f to 21.47f, 10.63f to 21.87f, 12f to 22f)
+        )
+    }
+
+    val MorphClipboard: MorphIconData by lazy {
+        strokes(
+            "Clipboard",
+            box(8f, 2f, 16f, 6f, 1f),
+            soft(2f, 16f to 4f, 20f to 4f, 20f to 22f, 4f to 22f, 4f to 4f, 8f to 4f)
+        )
+    }
+
+    val MorphSketch: MorphIconData by lazy {
+        strokes(
+            "Sketch",
+            box(3f, 3f, 21f, 21f),
+            listOf(7f to 15f, 7.49f to 12.42f, 8.07f to 10.64f, 8.72f to 9.62f, 9.41f to 9.3f, 10.13f to 9.62f, 10.83f to 10.54f, 11.5f to 12f, 12.2f to 13.46f, 12.98f to 14.38f, 13.82f to 14.7f, 14.68f to 14.38f, 15.52f to 13.36f, 16.3f to 11.58f, 17f to 9f)
+        )
     }
 
     val MorphTextPage: MorphIconData by lazy {
@@ -1390,14 +1510,19 @@ object PaperIcons {
     val MorphImport: MorphIconData by lazy {
         strokes(
             "Import",
-            listOf(3f to 14f, 3f to 19f, 3.6f to 20.4f, 5f to 21f, 19f to 21f, 20.4f to 20.4f, 21f to 19f, 21f to 14f),
+            soft(2f, 3f to 14f, 3f to 21f, 21f to 21f, 21f to 14f),
             listOf(12f to 3f, 12f to 15f),
             listOf(7f to 10f, 12f to 15f, 17f to 10f)
         )
     }
 
     val MorphBackup: MorphIconData by lazy {
-        strokes("Backup", box(2f, 3f, 22f, 8f), listOf(4f to 8f, 4f to 21f, 20f to 21f, 20f to 8f), listOf(10f to 12f, 14f to 12f))
+        strokes(
+            "Backup",
+            box(2f, 3f, 22f, 8f, 1f),
+            soft(2f, 4f to 8f, 4f to 21f, 20f to 21f, 20f to 8f),
+            listOf(10f to 12f, 14f to 12f)
+        )
     }
 
     val MorphStorage: MorphIconData by lazy {

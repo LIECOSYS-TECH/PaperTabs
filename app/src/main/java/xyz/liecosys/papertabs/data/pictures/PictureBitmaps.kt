@@ -12,6 +12,8 @@ import android.graphics.PorterDuffXfermode
 import android.util.LruCache
 import kotlin.math.max
 import kotlin.math.roundToInt
+import xyz.liecosys.papertabs.data.sketch.SketchPicture
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 object PictureBitmaps {
     private const val CACHE_BYTES = 48 * 1024 * 1024
@@ -21,16 +23,22 @@ object PictureBitmaps {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
 
-    private fun key(picture: Picture, side: Int) = "${picture.blob}:$side:${picture.write().hashCode()}"
+    private fun key(picture: Picture, side: Int, isDark: Boolean) =
+        "${picture.blob}:$side:${picture.write().hashCode()}${if (picture.isSketch) ":$isDark:${FontStyleStore.currentStyle.value}" else ""}"
 
-    fun ready(picture: Picture, side: Int): Bitmap? = synchronized(cache) { cache.get(key(picture, side)) }
+    fun ready(picture: Picture, side: Int, isDark: Boolean = false): Bitmap? = synchronized(cache) { cache.get(key(picture, side, isDark)) }
 
-    fun load(store: PictureStore, picture: Picture, side: Int): Bitmap? {
-        ready(picture, side)?.let { return it }
+    fun load(store: PictureStore, picture: Picture, side: Int, isDark: Boolean = false): Bitmap? {
+        ready(picture, side, isDark)?.let { return it }
+        if (picture.isSketch) {
+            val sketch = store.sketch(picture)?.sketch ?: return null
+            return runCatching { SketchPicture.drawn(store.context, sketch, side, isDark) }.getOrNull()
+                ?.also { synchronized(cache) { cache.put(key(picture, side, isDark), it) } }
+        }
         val bytes = store.read(picture) ?: return null
         val shown = runCatching { render(bytes, picture, side) }.getOrNull()
         bytes.fill(0)
-        if (shown != null) synchronized(cache) { cache.put(key(picture, side), shown) }
+        if (shown != null) synchronized(cache) { cache.put(key(picture, side, isDark), shown) }
         return shown
     }
 

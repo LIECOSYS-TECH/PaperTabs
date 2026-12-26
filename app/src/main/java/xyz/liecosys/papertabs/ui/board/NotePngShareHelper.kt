@@ -7,6 +7,8 @@ import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
 import xyz.liecosys.papertabs.data.pictures.PictureImport
 import xyz.liecosys.papertabs.data.pictures.PictureStore
+import xyz.liecosys.papertabs.data.sketch.Sketch
+import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.ui.components.leaveAppOnce
 import xyz.liecosys.papertabs.ui.components.brandDrawn
 import android.content.ClipData
@@ -69,13 +71,13 @@ object NotePngShareHelper {
         }
     }
 
-    internal suspend fun shareWithPictures(context: Context, store: PictureStore, text: String, pictures: List<Picture>) {
+    internal suspend fun shareWithPictures(context: Context, store: PictureStore, text: String, pictures: List<Picture>, format: SketchFormat = SketchFormat.Png) {
         val types = HashSet<String>()
         val files = withContext(Dispatchers.IO) {
             cleanupTempFiles(context)
             val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
             pictures.mapIndexed { index, picture ->
-                val exported = requireNotNull(exportedOf(store, picture))
+                val exported = requireNotNull(exportedOf(store, picture, format))
                 types.add(exported.type)
                 File(dir, "papertabs_picture_${index + 1}.${exported.extension}").also { it.writeBytes(exported.bytes) }
             }
@@ -85,7 +87,7 @@ object NotePngShareHelper {
         val clip = ClipData.newUri(context.contentResolver, title, uris.first())
         uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
         val intent = Intent(Intent.ACTION_SEND_MULTIPLE)
-            .setType(types.singleOrNull() ?: "image/*")
+            .setType(types.singleOrNull() ?: if (types.all { it.startsWith("image/") }) "image/*" else "*/*")
             .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = clip
@@ -99,7 +101,7 @@ object NotePngShareHelper {
             cleanupTempFiles(context)
             val bitmaps = noteWithLines.lines.mapNotNull { line ->
                 val stored = line.picture ?: return@mapNotNull null
-                val shown = store?.let { pictures -> Picture.read(stored)?.let { PictureBitmaps.load(pictures, it, WIDTH) } }
+                val shown = store?.let { pictures -> Picture.read(stored)?.let { PictureBitmaps.load(pictures, it, WIDTH, colors.isDark) } }
                     ?: return@mapNotNull null
                 stored to shown
             }.toMap()
@@ -127,6 +129,15 @@ object NotePngShareHelper {
             File(dir, "papertabs_picture.${exported.extension}").also { it.writeBytes(exported.bytes) } to exported.type
         }
         shareFile(context, file, type, context.getString(R.string.app_name))
+    }
+
+    internal suspend fun shareSketch(context: Context, store: PictureStore, sketch: Sketch, format: SketchFormat) {
+        val file = withContext(Dispatchers.Default) {
+            cleanupTempFiles(context)
+            val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
+            File(dir, "papertabs_drawing.${format.extension}").also { it.writeBytes(exportedOf(store, sketch, format).bytes) }
+        }
+        shareFile(context, file, format.type, context.getString(R.string.app_name))
     }
 
     internal class PictureColors(colorHex: String) {

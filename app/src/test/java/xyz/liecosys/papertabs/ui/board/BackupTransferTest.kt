@@ -1,6 +1,9 @@
 package xyz.liecosys.papertabs.ui.board
 
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.sketch.BLACK_INK
+import xyz.liecosys.papertabs.data.sketch.Ink
+import xyz.liecosys.papertabs.data.sketch.Sketch
 import org.junit.Assert.assertArrayEquals
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
@@ -126,6 +129,21 @@ class BackupTransferTest {
         restore()
         assertArrayEquals(pixels, repo.pictures.read(picturesShown().single()))
         assertEquals(0, open().missing)
+    }
+
+    @Test
+    fun drawingsComeBackFromABackup() {
+        val line = Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))
+        val drawing = repo.pictures.add(Sketch(listOf(line)))
+        val row = NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = drawing.write())
+        val id = offMain { repo.importNotes(listOf(NewNote("Plan", listOf(row))), null).single() }
+        saved()
+        offMain { repo.permanentlyDelete(id) }
+        assertEquals(1, open().missing)
+        restore()
+        val back = picturesShown().single()
+        assertTrue(back.isSketch)
+        assertEquals(line.bounds.width, repo.pictures.sketch(back)!!.sketch.items.single().bounds.width, 0.0)
     }
 
     @Test

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.ui.components.SAVE_FAILED
 import xyz.liecosys.papertabs.ui.components.PaperFolds
 import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
@@ -564,14 +565,14 @@ class MainBoardViewModel(
 
     internal fun fileImport(context: Context) = FileImport.from(context.applicationContext, repository)
 
-    fun exportMarkdown(context: Context, uri: Uri, withLocked: Boolean, withPictures: Boolean = false) {
+    fun exportMarkdown(context: Context, uri: Uri, withLocked: Boolean, withPictures: Boolean = false, format: SketchFormat = SketchFormat.Png) {
         val app = context.applicationContext
         BackupWork.start(app, uri) {
             val progress = ProgressMessage("export-markdown")
             try {
                 val result = withContext(Dispatchers.IO) {
                     val out = app.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")
-                    writeMarkdownZip(repository, out, withLocked, withPictures) { done, total ->
+                    writeMarkdownZip(repository, out, withLocked, withPictures, format) { done, total ->
                         progress.show(text(R.string.exporting_notes, done, total))
                     }
                 }

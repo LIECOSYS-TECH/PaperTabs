@@ -53,6 +53,7 @@ internal fun AddPicture(
     onClose: () -> Unit,
     dropped: List<Uri>?,
     onDroppedTaken: () -> Unit,
+    onSketch: () -> Unit,
     onImport: (List<Uri>, Boolean, File?) -> Unit
 ) {
     val context = LocalContext.current
@@ -79,6 +80,10 @@ internal fun AddPicture(
     }
 
     PaperMenuSheet(expanded = isOpen, onDismissRequest = onClose) {
+        PaperMenuRow(stringResource(R.string.drawing_board), PaperIcons.MorphSketch, onClick = {
+            onClose()
+            onSketch()
+        })
         PaperMenuRow(stringResource(R.string.from_gallery), PaperIcons.MorphPicture, onClick = {
             onClose()
             leaveAppOnce {

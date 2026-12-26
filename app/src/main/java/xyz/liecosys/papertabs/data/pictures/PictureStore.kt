@@ -15,8 +15,13 @@ import javax.crypto.spec.SecretKeySpec
 import org.bouncycastle.crypto.modes.ChaCha20Poly1305
 import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.KeyParameter
+import xyz.liecosys.papertabs.data.sketch.Sketch
+import xyz.liecosys.papertabs.data.sketch.SketchFile
+import xyz.liecosys.papertabs.data.sketch.SketchPicture
+import xyz.liecosys.papertabs.data.sketch.StoredSketch
 
 class PictureStore(context: Context) {
+    internal val context: Context = context.applicationContext
     private val folder = File(context.filesDir, FOLDER)
     private val random = SecureRandom()
 
@@ -51,6 +56,16 @@ class PictureStore(context: Context) {
             key.fill(0)
         }
     }.getOrNull()
+
+    fun add(sketch: Sketch, isDraft: Boolean = false, saved: Sketch? = null): Picture {
+        val (width, height) = SketchPicture.sizeOf(sketch)
+        return add(SketchFile.write(sketch, isDraft, saved), width, height).copy(isSketch = true)
+    }
+
+    fun sketch(picture: Picture): StoredSketch? {
+        val bytes = read(picture) ?: return null
+        return SketchFile.read(bytes).also { bytes.fill(0) }
+    }
 
     fun put(blob: String, from: InputStream, size: Long, sha256: String) {
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("No room for pictures.")

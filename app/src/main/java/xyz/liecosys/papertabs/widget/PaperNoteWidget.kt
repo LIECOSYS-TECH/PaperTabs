@@ -232,15 +232,16 @@ private fun linePictures(
     return buildList {
         for ((index, line) in lines.withIndex()) {
             if (line.picture != null) {
+                val shown = Picture.read(line.picture)
                 val image = if (showsPictures && images < PICTURES_SHOWN) {
-                    Picture.read(line.picture)?.let { PictureBitmaps.load(PictureStore(context), it, PICTURE_SIDE) }
+                    shown?.let { PictureBitmaps.load(PictureStore(context), it, PICTURE_SIDE) }
                 } else {
                     null
                 }
                 if (image != null) images++
                 val mark = WidgetTextRenderer.draw(
                     context,
-                    "\u25A3 " + context.getString(R.string.picture),
+                    "\u25A3 " + context.getString(if (shown?.isSketch == true) R.string.drawing_board else R.string.picture),
                     TextLook(13.5f, ink.quiet, widthDp, maxLines = 1)
                 )
                 add(LinePicture(line, isBox = false, isChecked = false, picture = mark, image = image))

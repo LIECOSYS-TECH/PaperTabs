@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.ui.editor.MarkedLine
 import xyz.liecosys.papertabs.ui.editor.NoteText
 import xyz.liecosys.papertabs.ui.editor.safeFileName
@@ -21,6 +22,7 @@ internal suspend fun writeMarkdownZip(
     out: OutputStream,
     withLocked: Boolean,
     withPictures: Boolean = false,
+    format: SketchFormat = SketchFormat.Png,
     onProgress: (Int, Int) -> Unit
 ): MarkdownExport = withContext(Dispatchers.IO) {
     val notes = repository.getAllNotesOnce()
@@ -52,7 +54,7 @@ internal suspend fun writeMarkdownZip(
                 .map { if (it == 1) "$base.md" else "${base}_$it.md" }
                 .first { used.add(it.lowercase()) }
             if (withPictures) {
-                writeNoteWithPictures(zip, repository.pictures, name.removeSuffix(".md"), item.note.title, item.sortedLines())
+                writeNoteWithPictures(zip, repository.pictures, name.removeSuffix(".md"), item.note.title, item.sortedLines(), format)
             } else {
                 val lines = item.sortedLines().filter { it.lineType != NoteLineEntity.TYPE_PICTURE }
                     .map { MarkedLine(it.lineType, it.text, it.isChecked) }

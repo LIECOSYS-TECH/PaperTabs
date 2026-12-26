@@ -1,12 +1,19 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import xyz.liecosys.papertabs.data.pictures.Picture
 import android.content.Context
 import android.net.Uri
 import java.io.File
 import xyz.liecosys.papertabs.data.pictures.PictureImport
 import xyz.liecosys.papertabs.data.pictures.PictureStore
+import xyz.liecosys.papertabs.data.sketch.Sketch
+import xyz.liecosys.papertabs.data.sketch.SketchImage
+import xyz.liecosys.papertabs.data.sketch.StoredSketch
+import xyz.liecosys.papertabs.ui.sketch.SketchSession
 import xyz.liecosys.papertabs.data.local.newUuid
 import xyz.liecosys.papertabs.ui.components.plainError
 import android.os.SystemClock
@@ -80,6 +87,9 @@ data class EditableLine(
 ) {
     val isPicture: Boolean
         get() = picture != null
+
+    val isSketch: Boolean
+        get() = picture?.let(Picture::read)?.isSketch == true
 
     val isEmpty: Boolean
         get() = picture == null && text.isBlank()
@@ -422,6 +432,8 @@ class NoteEditorViewModel(
         val state = _uiState.value
         if (state.requiresUnlock) return true
         if (!state.isLocked || !canEdit) return false
+        draftSketch(isHiding = true)
+        sketching = null
         _uiState.update { it.copy(requiresUnlock = true) }
         repository.saves.begin()
         flushScope.launch {
@@ -983,8 +995,8 @@ class NoteEditorViewModel(
         markDirty()
     }
 
-    fun addPictures(added: List<String>, atKey: Long?) {
-        if (!canEdit || added.isEmpty()) return
+    fun addPictures(added: List<String>, atKey: Long?): Long? {
+        if (!canEdit || added.isEmpty()) return null
         val lines = _uiState.value.lines
         val at = lines.indexOfFirst { it.clientKey == atKey }
         val from = when {
@@ -995,13 +1007,113 @@ class NoteEditorViewModel(
         val rows = lines.toMutableList()
         rows.addAll(from, added.map { EditableLine(clientKey = allocateKey(), lineType = NoteLineEntity.TYPE_PICTURE, picture = it) })
         if (rows.getOrNull(from + added.size)?.isPicture != false) rows.add(from + added.size, EditableLine(clientKey = allocateKey()))
-        if (!fits(rows)) return
+        if (!fits(rows)) return null
         pushUndoSnapshot()
         _uiState.update { it.copy(lines = rows) }
         flushSave()
+        return rows[from].clientKey
     }
 
     val pictures: PictureStore get() = repository.pictures
+
+    internal var sketching by mutableStateOf<SketchSession?>(null)
+        private set
+
+    internal fun openSketch(clientKey: Long?, at: Long? = null, onProblem: () -> Unit = {}) {
+        if (!canEdit || sketching != null) return
+        if (clientKey == null) {
+            sketching = SketchSession(null, StoredSketch(Sketch(), false, null), null, at)
+            return
+        }
+        val written = line(clientKey)?.picture ?: return
+        viewModelScope.launch {
+            val stored = withContext(Dispatchers.Default) { Picture.read(written)?.let(repository.pictures::sketch) }
+            if (stored == null) onProblem() else if (canEdit && sketching == null) sketching = SketchSession(clientKey, stored, written)
+        }
+    }
+
+    internal fun closeSketch() {
+        sketching = null
+    }
+
+    private fun putSketch(session: SketchSession, picture: Picture) {
+        val key = session.key?.takeIf { line(it) != null }
+        if (key == null) {
+            session.key = addPictures(listOf(picture.write()), session.at)
+            session.hasSnapshot = true
+            return
+        }
+        if (!session.hasSnapshot) pushUndoSnapshot()
+        session.hasSnapshot = true
+        replacePicture(key, picture.write())
+    }
+
+    private fun replacePicture(key: Long, next: String) {
+        rewrite(key) { it.copy(picture = next) }
+        flushSave()
+    }
+
+    internal fun saveSketch(session: SketchSession, onDone: (Boolean) -> Unit) {
+        if (session.isSaving) return
+        session.isSaving = true
+        repository.saves.begin()
+        viewModelScope.launch {
+            try {
+                val picture = runCatching { withContext(Dispatchers.IO) { repository.pictures.add(session.sketch) } }.getOrNull()
+                val worked = picture != null && canEdit
+                if (picture != null && worked) putSketch(session, picture)
+                session.isSaving = false
+                onDone(worked)
+            } finally {
+                repository.saves.end()
+            }
+        }
+    }
+
+    internal fun draftSketch(isHiding: Boolean = false) {
+        val session = sketching ?: return
+        if (!canEdit || session.isSaving && !isHiding) return
+        session.finishTyping()
+        if (!session.isSaving && (!session.isChanged || session.sketch === session.drafted)) return
+        if (session.isNew && session.drafted == null && session.sketch.isEmpty) return
+        val before = session.saved.takeUnless { session.isNew || session.isSaving }
+        val picture = runCatching { repository.pictures.add(session.sketch, isDraft = !session.isSaving, saved = before) }.getOrNull() ?: return
+        session.drafted = session.sketch
+        putSketch(session, picture)
+    }
+
+    internal fun discardSketch(session: SketchSession) {
+        if (session.drafted == null || !canEdit) return
+        val key = session.key?.takeIf { line(it) != null } ?: return
+        if (session.isNew) return deleteLine(key)
+        val before = session.origin?.takeIf { written ->
+            Picture.read(written)?.let { repository.pictures.file(it.blob).exists() } == true && repository.pictures.sketch(checkNotNull(Picture.read(written)))?.isDraft == false
+        } ?: runCatching { repository.pictures.add(checkNotNull(session.saved)).write() }.getOrNull() ?: return
+        replacePicture(key, before)
+    }
+
+    internal fun importSketchPhoto(context: Context, uri: Uri) {
+        val resolver = context.applicationContext.contentResolver
+        repository.saves.begin()
+        viewModelScope.launch {
+            try {
+                val ready = withContext(Dispatchers.Default) { runCatching { PictureImport.read(resolver, uri, false) }.getOrNull() }
+                if (ready == null) {
+                    PaperSonarController.show(repository.text(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
+                    return@launch
+                }
+                val session = sketching
+                if (session != null) {
+                    if (!session.addPhoto(SketchImage(ready.bytes, ready.width, ready.height))) PaperSonarController.show(repository.text(R.string.board_photos_full))
+                    return@launch
+                }
+                val written = withContext(Dispatchers.IO) { repository.pictures.add(ready.bytes, ready.width, ready.height).write() }
+                whenReadable { readable -> if (readable) addPictures(listOf(written), null) }
+            } finally {
+                repository.saves.end()
+            }
+        }
+    }
 
     fun importPictures(context: Context, uris: List<Uri>, isFull: Boolean, leftover: File?, atKey: Long?) {
         val resolver = context.applicationContext.contentResolver

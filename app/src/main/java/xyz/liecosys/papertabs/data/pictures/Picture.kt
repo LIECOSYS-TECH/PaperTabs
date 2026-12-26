@@ -23,7 +23,8 @@ data class Picture(
     val top: Float = 0f,
     val right: Float = 1f,
     val bottom: Float = 1f,
-    val strokes: List<Stroke> = emptyList()
+    val strokes: List<Stroke> = emptyList(),
+    val isSketch: Boolean = false
 ) {
     val isEdited get() = turns != 0 || left != 0f || top != 0f || right != 1f || bottom != 1f || strokes.isNotEmpty()
 
@@ -54,7 +55,7 @@ data class Picture(
     fun turned(): Picture = copy(turns = (turns + 1) % 4, left = 1f - bottom, top = left, right = 1f - top, bottom = right)
 
     fun write(): String {
-        val head = listOf(VERSION, blob, key, width, height, bytes, turns, left, top, right, bottom).joinToString(FIELD)
+        val head = listOf(if (isSketch) SKETCH else VERSION, blob, key, width, height, bytes, turns, left, top, right, bottom).joinToString(FIELD)
         val drawn = strokes.joinToString(PART) { stroke ->
             val kind = if (stroke.isEraser) 2 else if (stroke.isMarker) 1 else 0
             val fields = listOf(stroke.color, stroke.width, kind, stroke.points.joinToString(",") { short(it) })
@@ -65,6 +66,7 @@ data class Picture(
 
     companion object {
         private const val VERSION = "1"
+        private const val SKETCH = "2"
         private const val FIELD = "\u001F"
         private const val PART = "\u001E"
 
@@ -73,7 +75,7 @@ data class Picture(
         fun read(text: String): Picture? = runCatching {
             val parts = text.split(PART)
             val f = parts[0].split(FIELD)
-            require(f[0] == VERSION && isBlobName(f[1]) && Base64.decode(f[2], Base64.NO_WRAP).size == 64)
+            require((f[0] == VERSION || f[0] == SKETCH) && isBlobName(f[1]) && Base64.decode(f[2], Base64.NO_WRAP).size == 64)
             val strokes = parts.drop(1).map { part ->
                 val s = part.split(FIELD)
                 val weights = s.getOrNull(4)?.split(",")?.map { it.toFloat() }.orEmpty()
@@ -81,7 +83,7 @@ data class Picture(
             }
             Picture(
                 f[1], f[2], f[3].toInt(), f[4].toInt(), f[5].toLong(), Math.floorMod(f[6].toInt(), 4),
-                f[7].toFloat(), f[8].toFloat(), f[9].toFloat(), f[10].toFloat(), strokes
+                f[7].toFloat(), f[8].toFloat(), f[9].toFloat(), f[10].toFloat(), strokes, f[0] == SKETCH
             )
         }.getOrNull()
 
