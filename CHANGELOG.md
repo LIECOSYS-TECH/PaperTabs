@@ -2,6 +2,26 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.9] - 2026-12-26
+
+Encrypted pictures in notes, with crop and drawing.
+
+### New
+- Put pictures in notes, from the gallery, camera, clipboard, another app or split screen. They are encrypted like your text.
+- See a picture full screen, zoom, swipe, crop, rotate and draw on it, with a smooth pen and a true eraser.
+- Cards and widgets mark notes with pictures. Showing the picture itself is a setting.
+- Sharing and exporting a note with pictures asks whether to take them along.
+
+### Changed
+- Backups can hold up to 2 GB of pictures, or text only, as you choose each time.
+- Links, numbers, emails and dates in notes are now blue.
+
+### Fixed
+- Find in note opens and closes smoothly.
+
+### Security
+- Location and camera details are removed from every picture you add.
+
 ## [0.1.8] - 2026-12-26
 
 Find in note, and tap links, phone numbers, emails and dates.
