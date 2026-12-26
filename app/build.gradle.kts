@@ -74,6 +74,21 @@ kotlin {
     }
 }
 
+val testImages = listOf("13-robolectric-9030017-i7", "16-robolectric-13921718-i7").map { version ->
+    configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$version"))
+        .apply { isTransitive = false }
+}
+val testImageFolder = layout.buildDirectory.dir("test-images")
+val fetchTestImages = tasks.register<Sync>("fetchTestImages") {
+    from(testImages)
+    into(testImageFolder)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(fetchTestImages)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", testImageFolder.get().asFile.path)
+}
+
 dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.lifecycle.runtime.ktx)
