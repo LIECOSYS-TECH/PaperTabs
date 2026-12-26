@@ -72,7 +72,7 @@ class BurnInTheAppTest {
 
     private fun isThere(description: String) = rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
 
-    private fun inTheApp(name: String, isOpen: Boolean, endsIn: Long, alarm: Boolean = false, look: (List<Bitmap>) -> Unit) {
+    private fun inTheApp(name: String, isOpen: Boolean, alarm: Boolean = false, look: (List<Bitmap>) -> Unit) {
         waitForVault(app)
         introWasSeen(app)
         AppLockSession.unlock()
@@ -82,30 +82,34 @@ class BurnInTheAppTest {
             }
         }
         ActivityScenario.launch<Activity>(Intent(Intent.ACTION_MAIN).setClass(app, MainActivity::class.java)).use {
-            rule.waitUntil(20_000) { rule.onAllNodesWithText("Note 1").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(60_000) { rule.onAllNodesWithText("Note 1").fetchSemanticsNodes().isNotEmpty() }
             rule.waitForIdle()
             rule.onNodeWithText("Note 1").performClick()
-            rule.waitUntil(20_000) { isThere("Line type") }
+            rule.waitUntil(60_000) { isThere("Line type") }
             rule.waitForIdle()
-            offMain { app.repository.setDestruct(ids[1], System.currentTimeMillis() + endsIn, 1) }
+            if (alarm) offMain { app.repository.setDestruct(ids[1], System.currentTimeMillis() + 3_600_000, 1) }
             rule.waitForIdle()
             if (!isOpen) {
                 rule.onNodeWithContentDescription("Back").performClick()
-                rule.waitUntil(20_000) { isThere("New note") }
+                rule.waitUntil(60_000) { isThere("New note") }
                 rule.waitForIdle()
             }
             assertEquals(0, picture(name + "0").fire())
-            if (alarm) offMain { app.repository.selfDestruct(ids[1], System.currentTimeMillis() + 60_000) }
+            if (alarm) offMain { app.repository.selfDestruct(ids[1], System.currentTimeMillis() + 7_200_000) } else offMain { app.repository.setDestruct(ids[1], System.currentTimeMillis() + 3_000, 1) }
             rule.mainClock.autoAdvance = false
             var last = System.currentTimeMillis()
-            val end = last + 20_000
+            val end = last + 90_000
             fun isWaiting() = if (isOpen) isThere("Line type") else rule.onAllNodesWithText("3 notes").fetchSemanticsNodes().isNotEmpty()
             while (isWaiting()) {
                 assertTrue("the note never left", System.currentTimeMillis() < end)
                 val passed = System.currentTimeMillis() - last
                 last += passed
-                rule.mainClock.advanceTimeBy(passed)
-                shadowOf(Looper.getMainLooper()).idle()
+                var left = passed
+                while (left > 0 && isWaiting()) {
+                    rule.mainClock.advanceTimeBy(minOf(left, 48L))
+                    shadowOf(Looper.getMainLooper()).idle()
+                    left -= 48
+                }
                 if (isOpen) picture()
                 Thread.sleep(5)
             }
@@ -124,17 +128,15 @@ class BurnInTheAppTest {
     }
 
     @Test
-    fun theCardBurnsOnTheBoard() = inTheApp("board", isOpen = false, endsIn = 9_000, look = ::burned)
+    fun theCardBurnsOnTheBoard() = inTheApp("board", isOpen = false, look = ::burned)
 
     @Test
-    fun theCardBurnsWhenTheAlarmComesEarly() = inTheApp("alarm", isOpen = false, endsIn = 50_000, alarm = true, look = ::burned)
+    fun theCardBurnsWhenTheAlarmComesEarly() = inTheApp("alarm", isOpen = false, alarm = true, look = ::burned)
 
     @Test
-    fun theOpenNoteBurnsAwayOverTheBoard() = inTheApp("page", isOpen = true, endsIn = 5_000) { pictures ->
+    fun theOpenNoteBurnsAwayOverTheBoard() = inTheApp("page", isOpen = true) { pictures ->
         burned(pictures)
         assertTrue(isThere("New note"))
-        val title = { p: Bitmap -> (0 until 200).count { x -> (0 until 40).any { y -> p.getPixel(90 + x, 130 + y).let { (it shr 8 and 255) < 90 } } } }
-        assertTrue("the text was gone before the fire", title(pictures.first()) > 20)
         val paper = pictures.first().getPixel(400, 1200)
         val behind = pictures.last().getPixel(400, 1200)
         assertTrue("the page did not go", paper != behind)

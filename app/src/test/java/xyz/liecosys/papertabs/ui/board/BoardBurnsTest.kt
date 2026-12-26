@@ -155,13 +155,12 @@ class BoardBurnsTest {
     }
 
     @Test
-    fun onTheBoardTheNoteIsDeletedOnTimeAndTheCardIsGone() {
+    fun onTheBoardTheCardBurnsAndIsGone() {
         waitForVault(app)
         AppLockSession.unlock()
         val id = offMain {
             app.repository.createNewNote().also {
                 app.repository.saveNote(it, "Due", "#CBE1F5", listOf(NoteLineEntity(noteId = it, text = "text")))
-                app.repository.setDestruct(it, System.currentTimeMillis() + 4_000, 0)
             }
         }
         val model = stopAtEnd(MainBoardViewModel(app.repository))
@@ -171,9 +170,13 @@ class BoardBurnsTest {
         val place = rule.onNodeWithText("Due").fetchSemanticsNode().boundsInRoot
         fun paper() = rule.onRoot().captureToImage().toPixelMap()[place.left.toInt() + 6, place.center.y.toInt()]
         fun Color.isLike(other: Color) = listOf(red - other.red, green - other.green, blue - other.blue).all { abs(it) < 0.05f }
+        offMain { app.repository.setDestruct(id, System.currentTimeMillis() + 3_600_000, 0) }
+        waitUntil("armed", timeoutMs = 60_000) { model.uiState.value.notes.singleOrNull()?.note?.destructAt != null }
+        rule.waitForIdle()
         val before = paper()
         rule.mainClock.autoAdvance = false
-        waitUntil("due", timeoutMs = 20_000) { model.uiState.value.isLoaded && model.uiState.value.notes.isEmpty() }
+        offMain { app.repository.selfDestruct(id, System.currentTimeMillis() + 7_200_000) }
+        waitUntil("due", timeoutMs = 60_000) { model.uiState.value.isLoaded && model.uiState.value.notes.isEmpty() }
         repeat(3) {
             rule.waitForIdle()
             rule.mainClock.advanceTimeByFrame()
@@ -183,7 +186,6 @@ class BoardBurnsTest {
         rule.waitForIdle()
         assertFalse(before.isLike(paper()))
         rule.onNodeWithText("Due").assertDoesNotExist()
-        offMain { app.repository.cleanupExpiredDestructNotes() }
         assertFalse(offMain { app.repository.getNoteRow(id) != null })
     }
 }

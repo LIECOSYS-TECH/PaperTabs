@@ -25,7 +25,13 @@ def classes():
 def main():
     share, shares = int(sys.argv[1]), int(sys.argv[2])
     ordered = sorted(classes(), key=lambda item: (-item[0], item[1]))
-    mine = [name for index, (_, name) in enumerate(ordered) if index % shares == share - 1]
+    parts = [[] for _ in range(shares)]
+    sizes = [0] * shares
+    for tests, name in ordered:
+        smallest = sizes.index(min(sizes))
+        sizes[smallest] += tests
+        parts[smallest].append(name)
+    mine = parts[share - 1]
     if not mine:
         sys.exit("::error::This share has no tests.")
     for name in mine:
