@@ -1,5 +1,7 @@
 package xyz.liecosys.papertabs.ui.trash
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import android.app.KeyguardManager
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -88,6 +90,24 @@ class TrashTest {
     private fun messages() = PaperSonarController.toasts.value.map { it.message }
     private fun folderNames() = offMain { repo.getAllFoldersOnce() }.map { it.name }
     private fun row(id: Long) = offMain { dao.getNote(id) }!!
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun aLinkInADeletedNoteOpensACardWithoutEditing() {
+        val id = note("Old", null, "liecosys.com is the site")
+        offMain { repo.moveToTrash(id) }
+        show(1)
+        rule.onNodeWithText("Old").performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("liecosys.com is the site").performTouchInput { click(androidx.compose.ui.geometry.Offset(20f, height / 2f)) }
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.waitForIdle()
+        rule.onNodeWithText("liecosys.com").assertIsDisplayed()
+        rule.onNodeWithText("Open").assertIsDisplayed()
+        rule.onNodeWithText("Edit").assertDoesNotExist()
+    }
 
     @Test
     fun aNoteKnowsTheFolderItWasDeletedWith() {

@@ -270,6 +270,7 @@ internal fun LineMenuRows(lineType: String?, onType: (String) -> Unit, onDelete:
 
 internal class EditorMenuActions(
     val toggleLock: () -> Unit,
+    val find: () -> Unit,
     val move: () -> Unit,
     val share: () -> Unit,
     val destruct: () -> Unit,
@@ -287,6 +288,7 @@ internal fun EditorMenuRows(state: NoteEditorUiState, showsLock: Boolean, hasTex
             onClick = actions.toggleLock
         )
     }
+    PaperMenuRow(stringResource(R.string.find_in_note), PaperIcons.MorphSearch, actions.find, enabled = hasText)
     PaperMenuRow(stringResource(R.string.move_to_folder), PaperIcons.MorphFolder, actions.move)
     PaperMenuRow(stringResource(R.string.share_or_export), PaperIcons.MorphShare, actions.share, enabled = hasText)
     PaperMenuRow(

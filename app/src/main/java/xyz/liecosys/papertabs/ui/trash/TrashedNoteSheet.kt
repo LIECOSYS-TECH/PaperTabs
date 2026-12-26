@@ -1,6 +1,25 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import kotlinx.coroutines.launch
+import xyz.liecosys.papertabs.ui.components.CopiedTextCleaner
+import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
+import xyz.liecosys.papertabs.ui.editor.LinkCard
+import xyz.liecosys.papertabs.ui.editor.SmartSpan
+import xyz.liecosys.papertabs.ui.editor.marked
+import xyz.liecosys.papertabs.ui.editor.rememberSpans
+import xyz.liecosys.papertabs.ui.editor.tapOnSpan
 import xyz.liecosys.papertabs.ui.components.rememberStrike
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,6 +70,28 @@ internal fun TrashedNoteSheet(
         }
     }
     val lines = remember(item) { item.sortedLines() }
+    var tapped by remember { mutableStateOf<SmartSpan?>(null) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val appName = stringResource(R.string.app_name)
+    val scope = rememberCoroutineScope()
+    tapped?.let { span ->
+        LinkCard(
+            span = span,
+            noteTitle = item.note.title,
+            onCopy = { text ->
+                val target = if (item.note.isLocked) {
+                    SensitiveClipboard(clipboard, context.getSystemService(ClipboardManager::class.java)) {
+                        CopiedTextCleaner.schedule(context.applicationContext)
+                    }
+                } else {
+                    clipboard
+                }
+                scope.launch { target.setClipEntry(ClipEntry(ClipData.newPlainText(appName, text))) }
+            },
+            onDismiss = { tapped = null }
+        )
+    }
     val numbers = remember(lines) { numberLines(lines) }
     PaperSheet(onDismissRequest = onDismiss, containerColor = PaperPalette.colorFromHex(item.note.colorHex)) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = PaperTokens.Space2)) {
@@ -76,7 +117,7 @@ internal fun TrashedNoteSheet(
                     Text(stringResource(R.string.empty_note), style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.EmptyNoteInk))
                 }
             } else {
-                itemsIndexed(lines, key = { _, line -> line.id }) { index, line -> TrashedLine(line, numbers[index]) }
+                itemsIndexed(lines, key = { _, line -> line.id }) { index, line -> TrashedLine(line, numbers[index]) { tapped = it } }
             }
         }
         FlowRow(
@@ -93,7 +134,10 @@ internal fun TrashedNoteSheet(
 }
 
 @Composable
-private fun TrashedLine(line: NoteLineEntity, number: Int) {
+private fun TrashedLine(line: NoteLineEntity, number: Int, onTap: (SmartSpan) -> Unit) {
+    val spans = rememberSpans(line.text)
+    val tint = PaperPalette.AccentTint
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val isTask = line.isChecklist || line.lineType == NoteLineEntity.TYPE_CHECKBOX
     val strike = rememberStrike(isTask && line.isChecked)
     LineDirection(line.text) {
@@ -111,10 +155,13 @@ private fun TrashedLine(line: NoteLineEntity, number: Int) {
                 )
             }
             Text(
-                text = line.text,
+                text = remember(line.text, spans, tint) { AnnotatedString(line.text).marked(spans, emptyList(), null, tint) },
                 style = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
-                onTextLayout = strike.onLayout,
-                modifier = Modifier.weight(1f).then(strike.line)
+                onTextLayout = {
+                    layout = it
+                    strike.onLayout(it)
+                },
+                modifier = Modifier.weight(1f).tapOnSpan(spans, { layout }, onTap).then(strike.line)
             )
         }
     }

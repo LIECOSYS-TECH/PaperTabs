@@ -80,7 +80,8 @@ internal fun ReminderDialog(
     onSet: (ReminderPlan) -> Unit,
     onClear: () -> Unit,
     onCancelSnooze: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    suggested: LocalDateTime? = null
 ) {
     val context = LocalContext.current
     val block by rememberNoticeBlock(ReminderNotices.REMINDERS)
@@ -127,7 +128,15 @@ internal fun ReminderDialog(
                 if (choice == CUSTOM) {
                     CustomRepeat(count, { count = it }, unit, { unit = it })
                 }
-                if (current != null) {
+                if (suggested != null) {
+                    val plan = planFor(suggested.toMillis(zone))
+                    PresetRow(
+                        label = momentText(context, plan.at),
+                        about = repeatText(context, plan.repeat, plan.first),
+                        isActive = true,
+                        onClick = { if (canSet) showPicker = true }
+                    )
+                } else if (current != null) {
                     val plan = if (repeat == current.repeat) current else planFor(current.at)
                     PresetRow(
                         label = momentText(context, plan.at),
@@ -155,13 +164,20 @@ internal fun ReminderDialog(
                     }
                     PresetRow(label = stringResource(R.string.pick_moment), onClick = { if (canSet) showPicker = true })
                 }
-                if (current != null) {
+                if (current != null && suggested == null) {
                     PaperButton(onClick = onClear) { Text(stringResource(R.string.clear_reminder)) }
                 }
             }
         },
         confirmButton = {
-            if (current != null) {
+            if (suggested != null) {
+                val plan = planFor(suggested.toMillis(zone))
+                PaperButton(
+                    primary = true,
+                    enabled = canSet && plan.at > System.currentTimeMillis(),
+                    onClick = { onSet(plan) }
+                ) { Text(stringResource(R.string.set_reminder)) }
+            } else if (current != null) {
                 val plan = if (repeat == current.repeat) current else planFor(current.at)
                 PaperButton(
                     primary = true,
@@ -177,7 +193,7 @@ internal fun ReminderDialog(
 
     if (showPicker) {
         MomentPicker(
-            current = current?.at,
+            current = suggested?.toMillis(zone) ?: current?.at,
             confirmLabel = stringResource(R.string.set_reminder),
             onPick = { onSet(planFor(it)) },
             onDismiss = { showPicker = false }

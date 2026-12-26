@@ -1,6 +1,11 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
+import java.time.LocalDateTime
 import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import xyz.liecosys.papertabs.ui.components.leaveAppOnce
@@ -399,6 +404,23 @@ fun NoteEditorScreen(
     val isStaying = LocalNavVisibilityScope.current?.transition?.targetState != EnterExitState.PostExit
     val isBlank by remember(fullState) { derivedStateOf { fullState.value.isBlank } }
     BackHandler(enabled = isStaying && (uiState.isLocked || isBlank), onBack = handleBack)
+    BackHandler(enabled = isStaying && linesController.find.isOpen, onBack = linesController.find::close)
+    LaunchedEffect(linesController) {
+        val find = linesController.find
+        var shown = find.moves
+        snapshotFlow {
+            val note = fullState.value
+            val matches = if (find.isOpen) findMatches(note.title, note.lines.map { it.clientKey to it.text }, find.query) else emptyList()
+            matches to find.moves
+        }.collect { (matches, moves) ->
+            find.matches = matches
+            if (moves != shown) {
+                shown = moves
+                find.current?.let { linesController.showMatch(it) }
+            }
+        }
+    }
+    var suggestedMoment by remember { mutableStateOf<LocalDateTime?>(null) }
 
     val toggleLock: () -> Unit = {
         val activity = context as? FragmentActivity
@@ -462,6 +484,13 @@ fun NoteEditorScreen(
     val hasAppLock by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
     val isAppUnlocked by AppLockSession.isUnlocked.collectAsStateWithLifecycle()
     val canUse = hasNote && !uiState.requiresUnlock
+    LaunchedEffect(canUse) {
+        if (!canUse) {
+            linesController.find.close()
+            linesController.tapped = null
+        }
+    }
+    SideEffect { linesController.showKeyboard = { softKeyboard?.show() } }
     val canType = canUse && uiState.isLoaded && (isAppUnlocked || !hasAppLock)
     LaunchedEffect(canType) { if (canType) linesController.giveBack() }
     var showsColors by rememberSaveable { mutableStateOf(false) }
@@ -521,7 +550,24 @@ fun NoteEditorScreen(
             .windowInsetsPadding(screenInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .paperPageWidth()
     ) {
-        AnimatedVisibility(!isLow) { topRow() }
+        val find = linesController.find
+        AnimatedVisibility(!isLow || find.isOpen) {
+            AnimatedContent(
+                targetState = find.isOpen && canUse,
+                transitionSpec = {
+                    (expandHorizontally(PaperMotion.move(), Alignment.End) + fadeIn(PaperMotion.fade()))
+                        .togetherWith(shrinkHorizontally(PaperMotion.move(), Alignment.End) + fadeOut(PaperMotion.fade()))
+                },
+                contentAlignment = Alignment.CenterEnd,
+                label = "findBar"
+            ) { isFinding ->
+                if (isFinding) {
+                    CompositionLocalProvider(LocalAlwaysPrivateKeyboard provides uiState.isLocked) { FindBar(find) }
+                } else {
+                    topRow()
+                }
+            }
+        }
 
         Column(modifier = Modifier.weight(1f)) {
         if (uiState.requiresUnlock) {
@@ -594,6 +640,8 @@ fun NoteEditorScreen(
                 val shown = field.value
                 SideEffect { field.onDrawn(shown, title) }
                 DisposableEffect(field) { onDispose { field.follow("") } }
+                val titleSpans = rememberSpans(title)
+                val titleMatches = linesController.find.matches.filter { it.key == null }
                 Column {
                     Spacer(modifier = Modifier.height(6.dp))
 
@@ -612,7 +660,7 @@ fun NoteEditorScreen(
                         PaperKeyboard {
                             BasicTextField(
                                 value = shown,
-                                visualTransformation = brandTyping(),
+                                visualTransformation = noteTyping(titleSpans, titleMatches, linesController.find.current),
                                 onValueChange = linesController::typeTitle,
                                 onTextLayout = { field.layout = it },
                                 keyboardOptions = KeyboardOptions(
@@ -627,6 +675,7 @@ fun NoteEditorScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .focusRequester(field.focus)
+                                    .tapOnSpan(titleSpans, { field.layout }) { linesController.tapped = TappedSpan(it, null) }
                                     .onFocusChanged { linesController.isTitleFocused = it.isFocused }
                                     .onPreviewKeyEvent(linesController::onTitleKey),
                                 decorationBox = { SpokenField(titleLabel, it) }
@@ -856,6 +905,10 @@ fun NoteEditorScreen(
                     hasText = hasText,
                     actions = EditorMenuActions(
                         toggleLock = choose(toggleLock),
+                        find = choose {
+                            leaveKeyboard()
+                            linesController.find.open()
+                        },
                         move = choose { showMoveSheet = true },
                         share = { showsSharing = true },
                         destruct = choose { showDestructDialog = true },
@@ -989,13 +1042,31 @@ fun NoteEditorScreen(
         )
     }
 
+    linesController.tapped?.let { tapped ->
+        LinkCard(
+            span = tapped.span,
+            noteTitle = fullState.value.title,
+            onCopy = { text ->
+                scope.launch { noteClipboard.setClipEntry(ClipEntry(ClipData.newPlainText(resources.getString(R.string.app_name), text))) }
+            },
+            onDismiss = { linesController.tapped = null },
+            onEdit = { linesController.editAt(tapped.key, tapped.span.end) },
+            onRemind = { date ->
+                suggestedMoment = date.at
+                openReminderPicker()
+            }
+        )
+    }
+
     if (showReminderDialog) {
         val at = uiState.reminderAt
         ReminderDialog(
             current = at?.let { ReminderPlan(it, uiState.reminderFirst ?: localTime(it, ZoneId.systemDefault()), uiState.reminderRepeat) },
             snoozeUntil = uiState.snoozeUntil?.takeIf { it > System.currentTimeMillis() },
+            suggested = suggestedMoment,
             onSet = { plan ->
                 showReminderDialog = false
+                suggestedMoment = null
                 viewModel.setReminder(plan) { worked ->
                     if (worked) {
                         feel(HapticFeedbackType.Confirm)
@@ -1022,7 +1093,10 @@ fun NoteEditorScreen(
             onCancelSnooze = {
                 viewModel.cancelSnooze { worked -> if (!worked) didNotWork(R.string.reminder_failed) }
             },
-            onDismiss = { showReminderDialog = false }
+            onDismiss = {
+                showReminderDialog = false
+                suggestedMoment = null
+            }
         )
     }
 

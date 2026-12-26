@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.isImeVisible
@@ -138,6 +141,8 @@ private val LineShape = RoundedCornerShape(PaperTokens.CornerMedium)
 private const val MAX_PUSH = 20f
 private const val FOCUS_TIMEOUT_MS = 1_500L
 
+internal data class TappedSpan(val span: SmartSpan, val key: Long?)
+
 internal class EditorLinesController(
     private val viewModel: NoteEditorViewModel,
     val list: LazyListState,
@@ -158,6 +163,9 @@ internal class EditorLinesController(
     var draggingKey by mutableStateOf<Long?>(null)
         private set
     var focusedKey by mutableStateOf<Long?>(null)
+    val find = FindState()
+    var tapped by mutableStateOf<TappedSpan?>(null)
+    var showKeyboard: () -> Unit = {}
     var droppedKey by mutableStateOf<Long?>(null)
         private set
     private var dropShare by mutableFloatStateOf(0f)
@@ -176,6 +184,26 @@ internal class EditorLinesController(
 
     override fun giveBack() {
         if (viewModel.putCursorBack()) runCatching { title.focus.requestFocus() }
+    }
+
+    fun editAt(key: Long?, at: Int) {
+        viewModel.forgetCursor()
+        scope.launch {
+            repeat(3) { withFrameNanos { } }
+            val field = if (key == null) title else fields[key] ?: return@launch
+            val text = if (key == null) viewModel.uiState.value.title else viewModel.lineText(key) ?: return@launch
+            field.takeFocus(text, at)
+            showKeyboard()
+        }
+    }
+
+    suspend fun showMatch(match: FindMatch) {
+        val key = match.key
+        if (key == null) {
+            list.animateScrollToItem(0)
+        } else if (rowOf(key)?.let(::isInView) != true) {
+            scrollTo(key)
+        }
     }
 
     fun undo() = viewModel.undo(withCursor = isTyping)
@@ -547,13 +575,26 @@ private fun LazyItemScope.EditorLineRow(
         label = "lineScale"
     )
 
+    val spans = rememberSpans(line.text)
+    val matches by remember(key) { derivedStateOf { controller.find.matches.filter { it.key == key } } }
+    val activeMatch by remember(key) { derivedStateOf { controller.find.current?.takeIf { it.key == key } } }
+    val reveal = remember { BringIntoViewRequester() }
+    LaunchedEffect(activeMatch, controller.find.moves) {
+        val match = activeMatch ?: return@LaunchedEffect
+        withFrameNanos { }
+        val drawn = field.layout ?: return@LaunchedEffect
+        if (match.end <= drawn.layoutInput.text.length) reveal.bringIntoView(drawn.getBoundingBox(match.start))
+    }
+    val openWords = spans.map { stringResource(R.string.open_named, it.text) }
     val canMove = !isOnlyLine
     val moveUp = stringResource(R.string.move_up)
     val moveDown = stringResource(R.string.move_down)
     val lineType = stringResource(R.string.line_type)
     val deleteLine = stringResource(R.string.delete_line)
     val actions = Modifier.semantics {
-        customActions = listOfNotNull(
+        customActions = spans.mapIndexed { at, span ->
+            CustomAccessibilityAction(openWords[at]) { controller.tapped = TappedSpan(span, key); true }
+        } + listOfNotNull(
             if (canMove) CustomAccessibilityAction(moveUp) { controller.move(key, -1); true } else null,
             if (canMove) CustomAccessibilityAction(moveDown) { controller.move(key, 1); true } else null,
             CustomAccessibilityAction(lineType) { controller.menuKey = key; true },
@@ -600,7 +641,7 @@ private fun LazyItemScope.EditorLineRow(
                     PaperKeyboard(onBackspaceAtStart = { controller.backspaceAtStart(key, field) }) {
                         BasicTextField(
                             value = shown,
-                            visualTransformation = brandTyping(),
+                            visualTransformation = noteTyping(spans, matches, activeMatch),
                             onValueChange = { controller.type(key, field, it) },
                             onTextLayout = {
                                 field.layout = it
@@ -613,6 +654,8 @@ private fun LazyItemScope.EditorLineRow(
                                 .fillMaxWidth()
                                 .then(strike.line)
                                 .then(actions)
+                                .bringIntoViewRequester(reveal)
+                                .tapOnSpan(spans, { field.layout }) { controller.tapped = TappedSpan(it, key) }
                                 .focusRequester(field.focus)
                                 .onFocusChanged {
                                     isFocused = it.isFocused

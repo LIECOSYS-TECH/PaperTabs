@@ -31,6 +31,8 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Search and new note at the bottom of the board,** within reach of your thumb.
 - **Grid or list,** with the note you edited last on top of its section, or sorted by date created, oldest edit, title or color. Hold and drag a note to move it within its section. Manual keeps an order of your own.
 - **Search** in titles and text, with matches highlighted. Accents and vowel marks don't matter, and Urdu typed on an Arabic keyboard is found, too. The text of locked notes is never searched.
+- **Find in note:** every match lights up, with a count and arrows to jump between them.
+- **Links, phone numbers, emails and dates in a note are tappable.** A small card shows the full address first, with Open, Copy and Edit. A written date can fill a reminder or go to your calendar app.
 - **Filters** for checklists, reminders, overdue notes and color.
 - **Select several notes** to pin, color, move or delete them together, also in search results.
 - **Undo** deleting, moving, pinning and coloring right away. Several deleted notes come back one by one.

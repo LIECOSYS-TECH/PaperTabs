@@ -865,4 +865,18 @@
     <string name="cache_not_cleared">Couldn\'t clear the cache</string>
     <string name="tape_word">Hung</string>
     <string name="other_notes">Others</string>
+    <string name="copy">Copy</string>
+    <string name="edit">Edit</string>
+    <string name="add_to_calendar">Add to calendar</string>
+    <string name="continue_label">Continue</string>
+    <string name="leaving_title">You are leaving PaperTabs</string>
+    <string name="leaving_calendar">Your calendar app gets this date and the title of the note. It keeps them outside PaperTabs, without its encryption.</string>
+    <string name="nothing_opens_this">No app on this phone can open this</string>
+    <string name="open_named">Open %1$s</string>
+    <string name="find_in_note">Find in note</string>
+    <string name="no_matches">No matches</string>
+    <string name="match_position">%1$d of %2$d</string>
+    <string name="previous_match">Previous match</string>
+    <string name="next_match">Next match</string>
+    <string name="close_find">Close find</string>
 </resources>
