@@ -100,24 +100,10 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Read the Android SDK versions
-        id: sdk
-        run: bash .github/scripts/android_sdk.sh versions >> "$GITHUB_OUTPUT"
-
-      - name: Cache the Android SDK
-        if: inputs.build_type != 'release'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.ANDROID_HOME }}/platforms/${{ steps.sdk.outputs.platform }}
-            ${{ env.ANDROID_HOME }}/build-tools/${{ steps.sdk.outputs.build_tools }}
-          key: android-sdk-${{ steps.sdk.outputs.platform }}-${{ steps.sdk.outputs.build_tools }}-${{ runner.os }}
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
-          cache-disabled: ${{ inputs.build_type == 'release' }}
-          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
+          cache-disabled: true
 
       - name: Install the Android SDK
         env:
@@ -134,7 +120,7 @@ jobs:
           if [ "$BUILD_TYPE" = "release" ]; then
             TASKS=(:app:lintRelease :app:assembleRelease -x :app:lintVitalRelease --no-build-cache)
           else
-            TASKS=(:app:lintDebug :app:assembleDebug --build-cache)
+            TASKS=(:app:lintDebug :app:assembleDebug --no-build-cache)
           fi
           ./gradlew :app:kspDebugKotlin --rerun "${TASKS[@]}" --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
           RAW_APK=$(find "app/build/outputs/apk/$BUILD_TYPE" -name "*.apk" | head -n 1)
@@ -208,24 +194,10 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Read the Android SDK versions
-        id: sdk
-        run: bash .github/scripts/android_sdk.sh versions >> "$GITHUB_OUTPUT"
-
-      - name: Cache the Android SDK
-        if: inputs.build_type != 'release'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.ANDROID_HOME }}/platforms/${{ steps.sdk.outputs.platform }}
-            ${{ env.ANDROID_HOME }}/build-tools/${{ steps.sdk.outputs.build_tools }}
-          key: android-sdk-${{ steps.sdk.outputs.platform }}-${{ steps.sdk.outputs.build_tools }}-${{ runner.os }}
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
-          cache-disabled: ${{ inputs.build_type == 'release' }}
-          cache-read-only: ${{ github.ref_name != github.event.repository.default_branch }}
+          cache-disabled: true
 
       - name: Install the Android SDK
         env:
@@ -236,17 +208,12 @@ jobs:
         env:
           VNAME: ${{ needs.check.outputs.version_name }}
           VCODE: ${{ needs.check.outputs.version_code }}
-          BUILD_TYPE: ${{ inputs.build_type }}
           SHARE: ${{ matrix.share }}
         run: |
           python3 -I .github/scripts/test_share.py "$SHARE" 3 > "$RUNNER_TEMP/share"
           mapfile -t TESTS < "$RUNNER_TEMP/share"
-          CACHE=--build-cache
-          if [ "$BUILD_TYPE" = "release" ]; then
-            CACHE=--no-build-cache
-          fi
           run_tests() {
-            ./gradlew :app:testDebugUnitTest "${TESTS[@]}" "$CACHE" --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
+            ./gradlew :app:testDebugUnitTest "${TESTS[@]}" --no-build-cache --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
           }
           if ! run_tests; then
             python3 .github/scripts/failed_tests.py warning || exit 1
@@ -603,24 +570,3 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
         run: gh api -X DELETE /installation/token > /dev/null || true
-
-  prune-caches:
-    name: Keep only the useful caches
-    needs: [check, build, test, release]
-    if: always() && needs.check.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Delete caches that will never be restored again
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
-        run: python3 -I .github/scripts/prune_caches.py --repo "$GITHUB_REPOSITORY" --default-ref "$DEFAULT_REF"

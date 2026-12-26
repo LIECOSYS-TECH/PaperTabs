@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs
 
-import kotlinx.coroutines.coroutineScope
 import xyz.liecosys.papertabs.widget.PhoneTheme
 import xyz.liecosys.papertabs.widget.WidgetPreviews
 import xyz.liecosys.papertabs.widget.WidgetTextRenderer
@@ -12,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import xyz.liecosys.papertabs.data.local.OldDetails
 import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
 import xyz.liecosys.papertabs.data.repository.DecryptCache
 import xyz.liecosys.papertabs.data.repository.NoteRepository
@@ -116,17 +116,20 @@ class PaperTabsApp : Application() {
     }
 
     private suspend fun openVault() {
-        val state = coroutineScope {
-            launch { repository.tidyUp() }
-            NoteCryptoVault.checkVaultState(applicationContext).also {
-                if (it == VaultInitState.Ready) repository.makeReadable()
-            }
+        var state = NoteCryptoVault.checkVaultState(applicationContext)
+        if (state == VaultInitState.Ready) {
+            runCatching { database.sealOldDetails() }.onFailure { state = VaultInitState.TransientError(it.message ?: it.javaClass.simpleName) }
+        }
+        if (state == VaultInitState.Ready) {
+            repository.tidyUp()
+            repository.makeReadable()
         }
         _vaultState.value = state
         if (state != VaultInitState.Ready) return
         runCatching { repository.cleanupExpiredDestructNotes() }
         repository.fillNewFields()
         repository.checkReminders()
+        runCatching { OldDetails.forgetCopy(applicationContext) }
     }
 
     suspend fun awaitVault(): VaultInitState = vaultState.filterNotNull().first()

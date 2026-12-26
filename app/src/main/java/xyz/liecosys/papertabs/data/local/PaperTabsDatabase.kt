@@ -8,28 +8,40 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import xyz.liecosys.papertabs.data.AppStorage
+import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 
 @Database(
     entities = [
-        NoteEntity::class,
-        NoteLineEntity::class,
-        FolderEntity::class,
+        NoteRow::class,
+        LineRow::class,
+        FolderRow::class,
         VaultCanaryEntity::class,
         QuickCaptureDraftEntity::class
     ],
-    version = 4,
+    version = 5,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
     exportSchema = true
 )
 abstract class PaperTabsDatabase : RoomDatabase() {
 
-    abstract fun noteDao(): NoteDao
+    abstract fun rowDao(): RowDao
+
+    @Volatile
+    internal var hasSealedDetails = false
+
+    private lateinit var context: Context
+
+    private val sealedDao by lazy { SealedNoteDao(this) { NoteCryptoVault.getInstance(context) } }
+
+    fun noteDao(): NoteDao = sealedDao
+
+    suspend fun sealOldDetails() = OldDetails.seal(this, NoteCryptoVault.getInstance(context))
 
     fun holdsEncryptedNotes(): Boolean = exists(
         "SELECT EXISTS(SELECT 1 FROM vault_canary)" +
             " OR EXISTS(SELECT 1 FROM note_lines WHERE text LIKE 'PTV3:%' OR text LIKE 'PTL1:%')" +
-            " OR EXISTS(SELECT 1 FROM notes WHERE title LIKE 'PTV3:%')" +
-            " OR EXISTS(SELECT 1 FROM folders WHERE name LIKE 'PTV3:%')"
+            " OR EXISTS(SELECT 1 FROM notes WHERE title LIKE 'PTV3:%' OR meta LIKE 'PTV3:%')" +
+            " OR EXISTS(SELECT 1 FROM folders WHERE name LIKE 'PTV3:%' OR meta LIKE 'PTV3:%')"
     )
 
     fun holdsLockedLines(): Boolean = exists(
@@ -48,19 +60,19 @@ abstract class PaperTabsDatabase : RoomDatabase() {
         private var INSTANCE: PaperTabsDatabase? = null
 
         fun getInstance(context: Context): PaperTabsDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    PaperTabsDatabase::class.java,
-                    AppStorage.DATABASE_NAME
-                )
-                    .openHelperFactory(WideRowOpenHelperFactory())
-                    .addCallback(NewIdsAfterWipe)
-                    .addCallback(EraseWhatIsDeleted)
-                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .build()
-                    .also { INSTANCE = it }
-            }
+            return INSTANCE ?: synchronized(this) { INSTANCE ?: open(context.applicationContext).also { INSTANCE = it } }
+        }
+
+        private fun open(context: Context): PaperTabsDatabase {
+            OldDetails.copyBeforeTheChange(context)
+            return Room.databaseBuilder(context, PaperTabsDatabase::class.java, AppStorage.DATABASE_NAME)
+                .openHelperFactory(WideRowOpenHelperFactory())
+                .addMigrations(SealDetails)
+                .addCallback(NewIdsAfterWipe)
+                .addCallback(EraseWhatIsDeleted)
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                .build()
+                .also { it.context = context }
         }
     }
 }

@@ -28,7 +28,9 @@ fun <T : ViewModel> stopAtEnd(model: T): T = model.also(running::add)
 private fun stopAll() {
     offMain {
         running.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
-        ApplicationProvider.getApplicationContext<PaperTabsApp>().repository.saves.awaitIdle(5_000)
+        val app = ApplicationProvider.getApplicationContext<PaperTabsApp>()
+        app.repository.saves.awaitIdle(5_000)
+        app.appScope.coroutineContext.job.children.toList().forEach { it.cancelAndJoin() }
     }
     running.clear()
 }

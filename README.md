@@ -91,16 +91,16 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 PaperTabs works offline by design. It declares no network permissions, so the app cannot send notes, metadata, or telemetry over the network:
 
 - **Zero Network Access** — `INTERNET` and `ACCESS_NETWORK_STATE` are removed from the merged manifest, and the build fails if the finished APK has them. System cloud backups (`allowBackup`) are disabled.
-- **Keystore-Protected Vault** — Note titles, lines, and folder names are encrypted at rest with three stacked ciphers (`XChaCha20-Poly1305`, `Serpent-256-GCM`, `AES-256-GCM`) under a random key that only the Android Keystore can unwrap (StrongBox when available).
+- **Keystore-Protected Vault** — Note titles, lines, folder names and every detail of a note (color, folder, order, times, reminders, ticks) are encrypted at rest with three stacked ciphers (`XChaCha20-Poly1305`, `Serpent-256-GCM`, `AES-256-GCM`) under a random key that only the Android Keystore can unwrap (StrongBox when available).
 - **Encrypted `.ptabs` Backups** — Passphrase-protected exports use Argon2id key derivation (`t=3`, `64 MiB`, `p=1`) and cascaded `XChaCha20-Poly1305` → `AES-256-GCM`, checked by decrypting again after export.
 - **App & Note Locks** — Optional lock for the whole app or single notes, opened with your phone's screen lock. The lines of a locked note are encrypted a second time under a key that opens only after you verify. Screenshot and screen-recording blocking (`FLAG_SECURE`) is on by default and can be turned off in Settings.
 
-See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protected (including unencrypted metadata), and how to report vulnerabilities.
+See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protected, and how to report vulnerabilities.
 
 ## Known Limitations
 
 - The interface is English only; strings are not yet translatable.
-- Note metadata (colors, pin and lock flags, which folder a note is in, order, timestamps, reminder and self-destruct times) is stored unencrypted. Folder names themselves are encrypted. See [SECURITY.md](SECURITY.md).
+- The number of notes, folders and lines, and roughly how long each text is, can be seen in the database without decrypting it. Everything else about a note is encrypted. See [SECURITY.md](SECURITY.md).
 - Markdown .zip exports and PNG shares are not encrypted; only .ptabs backups are.
 
 ## Permissions

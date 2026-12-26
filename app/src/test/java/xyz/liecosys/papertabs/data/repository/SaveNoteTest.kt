@@ -126,7 +126,7 @@ class SaveNoteTest {
             cipher = LockedNoteVault.wrap(cipher, "note:$id:line")!!
         }
         assertTrue(cipher.length > 2_500_000)
-        offMain { dao.updateLine(line.copy(text = cipher)) }
+        offMain { dao.updateLineTexts(listOf(line.copy(text = cipher))) }
         return id to text
     }
 

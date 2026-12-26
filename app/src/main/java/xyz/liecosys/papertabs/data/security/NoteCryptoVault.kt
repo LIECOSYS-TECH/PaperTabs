@@ -310,6 +310,8 @@ class NoteCryptoVault private constructor(appContext: Context) {
         @Volatile
         private var initError: VaultInitState? = null
 
+        fun openOne(): NoteCryptoVault? = INSTANCE
+
         fun getInstance(context: Context): NoteCryptoVault {
             INSTANCE?.let { return it }
             return synchronized(this) {

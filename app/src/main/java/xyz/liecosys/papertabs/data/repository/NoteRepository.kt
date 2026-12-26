@@ -20,6 +20,7 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.LongText
 import xyz.liecosys.papertabs.data.local.NoteInFolder
+import xyz.liecosys.papertabs.data.local.OldDetails
 import xyz.liecosys.papertabs.data.local.OversizedLine
 import xyz.liecosys.papertabs.data.local.VaultCanaryEntity
 import xyz.liecosys.papertabs.data.local.WideRows
@@ -277,7 +278,7 @@ class NoteRepository(
             if (updates.isEmpty()) continue
             database.withTransaction {
                 if (noteDao.isNoteLocked(noteId) == true) {
-                    updates.forEach { noteDao.updateLine(it) }
+                    noteDao.updateLineTexts(updates)
                     changed += updates.size
                 }
             }
@@ -293,7 +294,7 @@ class NoteRepository(
             if (updates.isEmpty()) continue
             database.withTransaction {
                 if (noteDao.isNoteLocked(noteId) == false) {
-                    updates.forEach { noteDao.updateLine(it) }
+                    noteDao.updateLineTexts(updates)
                     changed += updates.size
                 }
             }
@@ -530,9 +531,7 @@ class NoteRepository(
         }
         database.withTransaction {
             noteDao.setLocked(noteId, isLocked)
-            rewritten.forEachIndexed { index, line ->
-                if (line.text != raw.lines[index].text) noteDao.updateLine(line)
-            }
+            noteDao.updateLineTexts(rewritten.filterIndexed { index, line -> line.text != raw.lines[index].text })
         }
         if (isLocked) WidgetTextRenderer.forget()
         PaperNoteWidgetUpdater.updateAll(appContext)
@@ -584,7 +583,10 @@ class NoteRepository(
         NoteReminderScheduler.cancelDestruct(appContext, noteId)
     }
 
-    private suspend fun forgetDeletedText() = withContext(Dispatchers.IO) { runCatching { database.emptyTheLog() } }
+    private suspend fun forgetDeletedText() = withContext(Dispatchers.IO) { runCatching {
+        database.emptyTheLog()
+        OldDetails.forgetCopy(appContext, evenNow = true)
+    } }
 
     private val burned: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 

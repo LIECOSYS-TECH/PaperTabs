@@ -71,7 +71,7 @@ class ReadyNotesTest {
         assertEquals(6_000, before.values.sumOf { it.lines.size })
         val line = offMain { dao.getLinesForNote(ids[7]) }[50]
         val changed = NoteCryptoVault.getInstance(app).encrypt("changed", "note:${ids[7]}:line")
-        offMain { dao.updateLine(line.copy(text = changed)) }
+        offMain { dao.updateLineTexts(listOf(line.copy(text = changed))) }
         val after = board().associateBy { it.note.id }
         ids.filter { it != ids[7] }.forEach { assertSame(before[it], after[it]) }
         val old = before.getValue(ids[7]).lines.associateBy { it.id }

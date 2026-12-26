@@ -165,12 +165,13 @@ class BoardOrderTest {
     fun aCleanStartRemovesOldBlankNotesAndMissingFolders() {
         val blank = offMain { repo.createNewNote() }
         val fresh = offMain { repo.createNewNote() }
-        val written = note("", "text")
+        val written = note("title", "text")
         val withReminder = offMain { repo.createNewNote() }
-        val db = app.database.openHelper.writableDatabase
-        db.execSQL("UPDATE notes SET createdAt = 1, updatedAt = 1 WHERE id != $fresh")
-        db.execSQL("UPDATE notes SET reminderAt = 5 WHERE id = $withReminder")
-        db.execSQL("UPDATE notes SET folderId = 99 WHERE id = $written")
+        offMain {
+            listOf(blank, written, withReminder).forEach { id -> dao.insertNote(dao.getNote(id)!!.copy(createdAt = 1, updatedAt = 1)) }
+            dao.setReminderMoment(withReminder, 5)
+            dao.setNoteFolder(written, 99)
+        }
         offMain { repo.tidyUp() }
         assertNull(offMain { dao.getNote(blank) })
         assertEquals(setOf(fresh, written, withReminder), offMain { dao.getAllNoteIdsOnce() }.toSet())
