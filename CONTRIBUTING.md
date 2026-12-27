@@ -1,6 +1,6 @@
 # Reporting Issues & Feedback
 
-PaperTabs does **not** accept pull requests or code contributions (see [LICENSE.md](LICENSE.md), Section 6). Bug reports and feature requests are welcome through GitHub Issues.
+PaperTabs does **not** accept pull requests or code contributions (see [LICENSE.md](LICENSE.md), Section 6). Bug reports and feature requests are welcome through GitHub Issues. The [code of conduct](CODE_OF_CONDUCT.md) applies there.
 
 ## Security vulnerabilities
 
