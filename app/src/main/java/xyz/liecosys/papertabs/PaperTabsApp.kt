@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs
 
+import xyz.liecosys.papertabs.data.voice.VoiceInbox
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
 import xyz.liecosys.papertabs.widget.PhoneTheme
 import xyz.liecosys.papertabs.widget.WidgetPreviews
 import xyz.liecosys.papertabs.widget.WidgetTextRenderer
@@ -80,6 +83,7 @@ class PaperTabsApp : Application() {
         appScope.launch(Dispatchers.IO) { runCatching { database.openHelper.readableDatabase } }
         appScope.launch {
             openVault()
+            VoiceInbox.deliverNow(this@PaperTabsApp)
         }
     }
 
@@ -148,6 +152,10 @@ class PaperTabsApp : Application() {
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancelAll()
         }
+
+        VoiceRecorder.discard()
+        VoicePlayer.stop()
+        appCtx.getSharedPreferences("papertabs_voice_waiting", MODE_PRIVATE).edit().clear().commit()
 
         runCatching { database.close() }
         appCtx.deleteDatabase(AppStorage.DATABASE_NAME)

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -92,6 +93,7 @@ object AppLockSession {
 
     fun hide() {
         cancelDelayedHide()
+        VoicePlayer.forgetIfLocked()
         val appLock = FontStyleStore.appLockEnabled.value
         if (appLock) _isUnlocked.value = false
         if (closeNotes() || appLock) covers.forEach { it() }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
+import xyz.liecosys.papertabs.data.voice.lengthText
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -147,7 +148,10 @@ internal fun TrashedNoteSheet(
 @Composable
 private fun TrashedLine(line: NoteLineEntity, number: Int, onTap: (SmartSpan) -> Unit) {
     if (line.lineType == NoteLineEntity.TYPE_PICTURE) {
-        line.picture?.let(Picture::read)?.let { TrashedPicture(it) }
+        line.picture?.let(Picture::read)?.let { picture ->
+            val voice = picture.voice
+            if (voice == null) TrashedPicture(picture) else Text("\u266A " + stringResource(R.string.voice_note) + " " + lengthText(voice.durationMs))
+        }
         return
     }
     val spans = rememberSpans(line.text)

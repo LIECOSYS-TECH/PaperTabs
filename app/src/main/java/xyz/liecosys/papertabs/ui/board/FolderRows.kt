@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.binnable
+import xyz.liecosys.papertabs.ui.components.DragBin
 import xyz.liecosys.papertabs.ui.components.rememberFeel
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
@@ -82,7 +84,7 @@ private class RowOrder(
     }
 
     fun start(id: Long): Boolean {
-        if (movingId != null || ids.size < 2) return false
+        if (movingId != null || id !in ids) return false
         target = ids.indexOf(id)
         movingId = id
         isHeld = true
@@ -113,6 +115,11 @@ private class RowOrder(
             }
             movingId = null
         }
+    }
+
+    fun putBack() {
+        movingId?.let { target = ids.indexOf(it) }
+        drop()
     }
 
     private suspend fun settle(at: Float) = animate(offset, at, animationSpec = PaperMotion.move()) { value, _ -> offset = value }
@@ -154,6 +161,7 @@ internal fun FolderRows(
     gap: Dp,
     onArranged: (List<Long>) -> Unit,
     onHeldStill: (Long) -> Unit,
+    onBinned: (Long) -> Unit,
     row: @Composable (FolderEntity, RowMoves) -> Unit
 ) {
     val ids = folders.map { it.id }
@@ -163,6 +171,7 @@ internal fun FolderRows(
     val scope = rememberCoroutineScope()
     val arranged by rememberUpdatedState(onArranged)
     val heldStill by rememberUpdatedState(onHeldStill)
+    val binned by rememberUpdatedState(onBinned)
     val gapPx = with(LocalDensity.current) { gap.toPx() }
     val order = remember(ids, gapPx) { RowOrder(ids, heights, gapPx, scope) { arranged(it) } }
     Column {
@@ -192,11 +201,12 @@ internal fun FolderRows(
                             scaleX = scale
                             scaleY = scale
                         }
+                        .binnable("folder:${folder.id}")
                 ) {
                     row(
                         folder,
                         RowMoves(
-                            hold = Modifier.holdToMove(folder.id, order) { heldStill(folder.id) },
+                            hold = Modifier.holdToMove(folder.id, order, { binned(folder.id) }) { heldStill(folder.id) },
                             up = { order.step(folder.id, -1) }.takeIf { index > 0 },
                             down = { order.step(folder.id, 1) }.takeIf { index in 0 until folders.lastIndex }
                         )
@@ -209,7 +219,8 @@ internal fun FolderRows(
 }
 
 @Composable
-private fun Modifier.holdToMove(id: Long, order: RowOrder, onHeldStill: () -> Unit): Modifier {
+private fun Modifier.holdToMove(id: Long, order: RowOrder, onBinned: () -> Unit, onHeldStill: () -> Unit): Modifier {
+    val binned by rememberUpdatedState(onBinned)
     val feel = rememberFeel()
     val heldStill by rememberUpdatedState(onHeldStill)
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -223,24 +234,29 @@ private fun Modifier.holdToMove(id: Long, order: RowOrder, onHeldStill: () -> Un
             val row = place[0]?.takeIf { it.isAttached } ?: return@awaitEachGesture
             tick(HapticFeedbackType.LongPress)
             val canMove = order.start(id)
+            if (canMove) DragBin.lift("folder:$id")
             var last = row.localToRoot(held).y
             var way = 0f
             var isOver = false
             try {
                 while (true) {
                     val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                    val now = if (row.isAttached) row.localToRoot(change.position).y else last
+                    val at = if (row.isAttached) row.localToRoot(change.position) else null
+                    val now = at?.y ?: last
                     change.consume()
                     if (!change.pressed) {
                         isOver = true
                         break
                     }
                     way += abs(now - last)
-                    if (canMove && order.dragBy(now - last)) tick(HapticFeedbackType.SegmentFrequentTick)
+                    val isOverBin = canMove && at != null && DragBin.move(at)
+                    if (canMove && order.dragBy(now - last) && !isOverBin) tick(HapticFeedbackType.SegmentFrequentTick)
                     last = now
                 }
             } finally {
-                if (canMove) order.drop()
+                if (canMove) {
+                    if (DragBin.drop(isOver) { binned() }) order.putBack() else order.drop()
+                }
                 if (canMove && way >= viewConfiguration.touchSlop) tick(HapticFeedbackType.GestureEnd)
                 if (isOver && way < viewConfiguration.touchSlop) heldStill()
             }

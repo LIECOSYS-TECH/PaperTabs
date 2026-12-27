@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.binnable
+import xyz.liecosys.papertabs.ui.components.DragBin
+import xyz.liecosys.papertabs.ui.components.TopPillRoom
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.ui.pictures.DrawingFormats
@@ -364,7 +367,6 @@ fun MainBoardScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            PaperSonarController.rest(viewModel)
             viewModel.cardsInView = gridState.layoutInfo.visibleItemsInfo.size
         }
     }
@@ -448,13 +450,18 @@ fun MainBoardScreen(
         )
     }
 
-    val withLocked: (String, String, () -> Unit) -> Unit = { title, reason, action ->
-        if (uiState.notes.none { it.note.id in selectedIds && it.note.isLocked }) {
+    fun withLocked(title: String, reason: String, ids: Set<Long> = selectedIds, action: () -> Unit) {
+        if (uiState.notes.none { it.note.id in ids && it.note.isLocked }) {
             action()
         } else {
             BiometricHelper.authenticate(context as? FragmentActivity, title = title, subtitle = reason, onSuccess = action)
         }
     }
+    fun trashDropped(noteId: Long) = withLocked(
+        resources.getString(R.string.trash_locked),
+        resources.getString(R.string.verify_trash_locked),
+        setOf(noteId)
+    ) { viewModel.trash(setOf(noteId)) }
     val pinsSelected = uiState.notes.any { it.note.id in selectedIds && !it.note.isPinned }
     val pinSelected: () -> Unit = {
         withLocked(
@@ -520,6 +527,14 @@ fun MainBoardScreen(
             }
         }
     )
+    val offerManual = {
+        PaperSonarController.show(
+            message = resources.getString(R.string.reorder_needs_manual),
+            actionLabel = resources.getString(R.string.switch_order),
+            onAction = { FontStyleStore.setBoardSort(context, BoardSortMode.MANUAL.name) },
+            key = "reorder-needs-manual"
+        )
+    }
     val currentSort by rememberUpdatedState(sortMode)
     fun dragOver(noteId: Long, targetId: Long) {
         if (currentSort == BoardSortMode.NEWEST) viewModel.placeNoteInDrag(noteId, targetId, currentShownIds) else viewModel.moveNoteInDrag(noteId, targetId)
@@ -528,7 +543,8 @@ fun MainBoardScreen(
         if (currentSort == BoardSortMode.NEWEST) viewModel.commitPlace(noteId) else viewModel.commitDragOrder(currentShownIds)
     }
     drag.isList = isListView
-    drag.mates = { id -> sections.firstOrNull { section -> section.notes.any { it.note.id == id } }?.notes?.mapTo(HashSet()) { it.note.id }.orEmpty() }
+    val canArrange = (!isSearchActive || searchQuery.isBlank()) && sortMode.canArrange && filterType == BoardFilterType.ALL && filterColorHex == null
+    drag.mates = { id -> if (!canArrange) emptySet() else sections.firstOrNull { section -> section.notes.any { it.note.id == id } }?.notes?.mapTo(HashSet()) { it.note.id }.orEmpty() }
     drag.onSwap = { from, to ->
         feel(HapticFeedbackType.SegmentFrequentTick)
         dragOver(from, to)
@@ -536,6 +552,7 @@ fun MainBoardScreen(
     drag.onDrop = { id, moved ->
         feel(HapticFeedbackType.GestureEnd)
         if (moved) drop(id) else viewModel.cancelDragOrder()
+        if (!moved && !DragBin.isOver && !sortMode.canArrange && !isSearchActive) offerManual()
     }
     fun mover(note: NoteWithLines, by: Int): (() -> Unit)? {
         val next = displayedNotes.getOrNull(displayedNotes.indexOf(note) + by)?.takeIf { it.note.section == note.note.section } ?: return null
@@ -545,14 +562,6 @@ fun MainBoardScreen(
         }
     }
 
-    val offerManual = {
-        PaperSonarController.show(
-            message = resources.getString(R.string.reorder_needs_manual),
-            actionLabel = resources.getString(R.string.switch_order),
-            onAction = { FontStyleStore.setBoardSort(context, BoardSortMode.MANUAL.name) },
-            key = "reorder-needs-manual"
-        )
-    }
     val hasActiveFilter = sortMode != BoardSortMode.NEWEST || filterType != BoardFilterType.ALL || filterColorHex != null
     val density = LocalDensity.current
     val navigationHeight = with(density) { screenInsets().getBottom(this).toDp() }
@@ -621,6 +630,7 @@ fun MainBoardScreen(
                     }
                 }
             )
+            TopPillRoom()
             val remove = stringResource(R.string.remove)
             ActiveChips(
                 buildList {
@@ -712,10 +722,9 @@ fun MainBoardScreen(
                             label = "dragScale"
                         )
 
-                        val canDrag = !isSelectionMode && (!isSearchActive || searchQuery.isBlank()) && sortMode.canArrange && filterType == BoardFilterType.ALL && filterColorHex == null
-                        val offersManual = !isSelectionMode && !isSearchActive && !sortMode.canArrange && displayedNotes.size > 1
-                        val dragHandle = if (canDrag) {
-                            drag.handleFor(noteId) {
+                        val canDrag = !isSelectionMode && canArrange
+                        val dragHandle = if (!isSelectionMode) {
+                            drag.handleFor(noteId, { trashDropped(noteId) }) {
                                 feel(HapticFeedbackType.LongPress)
                             }
                         } else {
@@ -736,7 +745,6 @@ fun MainBoardScreen(
                             dragHandle = dragHandle,
                             isSelecting = isSelectionMode,
                             height = cardHeight,
-                            onHandleHold = if (offersManual) offerManual else null,
                             onMoveUp = if (canDrag) mover(noteWithLines, -1) else null,
                             onMoveDown = if (canDrag) mover(noteWithLines, 1) else null,
                             ignoreLongPress = { drag.heldId == noteId || drag.noteId == noteId },
@@ -773,7 +781,7 @@ fun MainBoardScreen(
                                     translationX = it.x
                                     translationY = it.y
                                 }
-                            }
+                            }.binnable(cardBinId(noteId))
                         )
                         }
                     }
@@ -799,8 +807,7 @@ fun MainBoardScreen(
             }
         }
         PaperBottomBar(
-            modifier = Modifier.align(Alignment.BottomCenter).aboveSharedPages(slides = true),
-            onHeight = { PaperSonarController.liftAbove(it + 8.dp, viewModel) }
+            modifier = Modifier.align(Alignment.BottomCenter).aboveSharedPages(slides = true)
         ) {
             val startSearching = {
                 startsSearch = true

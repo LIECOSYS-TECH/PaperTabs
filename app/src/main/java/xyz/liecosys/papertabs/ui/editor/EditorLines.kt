@@ -1,6 +1,15 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.layout.LayoutCoordinates
+import xyz.liecosys.papertabs.ui.components.binnable
+import xyz.liecosys.papertabs.ui.components.DragBin
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import xyz.liecosys.papertabs.ui.voice.VoiceTile
+import xyz.liecosys.papertabs.data.voice.lengthText
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
@@ -186,10 +195,55 @@ internal class EditorLinesController(
     fun view(key: Long) {
         viewModel.forgetCursor()
         clearTyping()
-        if (viewModel.uiState.value.lines.firstOrNull { it.clientKey == key }?.isSketch == true) viewModel.openSketch(key) { onUnreadable() } else viewing = key
+        val line = viewModel.uiState.value.lines.firstOrNull { it.clientKey == key }
+        if (line?.picture?.let(Picture::read)?.isVoice == true) return
+        if (line?.isSketch == true) viewModel.openSketch(key) { onUnreadable() } else viewing = key
     }
 
     val store get() = viewModel.pictures
+    var recordMore: (Picture) -> Unit = {}
+
+    @Composable
+    fun voiceTile(voice: Picture, key: Long, modifier: Modifier) {
+        val state by viewModel.uiState.collectAsStateWithLifecycle()
+        VoiceTile(
+            picture = voice,
+            noteId = state.noteId,
+            isLocked = state.isLocked,
+            onChange = { viewModel.changePicture(key, it.write()) },
+            onRecordMore = { recordMore(voice) },
+            modifier = modifier
+        )
+    }
+
+    @Composable
+    fun momentChip(uuid: String) {
+        val state by viewModel.uiState.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        val found by remember(uuid) {
+            derivedStateOf {
+                state.lines.firstNotNullOfOrNull { line ->
+                    val voice = line.picture?.takeIf { uuid in it }?.let(Picture::read)
+                    voice?.voice?.moments?.get(uuid)?.let { voice to it }
+                }
+            }
+        }
+        val (voice, at) = found ?: return
+        val time = lengthText(at)
+        val spoken = stringResource(R.string.voice_hear_from, time)
+        Box(
+            modifier = Modifier
+                .padding(start = 8.dp)
+                .paperPress(onClickLabel = spoken) {
+                    VoicePlayer.load(context, voice, state.noteId, state.isLocked)
+                    VoicePlayer.seek(at)
+                    VoicePlayer.play()
+                }
+                .semantics { contentDescription = spoken }
+        ) {
+            Text(time, style = MaterialTheme.typography.labelMedium.copy(color = PaperPalette.MutedOliveTaupe))
+        }
+    }
     var showKeyboard: () -> Unit = {}
     var droppedKey by mutableStateOf<Long?>(null)
         private set
@@ -229,6 +283,12 @@ internal class EditorLinesController(
         } else if (rowOf(key)?.let(::isInView) != true) {
             scrollTo(key)
         }
+    }
+
+    suspend fun showVoice(blob: String) {
+        val key = viewModel.uiState.value.lines.firstOrNull { it.picture?.let(Picture::read)?.blob == blob }?.clientKey ?: return
+        withFrameNanos {}
+        if (rowOf(key)?.let(::isInView) != true) scrollTo(key)
     }
 
     fun undo() = viewModel.undo(withCursor = isTyping)
@@ -437,6 +497,26 @@ internal class EditorLinesController(
         }
     }
 
+    fun deleteDropped(key: Long) {
+        val line = lines.firstOrNull { it.clientKey == key } ?: return
+        val picture = line.picture?.let(Picture::read)
+        viewModel.deleteLine(key)
+        PaperSonarController.show(
+            message = resources.getString(
+                when {
+                    picture == null -> R.string.line_deleted
+                    picture.isVoice -> R.string.voice_deleted
+                    picture.isSketch -> R.string.board_deleted
+                    else -> R.string.picture_deleted
+                }
+            ),
+            morphIcon = PaperIcons.MorphTrashOpen,
+            actionLabel = resources.getString(R.string.undo),
+            onAction = { viewModel.undo() },
+            key = "line-deleted"
+        )
+    }
+
     fun holdPlaceWhileDragging() {
         if (draggingKey == null) return
         list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
@@ -476,6 +556,7 @@ internal class EditorLinesController(
                 continue
             }
             if (row.index != lines.indexOfFirst { it.clientKey == key } + ITEMS_ABOVE_LINES) continue
+            if (DragBin.isOver) continue
             val height = row.size
             val info = list.layoutInfo
             val bottomEdge = info.viewportSize.height - edgePx
@@ -613,6 +694,7 @@ private fun LazyItemScope.EditorLineRow(
         if (match.end <= drawn.layoutInput.text.length) reveal.bringIntoView(drawn.getBoundingBox(match.start))
     }
     val isSketch = remember(line.picture) { line.isSketch }
+    val isVoice = remember(line.picture) { line.picture?.let(Picture::read)?.isVoice == true }
     val openPicture = stringResource(if (isSketch) R.string.open_drawing else R.string.open_picture)
     val openWords = spans.map { stringResource(R.string.open_named, it.text) }
     val canMove = !isOnlyLine
@@ -621,7 +703,7 @@ private fun LazyItemScope.EditorLineRow(
     val lineType = stringResource(R.string.line_type)
     val deleteLine = stringResource(R.string.delete_line)
     val actions = Modifier.semantics {
-        customActions = (if (line.isPicture) listOf(CustomAccessibilityAction(openPicture) { controller.view(key); true }) else emptyList()) + spans.mapIndexed { at, span ->
+        customActions = (if (line.isPicture && !isVoice) listOf(CustomAccessibilityAction(openPicture) { controller.view(key); true }) else emptyList()) + spans.mapIndexed { at, span ->
             CustomAccessibilityAction(openWords[at]) { controller.tapped = TappedSpan(span, key); true }
         } + listOfNotNull(
             if (canMove) CustomAccessibilityAction(moveUp) { controller.move(key, -1); true } else null,
@@ -630,6 +712,10 @@ private fun LazyItemScope.EditorLineRow(
             CustomAccessibilityAction(deleteLine) { controller.delete(key); true }
         )
     }
+    val binId = remember(key) { "line:$key" }
+    val handle = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val hasHandle = canMove || line.isPicture
+    val canDrag by rememberUpdatedState(hasHandle)
     val lift by animateDpAsState(if (isDragging) 6.dp else 0.dp, PaperMotion.move(), label = "lineLift")
     val arrival = remember { Animatable(if (line.dbId == 0L && focusAt == null) 0f else 1f) }
     LaunchedEffect(Unit) { arrival.animateTo(1f, PaperMotion.fade()) }
@@ -645,6 +731,7 @@ private fun LazyItemScope.EditorLineRow(
                 alpha = arrival.value
                 if (isLifted) translationY = controller.dragOffset(key)
             }
+            .binnable(binId)
     ) {
         LineDirection(line.text) {
             Row(
@@ -659,7 +746,10 @@ private fun LazyItemScope.EditorLineRow(
                 verticalAlignment = Alignment.Top
             ) {
                 LineMark(line, number, onToggle = { controller.toggleChecked(key) })
-                if (line.picture != null) {
+                val voice = remember(line.picture) { line.picture?.let(Picture::read)?.takeIf { it.isVoice } }
+                if (voice != null) {
+                    controller.voiceTile(voice, key, Modifier.weight(1f).then(actions))
+                } else if (line.picture != null) {
                     PictureTile(line.picture, key, controller, Modifier.weight(1f).then(actions))
                 } else Box(modifier = Modifier.weight(1f).alignByBaseline(), contentAlignment = Alignment.CenterStart) {
                     if (isOnlyLine && line.text.isEmpty()) {
@@ -701,6 +791,7 @@ private fun LazyItemScope.EditorLineRow(
                         )
                     }
                 }
+                if (line.picture == null) line.uuid?.let { controller.momentChip(it) }
             }
         }
         Box(
@@ -708,11 +799,14 @@ private fun LazyItemScope.EditorLineRow(
                 .matchParentSize()
                 .wrapContentWidth(Alignment.Start)
                 .width(HandleWidth)
+                .onGloballyPositioned { handle[0] = it }
                 .pointerInput(key) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         awaitHold(down) ?: return@awaitEachGesture
+                        if (!canDrag) return@awaitEachGesture
                         controller.startDrag(key)
+                        DragBin.lift(binId)
                         var finished = false
                         val speed = VelocityTracker()
                         var way = 0f
@@ -722,22 +816,24 @@ private fun LazyItemScope.EditorLineRow(
                                 way += by
                                 speed.addPosition(change.uptimeMillis, Offset(0f, way))
                                 controller.dragBy(by)
+                                handle[0]?.takeIf { it.isAttached }?.let { DragBin.move(it.localToRoot(change.position)) }
                                 change.consume()
                             }
                         } finally {
-                            controller.endDrag(cancelled = !finished, speed = speed.calculateVelocity().y)
+                            val isBinned = DragBin.drop(finished) { controller.deleteDropped(key) }
+                            controller.endDrag(cancelled = !finished || isBinned, speed = speed.calculateVelocity().y)
                         }
                     }
                 }
         ) {
-            if (canMove) {
+            if (hasHandle) {
                 Box(
                     modifier = Modifier.padding(start = 6.dp, top = 8.dp).fillMaxWidth().height(firstRow()),
                     contentAlignment = Alignment.Center
                 ) {
                     MorphIcon(
                         icon = PaperIcons.MorphDrag,
-                        contentDescription = stringResource(if (isSketch) R.string.reorder_drawing else if (line.isPicture) R.string.reorder_picture else R.string.reorder_line),
+                        contentDescription = stringResource(if (isVoice) R.string.reorder_voice else if (isSketch) R.string.reorder_drawing else if (line.isPicture) R.string.reorder_picture else R.string.reorder_line),
                         tint = if (isDragging) PaperPalette.PrimaryInk else PaperPalette.MutedOliveTaupe,
                         modifier = Modifier.size(PaperTokens.IconMedium)
                     )

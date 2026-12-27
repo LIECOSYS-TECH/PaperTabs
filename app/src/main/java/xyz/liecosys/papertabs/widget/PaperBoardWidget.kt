@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import xyz.liecosys.papertabs.quickcapture.writeNoteIntent
+import xyz.liecosys.papertabs.data.voice.lengthText
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -104,10 +106,12 @@ internal fun BoardWidgetContent(board: WidgetBoard, isLocked: Boolean, alpha: Fl
                     WidgetTextRenderer.draw(
                         context,
                         context.getString(R.string.app_name),
-                        TextLook(15.5f, ink.text, (widthDp - 40f).coerceAtLeast(40f), isBold = true)
+                        TextLook(15.5f, ink.text, (widthDp - 80f).coerceAtLeast(40f), isBold = true)
                     )
                 )
             }
+            RecordButton(ink, ink.boardAdd)
+            Spacer(modifier = GlanceModifier.width(8.dp))
             WriteButton(ink, ink.boardAdd)
         }
         Spacer(modifier = GlanceModifier.height(8.dp))
@@ -181,7 +185,9 @@ private fun boardPictures(context: Context, row: BoardRow, ink: WidgetInk, width
     val textWidth = (widthDp - if (count == null) 0f else 44f).coerceAtLeast(40f)
     val text = when {
         line == null -> null
-        line.lineType == NoteLineEntity.TYPE_PICTURE -> "\u25A3 " + context.getString(R.string.picture)
+        line.lineType == NoteLineEntity.TYPE_PICTURE -> line.picture?.let(xyz.liecosys.papertabs.data.pictures.Picture::read)?.voice?.let {
+            "\u266A " + context.getString(R.string.voice_note) + " " + lengthText(it.durationMs)
+        } ?: ("\u25A3 " + context.getString(R.string.picture))
         isBox -> line.text
         line.lineType == NoteLineEntity.TYPE_BULLET -> "\u2022 ${line.text}"
         line.lineType == NoteLineEntity.TYPE_NUMBER -> "1. ${line.text}"

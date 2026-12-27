@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import androidx.compose.runtime.rememberUpdatedState
+import xyz.liecosys.papertabs.ui.components.DragBin
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -38,6 +40,8 @@ private val FASTEST = 900.dp
 private const val GIVE = 0.3f
 private const val LAYOUT_WITHIN_MS = 400L
 
+internal fun cardBinId(noteId: Long) = "note:$noteId"
+
 internal class CardSpot(val id: Long, val index: Int, val rect: Rect)
 
 internal fun swapTarget(me: CardSpot, place: Rect, others: List<CardSpot>, isList: Boolean, notBack: Long?): Long? {
@@ -68,6 +72,8 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
     private var place by mutableStateOf(Offset.Zero)
     private val settle = Animatable(Offset.Zero, Offset.VectorConverter)
     private var hasMoved = false
+    var travelled = 0f
+        private set
     private var leftIndex = -1
     private var leftAt = 0L
     private var notBack: Long? = null
@@ -97,6 +103,7 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
         val slot = slotOf(id) ?: return false
         place = slot.offset.toOffset()
         hasMoved = false
+        travelled = 0f
         leftIndex = -1
         notBack = null
         noteId = id
@@ -104,9 +111,18 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
         return true
     }
 
-    fun moveBy(way: Offset) {
+    fun moveBy(way: Offset, isOverBin: Boolean = false) {
         place += way
-        swapIfOver()
+        travelled += way.getDistance()
+        if (!isOverBin) swapIfOver()
+    }
+
+    fun binned() {
+        val id = noteId ?: return
+        isCarried = false
+        noteId = null
+        scope.launch { settle.snapTo(Offset.Zero) }
+        onDrop(id, false)
     }
 
     fun swapIfOver() {
@@ -133,24 +149,17 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
         if (noteId != id) return Offset.Zero
         if (!isCarried) return settle.value
         val slot = slotOf(id) ?: return Offset.Zero
-        return shownPlace(id, slot) - slot.offset.toOffset()
+        return shownPlace(id) - slot.offset.toOffset()
     }
 
-    private fun shownPlace(id: Long, slot: LazyStaggeredGridItemInfo): Offset {
+    private fun shownPlace(id: Long): Offset {
         val group = mates(id)
         val seen = grid.layoutInfo.visibleItemsInfo
         val mine = seen.filter { it.key in group }
         if (mine.isEmpty()) return place
         val hasFirst = seen.any { it.index == mine.minOf { card -> card.index } - 1 } || mine.minOf { it.index } == 0
-        val hasLast = seen.any { it.index == mine.maxOf { card -> card.index } + 1 } || mine.maxOf { it.index } == grid.layoutInfo.totalItemsCount - 1
         val top = if (hasFirst) mine.minOf { it.offset.y }.toFloat() else Float.NEGATIVE_INFINITY
-        val bottom = if (hasLast) mine.maxOf { it.offset.y + it.size.height }.toFloat() - slot.size.height else Float.POSITIVE_INFINITY
-        val y = when {
-            place.y < top -> top + (place.y - top) * GIVE
-            place.y > bottom -> bottom + (place.y - bottom) * GIVE
-            else -> place.y
-        }
-        return Offset(place.x, y)
+        return Offset(place.x, if (place.y < top) top + (place.y - top) * GIVE else place.y)
     }
 
     fun drop(speed: Offset = Offset.Zero) {
@@ -172,6 +181,7 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
             val now = withFrameNanos { it }
             val seconds = ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
+            if (DragBin.isOver) continue
             val slot = slotOf(noteId ?: return) ?: continue
             val layout = grid.layoutInfo
             val bottom = (layout.viewportEndOffset - layout.afterContentPadding).toFloat()
@@ -195,7 +205,8 @@ internal fun rememberBoardDrag(grid: LazyStaggeredGridState): BoardDrag {
 }
 
 @Composable
-internal fun BoardDrag.handleFor(noteId: Long, onLifted: () -> Unit): Modifier {
+internal fun BoardDrag.handleFor(noteId: Long, onBinned: () -> Unit, onLifted: () -> Unit): Modifier {
+    val bin by rememberUpdatedState(onBinned)
     val coords = remember(noteId) { arrayOfNulls<LayoutCoordinates>(1) }
     return Modifier
         .onGloballyPositioned { coords[0] = it }
@@ -205,11 +216,13 @@ internal fun BoardDrag.handleFor(noteId: Long, onLifted: () -> Unit): Modifier {
                 if (!hold(noteId)) return@awaitEachGesture
                 var speed = Offset.Zero
                 var isLifted = false
+                var isReleased = false
                 try {
                     val held = awaitHold(down) ?: return@awaitEachGesture
                     val handle = coords[0]?.takeIf { it.isAttached } ?: return@awaitEachGesture
                     if (!start(noteId)) return@awaitEachGesture
                     isLifted = true
+                    DragBin.lift(cardBinId(noteId))
                     onLifted()
                     val tracker = VelocityTracker()
                     var last = handle.localToRoot(held)
@@ -220,14 +233,15 @@ internal fun BoardDrag.handleFor(noteId: Long, onLifted: () -> Unit): Modifier {
                         val now = handle.localToRoot(change.position)
                         tracker.addPosition(change.uptimeMillis, now)
                         if (!change.pressed) {
+                            isReleased = true
                             speed = tracker.calculateVelocity().let { Offset(it.x, it.y) }
                             break
                         }
-                        moveBy(now - last)
+                        moveBy(now - last, DragBin.move(now))
                         last = now
                     }
                 } finally {
-                    if (isLifted) drop(speed)
+                    if (isLifted && DragBin.drop(isReleased) { bin() }) binned() else if (isLifted) drop(speed)
                     letGo(noteId)
                 }
             }

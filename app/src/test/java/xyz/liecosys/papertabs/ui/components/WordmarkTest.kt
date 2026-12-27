@@ -130,6 +130,6 @@ class WordmarkTest {
             val text = source.readText()
             field.findAll(text).filter { "visualTransformation" !in text.substring(it.range.first, minOf(text.length, it.range.first + 400)) }.map { source.name }
         }
-        assertEquals(listOf("ReminderDialog.kt", "VaultProblemScreen.kt"), without.sorted())
+        assertEquals(listOf("EraseEverything.kt", "ReminderDialog.kt"), without.sorted())
     }
 }

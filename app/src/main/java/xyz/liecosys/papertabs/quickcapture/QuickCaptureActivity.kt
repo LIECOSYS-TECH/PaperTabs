@@ -36,6 +36,7 @@ class QuickCaptureActivity : FragmentActivity() {
 
     private lateinit var viewModel: QuickCaptureViewModel
     private var isVerifying = false
+    private var wasLeft = false
 
     private val isAppLocked: Boolean
         get() = FontStyleStore.appLockEnabled.value && !AppLockSession.isUnlocked.value
@@ -132,11 +133,21 @@ class QuickCaptureActivity : FragmentActivity() {
         )
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        wasLeft = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        wasLeft = false
+    }
+
     override fun onStop() {
         super.onStop()
         if (isChangingConfigurations || isVerifying) return
         viewModel.storeForLater()
-        if (viewModel.state.value.isBlank || FontStyleStore.appLockEnabled.value) finishAndRemoveTask()
+        if (wasLeft || viewModel.state.value.isBlank || FontStyleStore.appLockEnabled.value) finishAndRemoveTask()
     }
 
     override fun onNewIntent(intent: Intent) {

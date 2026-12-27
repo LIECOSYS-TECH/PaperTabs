@@ -29,6 +29,7 @@ object PictureBitmaps {
     fun ready(picture: Picture, side: Int, isDark: Boolean = false): Bitmap? = synchronized(cache) { cache.get(key(picture, side, isDark)) }
 
     fun load(store: PictureStore, picture: Picture, side: Int, isDark: Boolean = false): Bitmap? {
+        if (picture.isVoice) return null
         ready(picture, side, isDark)?.let { return it }
         if (picture.isSketch) {
             val sketch = store.sketch(picture)?.sketch ?: return null

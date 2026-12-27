@@ -12,4 +12,5 @@
     <color name="widget_board_add">#C6DFF7</color>
     <color name="widget_box">#BF1E1D1A</color>
     <color name="widget_tick">#2E6F4E</color>
+    <color name="nearly_clear">#01FFFFFF</color>
 </resources>

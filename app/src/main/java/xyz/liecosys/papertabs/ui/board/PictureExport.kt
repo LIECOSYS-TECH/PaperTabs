@@ -13,6 +13,7 @@ import xyz.liecosys.papertabs.data.pictures.PictureStore
 import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchExport
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
+import xyz.liecosys.papertabs.data.voice.VoiceExport
 import xyz.liecosys.papertabs.ui.editor.MarkedLine
 import xyz.liecosys.papertabs.ui.editor.NoteText
 import xyz.liecosys.papertabs.ui.editor.writeNote
@@ -22,6 +23,7 @@ private const val EXPORT_QUALITY = 92
 internal class ExportedPicture(val bytes: ByteArray, val extension: String, val type: String)
 
 internal fun exportedOf(store: PictureStore, picture: Picture, format: SketchFormat = SketchFormat.Png): ExportedPicture? {
+    if (picture.isVoice) return VoiceExport.aac(store, picture)?.let { ExportedPicture(it, "aac", "audio/aac") }
     if (picture.isSketch) return store.sketch(picture)?.let { exportedOf(store, it.sketch, format) }
     val stored = store.read(picture) ?: return null
     val isPng = stored.size > 1 && stored[0] == 0x89.toByte() && stored[1] == 'P'.code.toByte()
@@ -47,7 +49,11 @@ internal fun writeNoteWithPictures(
         zip.putNextEntry(ZipEntry(name))
         zip.write(exported.bytes)
         zip.closeEntry()
-        MarkedLine(NoteLineEntity.TYPE_PICTURE, name.substringAfterLast('/'))
+        if (picture.isVoice) {
+            MarkedLine(NoteLineEntity.TYPE_TEXT, "[Voice note](<${name.substringAfterLast('/')}>)")
+        } else {
+            MarkedLine(NoteLineEntity.TYPE_PICTURE, name.substringAfterLast('/'))
+        }
     }
     zip.putNextEntry(ZipEntry("$base.md"))
     zip.write(writeNote(title, marked, NoteText.Markdown).toByteArray())

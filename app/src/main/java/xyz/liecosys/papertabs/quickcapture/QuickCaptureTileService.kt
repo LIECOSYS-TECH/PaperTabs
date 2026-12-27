@@ -2,8 +2,6 @@
 package xyz.liecosys.papertabs.quickcapture
 
 import android.annotation.SuppressLint
-import android.app.PendingIntent
-import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -31,20 +29,11 @@ class QuickCaptureTileService : TileService() {
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun launchQuickCapture() {
-        val intent = Intent(this, QuickCaptureActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val pi = PendingIntent.getActivity(
-                this,
-                1001,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            startActivityAndCollapse(pi)
+            startActivityAndCollapse(writeNotePending(this, 1001))
         } else {
             @Suppress("DEPRECATION")
-            startActivityAndCollapse(intent)
+            startActivityAndCollapse(writeNoteIntent(this))
         }
     }
 }

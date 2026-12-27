@@ -8,6 +8,10 @@
 
     <style name="Theme.PaperTabs.TranslucentOverlay" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@style/NoWindowMotion</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowSplashScreenBackground">@color/nearly_clear</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/no_icon</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:backgroundDimEnabled">false</item>

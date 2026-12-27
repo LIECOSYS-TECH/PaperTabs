@@ -1,0 +1,168 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.voice
+
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.data.voice.lengthText
+import xyz.liecosys.papertabs.ui.components.MorphIconData
+import xyz.liecosys.papertabs.ui.components.PaperChip
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperRoundButton
+import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import kotlin.math.abs
+
+private const val MARK_NEAR_MS = 1_500L
+
+internal object VoiceOnScreen {
+    private val shown = mutableStateMapOf<String, Int>()
+
+    fun has(blob: String) = blob in shown
+
+    fun enter(blob: String) {
+        shown[blob] = (shown[blob] ?: 0) + 1
+    }
+
+    fun leave(blob: String) {
+        val left = (shown[blob] ?: 1) - 1
+        if (left <= 0) shown.remove(blob) else shown[blob] = left
+    }
+}
+
+internal fun speedText(speed: Float): String = (if (speed % 1f == 0f) speed.toInt().toString() else speed.toString()) + "\u00D7"
+
+internal fun withMark(picture: Picture, at: Long): Picture {
+    val info = checkNotNull(picture.voice)
+    val near = info.marks.filter { abs(it - at) <= MARK_NEAR_MS }
+    val marks = if (near.isEmpty()) (info.marks + at).sorted().take(100) else info.marks - near.toSet()
+    return picture.copy(voice = info.copy(marks = marks))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun VoiceTile(
+    picture: Picture,
+    noteId: Long,
+    isLocked: Boolean,
+    onChange: ((Picture) -> Unit)?,
+    onRecordMore: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val info = checkNotNull(picture.voice)
+    val context = LocalContext.current
+    val playing by VoicePlayer.now.collectAsStateWithLifecycle()
+    val recording by VoiceRecorder.live.collectAsStateWithLifecycle()
+    val jump by FontStyleStore.voiceJumpSeconds.collectAsStateWithLifecycle()
+    val current = playing?.takeIf { it.blob == picture.blob }
+    val length = info.durationMs.coerceAtLeast(1L)
+    val position = current?.positionMs ?: remember(picture.blob, playing == null) { VoicePlayer.place(context, picture.blob) }
+    val isPlaying = current?.isPlaying == true
+    val isGrowing = recording?.continues == picture.blob
+    DisposableEffect(picture.blob) {
+        VoiceOnScreen.enter(picture.blob)
+        onDispose { VoiceOnScreen.leave(picture.blob) }
+    }
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            PlayButton(isPlaying, stringResource(if (isPlaying) R.string.voice_pause else R.string.voice_play), {
+                if (!isGrowing) VoicePlayer.toggle(context, picture, noteId, isLocked)
+            })
+            VoiceWave(
+                bars = info.bars,
+                share = position.toFloat() / length,
+                shown = rememberSmoothPlace(picture.blob, position, isPlaying, length),
+                description = stringResource(R.string.voice_note),
+                marks = info.marks.map { it.toFloat() / length },
+                modifier = Modifier.weight(1f).height(36.dp),
+                onSeek = { share ->
+                    if (!isGrowing) {
+                        VoicePlayer.load(context, picture, noteId, isLocked)
+                        val to = (share * length).toLong()
+                        VoicePlayer.seek(info.marks.firstOrNull { abs(it - to) <= length / 50 } ?: to)
+                    }
+                }
+            )
+            Text(
+                text = lengthText(if (current != null && position > 0L) position else info.durationMs),
+                style = MaterialTheme.typography.labelMedium.copy(color = PaperPalette.MutedOliveTaupe)
+            )
+        }
+        AnimatedVisibility(
+            visible = current != null && !isGrowing,
+            enter = expandVertically(PaperMotion.move()) + fadeIn(PaperMotion.fade()),
+            exit = shrinkVertically(PaperMotion.move()) + fadeOut(PaperMotion.fade())
+        ) {
+            val shown = current ?: playing
+            if (shown != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    maxItemsInEachRow = 4,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    Tool(PaperIcons.MorphBackSome, stringResource(R.string.voice_back, jump)) { VoicePlayer.jump(-jump * 1000L) }
+                    Box(Modifier.widthIn(min = 48.dp), Alignment.Center) {
+                        PaperChip(speedText(shown.speed), shown.speed != 1f, VoicePlayer::nextSpeed, spoken = stringResource(R.string.voice_speed, speedText(shown.speed)))
+                    }
+                    Tool(PaperIcons.MorphSilence, stringResource(R.string.voice_skip_silence), shown.skipsSilence, VoicePlayer::switchSkipping)
+                    Tool(PaperIcons.MorphForwardSome, stringResource(R.string.voice_forward, jump)) { VoicePlayer.jump(jump * 1000L) }
+                    if (onChange != null) {
+                        Tool(PaperIcons.MorphBookmark, stringResource(R.string.voice_mark), info.marks.any { abs(it - shown.positionMs) <= MARK_NEAR_MS }) {
+                            onChange(withMark(picture, shown.positionMs))
+                        }
+                    }
+                    Tool(PaperIcons.MorphLouder, stringResource(R.string.voice_louder), shown.isLouder, VoicePlayer::switchLouder)
+                    if (shown.sleepMinutes == 0) {
+                        Tool(PaperIcons.MorphMoon, stringResource(R.string.voice_sleep), onClick = VoicePlayer::nextSleep)
+                    } else {
+                        PaperChip(stringResource(R.string.voice_minutes, shown.sleepMinutes), true, VoicePlayer::nextSleep, spoken = stringResource(R.string.voice_sleep))
+                    }
+                    if (onRecordMore != null) Tool(PaperIcons.MorphMic, stringResource(R.string.voice_record_more), onClick = onRecordMore)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tool(icon: MorphIconData, label: String, isOn: Boolean = false, onClick: () -> Unit) {
+    PaperRoundButton(
+        icon = icon,
+        label = label,
+        onClick = onClick,
+        tint = if (isOn) PaperPalette.SurfaceCard else PaperPalette.PrimaryInk,
+        well = if (isOn) PaperPalette.PrimaryInk else PaperPalette.NoteWell
+    )
+}

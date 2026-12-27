@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
+import xyz.liecosys.papertabs.quickcapture.writeNoteIntent
+import xyz.liecosys.papertabs.data.voice.lengthText
 import android.graphics.Bitmap
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
@@ -241,7 +243,8 @@ private fun linePictures(
                 if (image != null) images++
                 val mark = WidgetTextRenderer.draw(
                     context,
-                    "\u25A3 " + context.getString(if (shown?.isSketch == true) R.string.drawing_board else R.string.picture),
+                    shown?.voice?.let { "\u266A " + context.getString(R.string.voice_note) + " " + lengthText(it.durationMs) }
+                        ?: ("\u25A3 " + context.getString(if (shown?.isSketch == true) R.string.drawing_board else R.string.picture)),
                     TextLook(13.5f, ink.quiet, widthDp, maxLines = 1)
                 )
                 add(LinePicture(line, isBox = false, isChecked = false, picture = mark, image = image))

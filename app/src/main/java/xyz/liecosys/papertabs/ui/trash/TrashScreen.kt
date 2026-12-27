@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
+import xyz.liecosys.papertabs.ui.components.TopPillRoom
 import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import androidx.compose.animation.core.tween
 import xyz.liecosys.papertabs.ui.theme.fadingColor
@@ -42,7 +43,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -209,10 +209,6 @@ fun TrashScreen(
     }
     LaunchedEffect(isSearching) { if (isSearching) runCatching { searchFocus.requestFocus() } }
     BackHandler(enabled = isSelecting || isSearching) { if (isSelecting) stopSelecting() else stopSearching() }
-    DisposableEffect(hasBar) {
-        if (hasBar) PaperSonarController.liftAbove(BarHeight + 16.dp, searchFocus)
-        onDispose { PaperSonarController.rest(searchFocus) }
-    }
 
     Box(
         modifier = Modifier
@@ -281,6 +277,7 @@ fun TrashScreen(
             }
         }
         }
+        TopPillRoom()
 
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(

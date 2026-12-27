@@ -1,10 +1,76 @@
 # PaperTabs
 
+<picture>
+<source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="showcase/welcome-dark-still.webp">
+<source media="(prefers-reduced-motion: reduce)" srcset="showcase/welcome-light-still.webp">
+<source media="(prefers-color-scheme: dark)" srcset="showcase/welcome-dark.webp">
+<img src="showcase/welcome-light.webp" width="100%" alt="PaperTabs, sticky notes that stay yours. Five notes with a drawing, a voice note, a checklist, a reminder and a picture">
+</picture>
+
 By [LIECOSYS](https://papertabs.liecosys.xyz).
 
 **Private, offline-first sticky notes and checklists for Android.**
 
 PaperTabs is built around a simple idea: your notes belong on your device, not on someone else's server. It pairs a tactile, distraction-free desk interface with Keystore-protected encryption, home-screen widgets, and encrypted local backups — with zero network permissions.
+
+## A look inside
+
+The moving pictures the app greets you with at its first start.
+
+<table>
+<tr>
+<td>
+<picture>
+<source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="showcase/write-dark-still.webp">
+<source media="(prefers-reduced-motion: reduce)" srcset="showcase/write-light-still.webp">
+<source media="(prefers-color-scheme: dark)" srcset="showcase/write-dark.webp">
+<img src="showcase/write-light.webp" width="100%" alt="One note with ticked checkboxes, a picture, a drawing and a voice note that plays">
+</picture>
+</td>
+<td>
+<picture>
+<source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="showcase/arrange-dark-still.webp">
+<source media="(prefers-reduced-motion: reduce)" srcset="showcase/arrange-light-still.webp">
+<source media="(prefers-color-scheme: dark)" srcset="showcase/arrange-dark.webp">
+<img src="showcase/arrange-light.webp" width="100%" alt="A finger drags a note to the first place, then drops another one in the bin">
+</picture>
+</td>
+<td>
+<picture>
+<source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="showcase/reach-dark-still.webp">
+<source media="(prefers-reduced-motion: reduce)" srcset="showcase/reach-light-still.webp">
+<source media="(prefers-color-scheme: dark)" srcset="showcase/reach-dark.webp">
+<img src="showcase/reach-light.webp" width="100%" alt="A home screen with both widgets, a reminder, and a quick note opened from the + on the board widget">
+</picture>
+</td>
+</tr>
+<tr>
+<td>
+<picture>
+<source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="showcase/protect-dark-still.webp">
+<source media="(prefers-reduced-motion: reduce)" srcset="showcase/protect-light-still.webp">
+<source media="(prefers-color-scheme: dark)" srcset="showcase/protect-dark.webp">
+<img src="showcase/protect-light.webp" width="100%" alt="A padlock closes and the lines of a diary turn into unreadable characters">
+</picture>
+</td>
+<td>
+<picture>
+<source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="showcase/look-dark-still.webp">
+<source media="(prefers-reduced-motion: reduce)" srcset="showcase/look-light-still.webp">
+<source media="(prefers-color-scheme: dark)" srcset="showcase/look-dark.webp">
+<img src="showcase/look-light.webp" width="100%" alt="Notes in all six colors">
+</picture>
+</td>
+<td>
+<picture>
+<source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="showcase/keep-dark-still.webp">
+<source media="(prefers-reduced-motion: reduce)" srcset="showcase/keep-light-still.webp">
+<source media="(prefers-color-scheme: dark)" srcset="showcase/keep-dark.webp">
+<img src="showcase/keep-light.webp" width="100%" alt="Three notes slide into a backup">
+</picture>
+</td>
+</tr>
+</table>
 
 ## Features
 
@@ -46,12 +112,24 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 - **Share a drawing** as SVG, PDF or PNG.
 - **Encrypted like your text,** and a second time in a locked note. If you leave the app while drawing, an encrypted draft is kept.
 
+### Voice notes
+
+- **Record right in a note** and keep writing while you do. Recording goes on when you leave the app or turn the screen off, with the time, Pause and Stop in the notification.
+- **Start from anywhere:** the + in a note's toolbar, the Quick Settings tile, the app icon's shortcut, Quick Capture or the board widget. With app lock on, you unlock first.
+- **Lines you write while recording remember their moment.** Tap the time beside a line to hear it.
+- **Record more** at the end of a voice note, or add audio files from your phone or another app.
+- **Play** with speed, jumps of 5, 10, 15 or 30 seconds, skipped silence, bookmarks, louder sound and a sleep timer. It remembers where you stopped, and moves to the earpiece when you hold the phone to your ear.
+- **Playing goes on** in a small pill when you scroll away or open another note.
+- **Encrypted like your text** while it is being recorded, and a second time in a locked note. Locked notes stop playing when you leave the app.
+- **On the board** a card shows a small wave you can play, which you can turn off. Widgets only show the length.
+
 ### Organize
 
 - **Folders in two levels,** with encrypted names, in the order you drag them to.
 - **A section for every folder on the board:** pinned notes first, then each folder under its own name, then the notes without a folder. All cards in the grid have the same size.
 - **Pin** what matters. Pinned notes always come first, in their own section, with a word on their tape.
 - **Six note colors:** blue, yellow, pink, mint, peach and lavender, with a default for new notes.
+- **Drag anything to the bin:** hold the two small lines on a note, line, picture, drawing or voice note, or hold a folder, and the bar at the bottom becomes a bin. Undo brings it back.
 - **Search and new note at the bottom of the board,** within reach of your thumb.
 - **Grid or list,** with the note you edited last on top of its section, or sorted by date created, oldest edit, title or color. Hold and drag a note to move it within its section. Manual keeps an order of your own.
 - **Search** in titles and text, with matches highlighted. Accents and vowel marks don't matter, and Urdu typed on an Arabic keyboard is found, too. The text of locked notes is never searched.
@@ -65,7 +143,7 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 ### Capture
 
 - **Quick capture** opens a small sheet over whatever you're doing, with color, line type and folder. Your draft is kept, encrypted, until you save or discard it.
-- **Start it from anywhere:** the Quick Settings tile (`New PaperTab`), the app icon's shortcut (`New Note`), a widget, or the share menu of any app (`Quick Note`).
+- **Start it from anywhere:** the Quick Settings tile, the app icon's shortcut, the + on the board widget, or the share menu of any app. All of them are called `New note`. The first start offers to add the tile.
 - **Open or share text files:** `.txt` and `.md` files become notes. The first heading becomes the title, and lists and ticks are kept.
 
 ### Widgets
@@ -95,22 +173,22 @@ PaperTabs is built around a simple idea: your notes belong on your device, not o
 
 ### Back up and share
 
-- **Encrypted backups** (`.ptabs`) of your notes, pictures, drawings, folders and settings, protected by a passphrase. Each backup asks: with pictures and drawings (up to 2 GB of them) or text only. Each one is checked. Backups from older versions still open. Notes in Trash are not included.
+- **Encrypted backups** (`.ptabs`) of your notes, pictures, drawings, voice notes, folders and settings, protected by a passphrase. Each backup asks: with pictures, drawings and voice notes (up to 2 GB of them) or text only. Each one is checked. Backups from older versions still open. Notes in Trash are not included.
 - **Strong passphrases:** PaperTabs can suggest one, and refuses those that are easy to guess.
 - **A reminder to back up,** every week or month if you like, as a small card on the board.
 - **Look before you restore:** PaperTabs shows what is in a backup and can add only what's missing, even if you edited or renamed something since. It never lowers the protection on your phone, and locked notes stay locked.
-- **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders. A note with pictures or drawings asks whether to take them along, and drawings can go as SVG, PDF or PNG.
+- **Export** one note as Markdown or plain text, or all of them as a Markdown `.zip` with your folders. A note with pictures, drawings or voice notes asks whether to take them along. Drawings can go as SVG, PDF or PNG, voice notes as AAC.
 - **Share** a note as text or as a picture (PNG) that looks like the note, or copy it as text.
-- **Clear all data** erases everything PaperTabs keeps on your phone, after offering a backup and a clear confirmation.
+- **Clear all data** erases everything PaperTabs keeps on your phone, after your screen lock, a list of what goes, the offer of a backup and typing the word ERASE.
 
 ### Make it yours
 
 - **Warm light and warm dark themes,** or follow the system. All text keeps enough contrast on every note color.
 - **Three fonts:** Comic Neue, Plus Jakarta Sans and Caveat, with a matching font for Urdu and Arabic.
 - **Six app icon colors.**
-- **Vibration** when you tick, move or save something, which you can turn off.
+- **Haptic feedback** when you tick, move or save something, which you can turn off.
 - **Easy to reach and read:** TalkBack names every button and moves notes, lines and folders without dragging. Layouts follow your font size, and "Remove animations" in Android is respected.
-- **Three short pages at the first start** explain your notes, app lock and backups.
+- **A first start in seven moving pictures** shows what fits in a note, dragging, widgets, app lock and backups. Pick your theme and font on the way, or bring back a backup.
 
 ## Security & Privacy
 
@@ -127,12 +205,14 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 
 - The interface is English only; strings are not yet translatable.
 - The number of notes, folders and lines, and roughly how long each text is, can be seen in the database without decrypting it. Everything else about a note is encrypted. See [SECURITY.md](SECURITY.md).
-- Exports and shares, pictures and drawings included, are not encrypted; only .ptabs backups are.
+- Exports and shares, pictures, drawings and voice notes included, are not encrypted; only .ptabs backups are.
 - Search and Find in note do not look at text on a drawing board.
 - A shape is guessed from your line, and the guess can be wrong.
 - PDF and PNG do not keep the finest details of a drawing that was zoomed in very far. SVG keeps more, but not every app can show it.
 - What you copy on a drawing board is forgotten when you leave the app.
 - A moving picture (GIF) keeps its first frame.
+- Voice notes are not turned into text, and they cannot be cut. One recording lasts 6 hours at most.
+- Added audio files are saved again in one channel.
 
 ## Permissions
 
@@ -142,8 +222,12 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 | `POST_NOTIFICATIONS` | Show scheduled note reminders and self-destruct alerts |
 | `USE_EXACT_ALARM` | Deliver reminders and self-destruct timers on time. Android grants it at install, so there is nothing to allow. |
 | `RECEIVE_BOOT_COMPLETED` | Reschedule active reminders after a device reboot |
-| `WAKE_LOCK` | Lets widget updates finish in the background (added by WorkManager, used by the widgets) |
-| `FOREGROUND_SERVICE` | Lets a backup or restore finish after you leave the app. It stops as soon as that is done. |
+| `WAKE_LOCK` | Lets widget updates finish in the background (added by WorkManager, used by the widgets), and turns the screen off while you hold a voice note to your ear |
+| `RECORD_AUDIO` | Record voice notes. Asked at your first recording. Android shows its microphone sign the whole time |
+| `FOREGROUND_SERVICE` | Lets a backup, a restore, a recording or a voice note go on after you leave the app. It stops as soon as that is done. |
+| `FOREGROUND_SERVICE_MICROPHONE` | Lets a recording you started go on when you leave the app or turn the screen off |
+| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Lets a voice note play on after you leave the app |
+| `MODIFY_AUDIO_SETTINGS` | Moves the sound to the earpiece when you hold the phone to your ear |
 | `USE_BIOMETRIC` | Fingerprint or face unlock for the optional app and note locks |
 | `USE_FINGERPRINT` | Added by the Biometric library for older Android versions. Not used on Android 13 and newer. |
 | `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | The app's own permission, added by AndroidX. It keeps other apps from sending messages to parts of PaperTabs that are only meant for itself. |

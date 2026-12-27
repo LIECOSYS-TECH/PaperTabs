@@ -218,11 +218,12 @@ fun FolderDrawerContent(
             )
         }
         val openMenu: (Long) -> Unit = { menuFor = it.takeIf { menuFor != it } }
-        FolderRows(rootFolders, RowGap, onArrangeFolders, openMenu) { folder, moves ->
+        val askToDelete: (Long) -> Unit = { id -> deleteTarget = folders.firstOrNull { it.id == id } }
+        FolderRows(rootFolders, RowGap, onArrangeFolders, openMenu, askToDelete) { folder, moves ->
             val children = childrenByParent[folder.id].orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
                 treeRow(folder, moves)
-                FolderRows(children, RowGap, onArrangeFolders, openMenu, treeRow)
+                FolderRows(children, RowGap, onArrangeFolders, openMenu, askToDelete, treeRow)
             }
         }
 

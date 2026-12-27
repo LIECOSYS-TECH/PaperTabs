@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.voice.lengthText
 import android.graphics.Path
 import androidx.core.graphics.withClip
 import xyz.liecosys.papertabs.data.pictures.Picture
@@ -97,6 +98,10 @@ object NotePngShareHelper {
 
     suspend fun shareNoteAsPng(context: Context, noteWithLines: NoteWithLines, store: PictureStore? = null) {
         val colors = PictureColors(noteWithLines.note.colorHex)
+        val spoken = noteWithLines.copy(lines = noteWithLines.lines.map { line ->
+            val voice = line.picture?.let(Picture::read)?.voice ?: return@map line
+            line.copy(text = "\u266A " + context.getString(R.string.voice_note) + " " + lengthText(voice.durationMs), lineType = NoteLineEntity.TYPE_TEXT, picture = null)
+        })
         val file = withContext(Dispatchers.Default) {
             cleanupTempFiles(context)
             val bitmaps = noteWithLines.lines.mapNotNull { line ->
@@ -105,7 +110,7 @@ object NotePngShareHelper {
                     ?: return@mapNotNull null
                 stored to shown
             }.toMap()
-            val picture = draw(context, noteWithLines, colors, bitmaps)
+            val picture = draw(context, spoken, colors, bitmaps)
             val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
             val outFile = File(dir, "papertabs_${noteWithLines.note.id}.png")
             try {

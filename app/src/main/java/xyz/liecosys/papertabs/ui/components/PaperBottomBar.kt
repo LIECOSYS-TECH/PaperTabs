@@ -33,10 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
@@ -49,10 +46,8 @@ fun screenInsets(): WindowInsets = WindowInsets.systemBars.union(WindowInsets.di
 @Composable
 fun PaperBottomBar(
     modifier: Modifier = Modifier,
-    onHeight: (Dp) -> Unit = {},
     content: @Composable RowScope.() -> Unit
 ) {
-    val density = LocalDensity.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -63,8 +58,7 @@ fun PaperBottomBar(
         Row(
             modifier = Modifier
                 .widthIn(max = 480.dp)
-                .fillMaxWidth()
-                .onSizeChanged { onHeight(with(density) { it.height.toDp() } + PaperTokens.Space2) },
+                .fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.Bottom,
             content = content

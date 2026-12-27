@@ -58,8 +58,8 @@ internal fun CardBadges(note: NoteEntity, done: Int, boxes: Int, pictures: Int, 
                 text = remember(destructAt) { formatShortReminder(context, destructAt) }.takeUnless { hidesTimes },
                 label = stringResource(R.string.self_destruct_timer),
                 icon = PaperIcons.MorphFuse,
-                ink = PaperPalette.DeleteIconTint,
-                fill = PaperPalette.DeleteIconBg
+                ink = PaperPalette.DestroyInk,
+                fill = PaperPalette.DestroyFill
             )
         }
         if (reminderAt != null) {
@@ -76,8 +76,8 @@ internal fun CardBadges(note: NoteEntity, done: Int, boxes: Int, pictures: Int, 
                 },
                 label = stringResource(if (isOverdue) R.string.filter_overdue else R.string.reminder),
                 icon = PaperIcons.MorphBell,
-                ink = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.MutedOliveTaupe,
-                fill = if (isOverdue) PaperPalette.DeleteIconBg else PaperPalette.NoteWell
+                ink = if (isOverdue) PaperPalette.DestroyInk else PaperPalette.MutedOliveTaupe,
+                fill = if (isOverdue) PaperPalette.DestroyFill else PaperPalette.NoteWell
             )
         }
         if (pictures > 0) {

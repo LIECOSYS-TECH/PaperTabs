@@ -1,5 +1,8 @@
 package xyz.liecosys.papertabs.ui.security
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onFirst
 import xyz.liecosys.papertabs.support.waitFor
 import android.app.KeyguardManager
 import android.content.Context
@@ -9,6 +12,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -37,6 +45,7 @@ import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class EraseTest {
     @get:Rule
     val rule = createEmptyComposeRule()
@@ -72,6 +81,9 @@ class EraseTest {
 
     @Test
     fun clearDataAsksForTheScreenLockWhenAnythingIsLocked() {
+        phoneHasScreenLock(true)
+        assertTrue("a phone with a screen lock always asks", needsVerification())
+        phoneHasScreenLock(false)
         assertFalse(needsVerification())
         FontStyleStore.setAppLockEnabled(app, true)
         assertTrue(needsVerification())
@@ -107,6 +119,24 @@ class EraseTest {
             rule.onNodeWithText("Erase everything").performClick()
             rule.onNodeWithText("Erase everything?").assertIsDisplayed()
             rule.onNodeWithText("Back up first").assertIsDisplayed()
+            rule.waitFor { rule.onAllNodesWithText("All settings and what widgets show").fetchSemanticsNodes().isNotEmpty() }
+            look("erase-1")
+            rule.onNodeWithText("Go on").performClick()
+            rule.waitFor { rule.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+            rule.onAllNodesWithText("Erase everything").onLast().assertIsNotEnabled()
+            rule.onNode(hasSetTextAction()).performTextInput("ERAS")
+            rule.onAllNodesWithText("Erase everything").onLast().assertIsNotEnabled()
+            rule.onNode(hasSetTextAction()).performTextInput("E")
+            look("erase-2")
+            rule.onAllNodesWithText("Erase everything").onLast().assertIsEnabled()
+        }
+    }
+
+    private fun look(name: String) {
+        val folder = System.getenv("LOOKS") ?: return
+        rule.waitForIdle()
+        java.io.File(folder, "$name.png").outputStream().use {
+            rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }
     }
 }

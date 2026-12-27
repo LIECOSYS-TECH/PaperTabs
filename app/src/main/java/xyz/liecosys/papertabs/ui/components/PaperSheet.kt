@@ -278,6 +278,7 @@ fun PaperSheetProvider(pill: Boolean = false, isLocked: Boolean = false, content
             val top = sheets.entries.lastOrNull { it.attached }
             Box(Modifier.fillMaxSize().then(if (top != null) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
             for (e in sheets.entries.toList()) key(e.id) { SheetLayer(e, isTop = e === top, sheets) }
+            if (pill) DragBinLayer()
             if (pill) PaperSonarHost(Modifier.fillMaxSize())
         }
     }

@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
+import androidx.compose.ui.platform.LocalContext
+import xyz.liecosys.papertabs.widget.recordIntent
 import xyz.liecosys.papertabs.ui.theme.fadingColor
 import xyz.liecosys.papertabs.ui.components.rememberStrike
 import xyz.liecosys.papertabs.ui.components.brandTyping
@@ -177,6 +179,19 @@ internal fun QuickCaptureScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.weight(1f)) { TitleField(state, viewModel, keeper) }
+                AnimatedVisibility(visible = state.isBlank && !state.isSaving) {
+                    val context = LocalContext.current
+                    PaperRoundButton(
+                        icon = PaperIcons.MorphMic,
+                        label = stringResource(R.string.voice_record_voice),
+                        onClick = {
+                            context.startActivity(recordIntent(context))
+                            requestClose()
+                        },
+                        modifier = Modifier.padding(end = 8.dp),
+                        well = PaperPalette.NoteWell
+                    )
+                }
                 PaperRoundButton(
                     icon = PaperIcons.MorphCloseX,
                     label = stringResource(R.string.cancel),

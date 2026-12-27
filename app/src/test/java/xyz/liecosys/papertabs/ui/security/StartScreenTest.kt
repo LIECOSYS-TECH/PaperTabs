@@ -91,6 +91,8 @@ class StartScreenTest {
             assertTrue(top("Close PaperTabs") < top("Erase everything"))
             rule.onNodeWithText("Erase everything").performClick()
             waitFor("Erase everything?")
+            rule.onNodeWithText("Go on").performClick()
+            rule.waitForIdle()
             val erase = rule.onNodeWithText("Erase everything")
             erase.performClick()
             rule.onNode(hasSetTextAction()).performTextInput("erase")

@@ -114,17 +114,11 @@ class SheetBackTest {
     }
 
     @Test
-    fun messagesSitAtTheBottom() {
+    fun messagesSitUnderTheTopRow() {
         show(pill = true)
         rule.runOnIdle { PaperSonarController.show("Hello there", key = "test") }
         settle()
-        val height = rule.onRoot().fetchSemanticsNode().size.height
         val pill = rule.onNodeWithText("Hello there").fetchSemanticsNode().boundsInRoot
-        assertTrue("$pill of $height", pill.top > height * 0.8f && pill.bottom <= height)
-        rule.runOnIdle { PaperSonarController.liftAbove(84.dp) }
-        settle()
-        val lifted = rule.onNodeWithText("Hello there").fetchSemanticsNode().boundsInRoot
-        assertEquals(pill.top - with(rule.density) { 76.dp.toPx() }, lifted.top, 2f)
-        rule.runOnIdle { PaperSonarController.rest() }
+        assertTrue("$pill", with(rule.density) { pill.top >= 46.dp.toPx() && pill.bottom <= 104.dp.toPx() })
     }
 }

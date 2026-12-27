@@ -1,6 +1,21 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.components.TopPillRoom
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.add
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedContent
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.ui.voice.VoiceStart
+import xyz.liecosys.papertabs.ui.voice.rememberMicrophone
+import xyz.liecosys.papertabs.ui.voice.RecorderBar
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
 import xyz.liecosys.papertabs.ui.sketch.SketchScreen
 import xyz.liecosys.papertabs.ui.pictures.ShareDrawing
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
@@ -572,6 +587,34 @@ fun NoteEditorScreen(
         if (uri != null) viewModel.importSketchPhoto(context, uri)
     }
     var showAddPicture by remember { mutableStateOf(false) }
+    val recording by VoiceRecorder.live.collectAsStateWithLifecycle()
+    var asksDiscard by remember { mutableStateOf(false) }
+    val withMicrophone = rememberMicrophone()
+    val voiceApp = context.applicationContext as PaperTabsApp
+    fun record(continuing: Picture?) {
+        if (VoiceRecorder.live.value != null) {
+            PaperSonarController.show(resources.getString(R.string.voice_busy))
+            return
+        }
+        withMicrophone { VoiceRecorder.start(voiceApp, uiState.noteId, continuing) }
+    }
+    linesController.recordMore = { record(it) }
+    LaunchedEffect(viewModel, canUse) {
+        if (canUse) viewModel.takeVoice(voiceApp)
+    }
+    val shownBlob = VoiceStart.shownBlob
+    LaunchedEffect(shownBlob, canUse) {
+        if (shownBlob == null || !canUse) return@LaunchedEffect
+        linesController.showVoice(shownBlob)
+        VoiceStart.shownBlob = null
+    }
+    val startsRecording = VoiceStart.noteId == uiState.noteId
+    LaunchedEffect(startsRecording, canUse) {
+        if (startsRecording && canUse) {
+            VoiceStart.noteId = null
+            record(null)
+        }
+    }
     var addingAt by rememberSaveable { mutableStateOf<Long?>(null) }
     var dropped by remember { mutableStateOf<List<android.net.Uri>?>(null) }
     val dropTarget = remember {
@@ -611,7 +654,6 @@ fun NoteEditorScreen(
     val scope = rememberCoroutineScope()
     val saveError = uiState.saveError
     val isLow = with(density) { windowSize.height.toDp() } < LOW_WINDOW && ime.getBottom(density) > 0
-    DisposableEffect(Unit) { onDispose { PaperSonarController.rest(viewModel) } }
 
     val topRow: @Composable () -> Unit = {
         EditorTopRow(
@@ -676,6 +718,7 @@ fun NoteEditorScreen(
             }
         }
 
+        TopPillRoom(isUnderTopRow = !isLow || find.isOpen)
         Column(modifier = Modifier.weight(1f)) {
         if (uiState.requiresUnlock) {
             LockedNotePanel(onUnlock = { unlockThen { viewModel.reveal() } })
@@ -851,8 +894,8 @@ fun NoteEditorScreen(
                                     repeatText(context, uiState.reminderRepeat, uiState.reminderFirst ?: localTime(reminderAt, ZoneId.systemDefault()))
                                 ).joinToString(" · ")
                             },
-                            ink = if (isOverdue) PaperPalette.DeleteIconTint else PaperPalette.PrimaryInk,
-                            fill = if (isOverdue) PaperPalette.DeleteIconBg else PaperPalette.NoteWell,
+                            ink = if (isOverdue) PaperPalette.DestroyInk else PaperPalette.PrimaryInk,
+                            fill = if (isOverdue) PaperPalette.DestroyFill else PaperPalette.NoteWell,
                             onClick = { openReminderPicker() }
                         )
                     }
@@ -860,8 +903,8 @@ fun NoteEditorScreen(
                         NoticeRow(
                             icon = PaperIcons.MorphFuse,
                             text = stringResource(R.string.self_destructs, momentText(context, destructAt)),
-                            ink = PaperPalette.DeleteIconTint,
-                            fill = PaperPalette.DeleteIconBg,
+                            ink = PaperPalette.DestroyInk,
+                            fill = PaperPalette.DestroyFill,
                             onClick = { showDestructDialog = true }
                         )
                     }
@@ -876,7 +919,29 @@ fun NoteEditorScreen(
             val focusedType by remember(fullState) {
                 derivedStateOf { fullState.value.lines.firstOrNull { it.clientKey == linesController.focusedKey }?.lineType }
             }
-            EditorToolbar(
+            val recorded = recording?.takeIf { it.noteId == uiState.noteId }
+            AnimatedContent(
+                targetState = recorded != null,
+                transitionSpec = {
+                    (fadeIn(PaperMotion.fade()) + scaleIn(PaperMotion.move(), 0.9f) + slideInVertically(PaperMotion.move()) { it / 3 }) togetherWith
+                        (fadeOut(PaperMotion.fade()) + scaleOut(PaperMotion.move(), 0.9f)) using SizeTransform(clip = false)
+                },
+                contentAlignment = Alignment.BottomCenter,
+                label = "recorder"
+            ) { isRecording ->
+            if (isRecording) {
+                val shown = recording ?: return@AnimatedContent
+                val density = LocalDensity.current
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars.add(WindowInsets(bottom = PaperTokens.Space2))).only(WindowInsetsSides.Bottom))
+                        .padding(start = PaperTokens.Space3, end = PaperTokens.Space3, top = PaperTokens.Space1),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    RecorderBar(shown, { asksDiscard = true }, Modifier.onSizeChanged { toolbarHeight = with(density) { it.height.toDp() } + PaperTokens.Space2 })
+                }
+            } else EditorToolbar(
                 state = uiState,
                 lineType = focusedType,
                 showsColors = showsColors,
@@ -895,11 +960,9 @@ fun NoteEditorScreen(
                         showAddPicture = true
                     }
                 ),
-                onHeight = {
-                    toolbarHeight = it
-                    PaperSonarController.liftAbove(it + 8.dp, viewModel)
-                }
+                onHeight = { toolbarHeight = it }
             )
+            }
         }
     }
     AnimatedVisibility(
@@ -1044,7 +1107,7 @@ fun NoteEditorScreen(
         if (viewing != null && canUse) {
             val pictures by remember(fullState) {
                 derivedStateOf {
-                    fullState.value.lines.mapNotNull { line -> line.picture?.let(Picture::read)?.takeUnless { it.isSketch }?.let { ViewedPicture(line.clientKey, it) } }
+                    fullState.value.lines.mapNotNull { line -> line.picture?.let(Picture::read)?.takeUnless { it.isSketch || it.isVoice }?.let { ViewedPicture(line.clientKey, it) } }
                 }
             }
             key(viewing) {
@@ -1134,6 +1197,25 @@ fun NoteEditorScreen(
                 viewModel.moveToNewFolder(name) { say(it, resources.getQuantityString(R.plurals.moved_notes, 1, 1, name)) }
             },
             onDismiss = { showMoveSheet = false }
+        )
+    }
+
+    if (asksDiscard) {
+        PaperAlertDialog(
+            titleContentColor = PaperPalette.PrimaryInk,
+            textContentColor = PaperPalette.PrimaryInk,
+            onDismissRequest = { asksDiscard = false },
+            title = { Text(stringResource(R.string.voice_discard_title)) },
+            text = { Text(stringResource(R.string.voice_discard_text)) },
+            dismissButton = {
+                PaperButton(destructive = true, onClick = {
+                    asksDiscard = false
+                    VoiceRecorder.discard()
+                }) { Text(stringResource(R.string.voice_discard)) }
+            },
+            confirmButton = {
+                PaperButton(onClick = { asksDiscard = false }) { Text(stringResource(R.string.voice_keep)) }
+            }
         )
     }
 
@@ -1243,7 +1325,15 @@ fun NoteEditorScreen(
     }
 
     if (canUse) {
-        AddPicture(showAddPicture, { showAddPicture = false }, dropped, { dropped = null }, { viewModel.openSketch(null, addingAt) }) { uris, isFull, leftover ->
+        AddPicture(
+            showAddPicture,
+            { showAddPicture = false },
+            dropped,
+            { dropped = null },
+            { viewModel.openSketch(null, addingAt) },
+            { record(null) },
+            { uris -> viewModel.importAudio(context, uris, addingAt) }
+        ) { uris, isFull, leftover ->
             viewModel.importPictures(context, uris, isFull, leftover, addingAt)
         }
     }

@@ -5,9 +5,7 @@ import xyz.liecosys.papertabs.reminder.NOTICE_BLUE
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import xyz.liecosys.papertabs.R
 
 internal object UnsavedNoteNotice {
@@ -17,12 +15,7 @@ internal object UnsavedNoteNotice {
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
     fun show(context: Context) {
-        val open = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, QuickCaptureActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val open = writeNotePending(context, 0)
         manager(context).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, context.getString(R.string.quick_channel), NotificationManager.IMPORTANCE_HIGH)
         )

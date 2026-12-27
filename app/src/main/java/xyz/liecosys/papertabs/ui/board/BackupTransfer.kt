@@ -5,6 +5,7 @@ import kotlinx.coroutines.NonCancellable
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureStore
+import xyz.liecosys.papertabs.data.voice.VoiceFile
 import xyz.liecosys.papertabs.data.security.BackupBlob
 import xyz.liecosys.papertabs.ui.components.PlainProblem
 import android.content.Context
@@ -126,7 +127,8 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
             throw PlainProblem(repository.text(R.string.backup_pictures_too_big))
         }
         return pictures.map { picture ->
-            if (repository.pictures.read(picture) == null) throw PlainProblem(repository.text(R.string.backup_picture_unreadable))
+            val isReadable = if (picture.isVoice) VoiceFile.isFine(repository.pictures.file(picture.blob)) else repository.pictures.read(picture) != null
+            if (!isReadable) throw PlainProblem(repository.text(R.string.backup_picture_unreadable))
             val file = repository.pictures.file(picture.blob)
             BackupBlob(picture.blob, file.length(), PictureStore.hex(file.inputStream().use(::sha256)))
         }

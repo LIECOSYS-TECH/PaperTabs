@@ -119,7 +119,7 @@ class SketchScreenTest {
     }
 
     private fun newBoard() {
-        press("Add picture or drawing")
+        press("Add to note")
         rule.onNodeWithText("Drawing board").performClick()
         shown("Pen")
         rule.mainClock.advanceTimeBy(1_500)
@@ -169,7 +169,7 @@ class SketchScreenTest {
     @Test
     fun shapesSnapArrowsStickAndEverythingIsKept() {
         open()
-        press("Add picture or drawing")
+        press("Add to note")
         look("sketch-add")
         rule.onNodeWithText("Drawing board").performClick()
         shown("Pen")

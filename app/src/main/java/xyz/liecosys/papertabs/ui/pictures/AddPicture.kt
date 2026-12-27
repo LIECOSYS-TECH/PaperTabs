@@ -54,6 +54,8 @@ internal fun AddPicture(
     dropped: List<Uri>?,
     onDroppedTaken: () -> Unit,
     onSketch: () -> Unit,
+    onVoice: () -> Unit,
+    onAudio: (List<Uri>) -> Unit,
     onImport: (List<Uri>, Boolean, File?) -> Unit
 ) {
     val context = LocalContext.current
@@ -64,6 +66,9 @@ internal fun AddPicture(
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_AT_ONCE)) { uris ->
         if (uris.isNotEmpty()) take(uris, null)
+    }
+    val audio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onAudio(uris.take(MOST_AT_ONCE))
     }
     var shot by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -80,6 +85,17 @@ internal fun AddPicture(
     }
 
     PaperMenuSheet(expanded = isOpen, onDismissRequest = onClose) {
+        PaperMenuRow(stringResource(R.string.voice_note), PaperIcons.MorphMic, onClick = {
+            onClose()
+            onVoice()
+        })
+        PaperMenuRow(stringResource(R.string.voice_audio_file), PaperIcons.MorphAudioFile, onClick = {
+            onClose()
+            leaveAppOnce {
+                AppLockSession.beginBriefExit()
+                audio.launch(arrayOf("audio/*"))
+            }
+        })
         PaperMenuRow(stringResource(R.string.drawing_board), PaperIcons.MorphSketch, onClick = {
             onClose()
             onSketch()

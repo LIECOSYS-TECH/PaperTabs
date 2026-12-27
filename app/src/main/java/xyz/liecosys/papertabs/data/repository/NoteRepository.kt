@@ -41,6 +41,7 @@ import xyz.liecosys.papertabs.data.security.BackupCryptoManager
 import xyz.liecosys.papertabs.data.security.BackupPayload
 import xyz.liecosys.papertabs.data.security.DecryptResult
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.data.voice.VoiceInbox
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import java.time.ZoneId
@@ -224,7 +225,7 @@ class NoteRepository(
     suspend fun tidyUp() = withContext(Dispatchers.IO) {
         runCatching { noteDao.deleteBlankNotes(System.currentTimeMillis() - BLANK_NOTE_MS) }
         runCatching { noteDao.forgetMissingFolders() }
-        runCatching { pictures.keepOnly(noteDao.getPictureBlobs().toSet(), System.currentTimeMillis() - BLANK_NOTE_MS) }
+        runCatching { pictures.keepOnly(noteDao.getPictureBlobs().toSet() + VoiceInbox.blobs(appContext), System.currentTimeMillis() - BLANK_NOTE_MS) }
         runCatching {
             File(appContext.cacheDir, CAMERA_FOLDER).listFiles()
                 ?.filter { it.lastModified() < System.currentTimeMillis() - BLANK_NOTE_MS }
@@ -615,7 +616,48 @@ class NoteRepository(
     val pictures = PictureStore(appContext)
 
     suspend fun forgetPictures(blobs: List<String>) = withContext(Dispatchers.IO) {
-        runCatching { pictures.delete(blobs - noteDao.getPictureBlobs().toSet()) }
+        runCatching { pictures.delete(blobs - noteDao.getPictureBlobs().toSet() - VoiceInbox.blobs(appContext)) }
+    }
+
+    suspend fun hasPicture(blob: String): Boolean = withContext(Dispatchers.IO) { blob in noteDao.getPictureBlobs() }
+
+    suspend fun addVoice(noteId: Long, written: String, replaces: String? = null): Boolean = withContext(Dispatchers.Default) {
+        val voice = Picture.read(written) ?: return@withContext true
+        val added = database.withTransaction {
+            val locked = noteDao.isNoteLocked(noteId)
+            if (locked == null) return@withTransaction null
+            if (locked && !LockedNoteVault.isUnsealed()) return@withTransaction false
+            val stored = noteDao.getLinesForNote(noteId).sortedBy { it.lineOrder }
+            val blobs = stored.map { line -> unwrapLineToVault(noteId, line.text)?.let(PictureLine::blobOf) }
+            if (voice.blob in blobs) return@withTransaction true
+            val old = replaces?.let { stored.getOrNull(blobs.indexOf(it)) }
+            val line = NoteLineEntity(noteId = noteId, text = "", isChecklist = false, isChecked = false, lineOrder = 0, lineType = NoteLineEntity.TYPE_PICTURE, picture = written)
+            val sealed = line.copy(text = encryptLine(noteId, line, locked))
+            val rows = stored.toMutableList()
+            if (old != null) {
+                rows[rows.indexOf(old)] = old.copy(text = sealed.text)
+            } else {
+                val last = stored.lastOrNull()
+                val at = if (last != null && last.text.isEmpty()) rows.lastIndex else rows.size
+                rows.add(at, sealed)
+                if (at == rows.lastIndex) rows.add(line.copy(text = "", lineType = NoteLineEntity.TYPE_TEXT, picture = null))
+            }
+            noteDao.saveNoteWithLines(
+                noteId = noteId,
+                encryptedTitle = noteDao.getNoteTitle(noteId) ?: "",
+                colorHex = noteDao.getNote(noteId)?.colorHex ?: FontStyleStore.defaultNoteColor.value,
+                updatedAt = System.currentTimeMillis(),
+                lines = rows.mapIndexed { index, row -> row.copy(lineOrder = index) },
+                stored = stored
+            )
+            true
+        }
+        if (added == null) {
+            importNotes(listOf(NewNote("", listOf(QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = written), QuickCaptureLineInput("", NoteLineEntity.TYPE_TEXT)))), null)
+            return@withContext true
+        }
+        if (added) EditorWidgetRefresh.noteSaved(appContext, noteId)
+        added
     }
 
     private suspend fun forgetDeletedText() = withContext(Dispatchers.IO) { runCatching {

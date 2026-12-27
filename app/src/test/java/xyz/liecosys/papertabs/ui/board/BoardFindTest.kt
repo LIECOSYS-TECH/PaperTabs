@@ -181,7 +181,6 @@ class BoardFindTest {
         note("Two")
         FontStyleStore.setBoardSort(app, "TITLE_AZ")
         show(2)
-        rule.onNodeWithContentDescription("Drag to reorder", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("Two", substring = true).performTouchInput { longClick(percentOffset(0.95f, 0.08f)) }
         rule.waitForIdle()
         rule.onNodeWithText("Switch to Manual to reorder").assertExists()

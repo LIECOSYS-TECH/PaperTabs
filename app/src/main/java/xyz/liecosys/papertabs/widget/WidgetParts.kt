@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.glance.ExperimentalGlanceApi
+import androidx.glance.action.Action
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -34,6 +36,8 @@ import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.OwnIntents
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.quickcapture.QuickCaptureActivity
+import xyz.liecosys.papertabs.quickcapture.withoutStartScreen
+import xyz.liecosys.papertabs.quickcapture.writeNoteIntent
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
@@ -59,8 +63,11 @@ internal fun openAppIntent(context: Context, noteId: Long? = null): Intent {
     return if (noteId == null) intent else OwnIntents.mark(context, intent).putExtra(MainActivity.EXTRA_NOTE_ID, noteId)
 }
 
-internal fun writeNoteIntent(context: Context): Intent = Intent(context, QuickCaptureActivity::class.java)
-    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+internal fun recordIntent(context: Context): Intent =
+    OwnIntents.mark(context, Intent(context, MainActivity::class.java).setAction(RECORD_ACTION).setFlags(NEW_SCREEN))
+        .putExtra(MainActivity.EXTRA_RECORD, true)
+
+private const val RECORD_ACTION = "xyz.liecosys.papertabs.RECORD"
 
 internal fun chooseNoteIntent(context: Context, appWidgetId: Int): Intent =
     Intent(context, PaperNoteWidgetConfigActivity::class.java)
@@ -84,6 +91,10 @@ internal fun Picture(picture: TextPicture, modifier: GlanceModifier = GlanceModi
     )
 }
 
+@OptIn(ExperimentalGlanceApi::class)
+private fun startWriting(context: Context): Action =
+    actionStartActivity(writeNoteIntent(context), activityOptions = withoutStartScreen(context))
+
 @Composable
 internal fun WriteButton(ink: WidgetInk, fill: Color) {
     val context = LocalContext.current
@@ -92,12 +103,33 @@ internal fun WriteButton(ink: WidgetInk, fill: Color) {
             .size(32.dp)
             .cornerRadius(16.dp)
             .background(ColorProvider(fill))
-            .clickable(actionStartActivity(writeNoteIntent(context)))
+            .clickable(startWriting(context))
             .semantics { contentDescription = context.getString(R.string.new_note) },
         contentAlignment = Alignment.Center
     ) {
         Image(
             provider = ImageProvider(R.drawable.widget_ic_add),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(ColorProvider(ink.text)),
+            modifier = GlanceModifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+internal fun RecordButton(ink: WidgetInk, fill: Color) {
+    val context = LocalContext.current
+    Box(
+        modifier = GlanceModifier
+            .size(32.dp)
+            .cornerRadius(16.dp)
+            .background(ColorProvider(fill))
+            .clickable(actionStartActivity(recordIntent(context)))
+            .semantics { contentDescription = context.getString(R.string.voice_record_voice) },
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            provider = ImageProvider(R.drawable.widget_ic_mic),
             contentDescription = null,
             colorFilter = ColorFilter.tint(ColorProvider(ink.text)),
             modifier = GlanceModifier.size(16.dp)
@@ -120,7 +152,9 @@ internal fun WidgetMessage(
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .clickable(actionStartActivity(onTap))
+            .clickable(
+                if (onTap.component?.className == QuickCaptureActivity::class.java.name) startWriting(context) else actionStartActivity(onTap)
+            )
             .semantics { contentDescription = listOfNotNull(title, aboutShown).joinToString(". ") },
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally

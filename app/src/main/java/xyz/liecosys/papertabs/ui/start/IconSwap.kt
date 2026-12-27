@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.start
 
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import android.os.Bundle
 import android.os.PowerManager
@@ -35,6 +38,8 @@ internal object IconSwap {
         swapping = scope.launch {
             delay(AFTER_LEAVING_MS)
             BackupWork.running.awaitIdle()
+            VoiceRecorder.live.first { it == null }
+            VoicePlayer.now.first { it?.isPlaying != true }
             if (app.getSystemService(PowerManager::class.java)?.isInteractive == false) return@launch
             prefs(app).edit(commit = true) { if (page == null) remove(KEY_PAGE) else putString(KEY_PAGE, page) }
             FontStyleStore.applyIcon(app)

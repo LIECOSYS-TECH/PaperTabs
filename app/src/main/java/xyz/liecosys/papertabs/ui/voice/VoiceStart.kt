@@ -1,0 +1,11 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.voice
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+internal object VoiceStart {
+    var noteId by mutableStateOf<Long?>(null)
+    var shownBlob by mutableStateOf<String?>(null)
+}

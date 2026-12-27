@@ -1,0 +1,152 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.voice
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.voice.Playing
+import xyz.liecosys.papertabs.data.voice.Recording
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.data.voice.lengthText
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperRoundButton
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.leaveAppOnce
+import xyz.liecosys.papertabs.ui.components.paperBarSurface
+import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
+
+@Composable
+internal fun rememberMicrophone(): (() -> Unit) -> Unit {
+    val context = LocalContext.current
+    val waiting = remember { arrayOfNulls<() -> Unit>(1) }
+    val denied = stringResource(R.string.voice_no_microphone)
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val then = waiting[0]
+        waiting[0] = null
+        if (granted) then?.invoke() else PaperSonarController.show(denied, tone = SonarTone.DESTRUCTIVE)
+    }
+    return remember(ask) {
+        { then ->
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                then()
+            } else {
+                waiting[0] = then
+                leaveAppOnce {
+                    AppLockSession.beginBriefExit()
+                    ask.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RecorderBar(recording: Recording, onDiscard: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .widthIn(max = 480.dp)
+            .fillMaxWidth()
+            .paperBarSurface(RoundedCornerShape(28.dp))
+            .height(56.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PaperRoundButton(PaperIcons.MorphTrashIdle, stringResource(R.string.voice_discard), onDiscard)
+        PlayButton(
+            isPlaying = !recording.isPaused,
+            description = stringResource(if (recording.isPaused) R.string.voice_resume else R.string.voice_pause),
+            onClick = { if (recording.isPaused) VoiceRecorder.resume() else VoiceRecorder.pause() }
+        )
+        LiveWave(recording.levels, recording.elapsedMs, Modifier.weight(1f).height(28.dp))
+        Text(lengthText(recording.elapsedMs), style = MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))
+        PaperRoundButton(
+            PaperIcons.MorphCheck,
+            stringResource(R.string.voice_stop),
+            VoiceRecorder::stop,
+            tint = PaperPalette.SurfaceCard,
+            well = PaperPalette.PrimaryInk
+        )
+    }
+}
+
+@Composable
+internal fun VoicePill(playing: Playing?, recording: Recording?, onOpen: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val open by rememberUpdatedState(onOpen)
+    val away = remember(playing?.blob, recording?.blob) { mutableFloatStateOf(0f) }
+    var moved by away
+    val noteId = recording?.noteId ?: playing?.noteId ?: return
+    Row(
+        modifier = modifier
+            .offset { IntOffset(moved.roundToInt(), 0) }
+            .graphicsLayer { alpha = (1f - abs(moved) / (size.width.coerceAtLeast(1f))).coerceIn(0f, 1f) }
+            .widthIn(max = 320.dp)
+            .pointerInput(recording == null) {
+                if (recording != null) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragEnd = { if (abs(moved) > size.width / 3f) VoicePlayer.stop() else moved = 0f },
+                    onDragCancel = { moved = 0f }
+                ) { change, by ->
+                    moved += by
+                    change.consume()
+                }
+            }
+            .paperPress(onClickLabel = stringResource(R.string.voice_open_note)) { open(noteId) }
+            .paperBarSurface(RoundedCornerShape(28.dp))
+            .height(56.dp)
+            .padding(start = 4.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (recording != null) {
+            PaperRoundButton(PaperIcons.MorphCheck, stringResource(R.string.voice_stop), VoiceRecorder::stop, outer = Modifier.padding(start = 4.dp))
+            LiveWave(recording.levels, recording.elapsedMs, Modifier.weight(1f).height(24.dp))
+            Text(lengthText(recording.elapsedMs), style = MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))
+        } else if (playing != null) {
+            PlayButton(playing.isPlaying, stringResource(if (playing.isPlaying) R.string.voice_pause else R.string.voice_play), VoicePlayer::toggle)
+            VoiceWave(
+                bars = playing.bars,
+                share = playing.positionMs.toFloat() / playing.durationMs.coerceAtLeast(1L),
+                shown = rememberSmoothPlace(playing.blob, playing.positionMs, playing.isPlaying, playing.durationMs),
+                description = stringResource(R.string.voice_note),
+                modifier = Modifier.weight(1f).height(32.dp)
+            )
+            Text(lengthText(playing.positionMs), style = MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))
+        }
+    }
+}

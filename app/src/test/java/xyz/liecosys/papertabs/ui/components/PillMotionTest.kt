@@ -66,12 +66,12 @@ class PillMotionTest {
     }
 
     @Test
-    fun aShortFlickThrowsItDownAndNeverBack() {
+    fun aShortFlickThrowsItUpAndNeverBack() {
         show(60_000)
         val at = place()
         rule.onRoot().performTouchInput {
             down(at)
-            repeat(6) { moveBy(Offset(0f, 8f), 8) }
+            repeat(6) { moveBy(Offset(0f, -8f), 8) }
             up()
         }
         val tops = mutableListOf<Float>()
@@ -80,20 +80,20 @@ class PillMotionTest {
             if (count > 0) runCatching { top() }.onSuccess(tops::add)
         }
         assertEquals(0, count)
-        assertTrue(tops.toString(), tops.zipWithNext().all { (a, b) -> b >= a - 0.5f })
+        assertTrue(tops.toString(), tops.zipWithNext().all { (a, b) -> b <= a + 0.5f })
     }
 
     @Test
-    fun pullingUpGivesALittleAndSpringsBack() {
+    fun pullingDownGivesALittleAndSpringsBack() {
         show(60_000)
         val rest = top()
         val at = place()
         rule.onRoot().performTouchInput {
             down(at)
-            repeat(8) { moveBy(Offset(0f, -12f), 16) }
+            repeat(8) { moveBy(Offset(0f, 12f), 16) }
         }
         rule.mainClock.advanceTimeByFrame()
-        assertTrue("${rest - top()}", rest - top() in 2f..12f)
+        assertTrue("${top() - rest}", top() - rest in 2f..12f)
         rule.onRoot().performTouchInput { up() }
         rule.mainClock.advanceTimeBy(600)
         assertEquals(rest, top(), 1f)

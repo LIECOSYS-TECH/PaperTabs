@@ -6,9 +6,13 @@ export LC_ALL=C
 APK=$1
 AAPT2="$(bash "$(dirname "$0")/android_sdk.sh" tools-dir)/aapt2"
 ALLOWED="android.permission.FOREGROUND_SERVICE
+android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK
+android.permission.FOREGROUND_SERVICE_MICROPHONE
 android.permission.HIDE_OVERLAY_WINDOWS
+android.permission.MODIFY_AUDIO_SETTINGS
 android.permission.POST_NOTIFICATIONS
 android.permission.RECEIVE_BOOT_COMPLETED
+android.permission.RECORD_AUDIO
 android.permission.USE_BIOMETRIC
 android.permission.USE_EXACT_ALARM
 android.permission.USE_FINGERPRINT

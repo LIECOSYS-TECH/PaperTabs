@@ -6,6 +6,9 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_blue</item>
     </style>
 
+    <style name="Theme.PaperTabs.Start">
+        <item name="android:windowSplashScreenBackground">@color/paper_canvas_light</item>
+    </style>
     <style name="Theme.PaperTabs.Blue">
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_blue</item>
     </style>
@@ -63,10 +66,35 @@
 
     <style name="Theme.PaperTabs.TranslucentOverlay" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@style/NoWindowMotion</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowSplashScreenBackground">@color/nearly_clear</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/no_icon</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:backgroundDimAmount">0</item>
+    </style>
+
+    <style name="NoWindowMotion" parent="">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@null</item>
+        <item name="android:activityOpenEnterAnimation">@null</item>
+        <item name="android:activityOpenExitAnimation">@null</item>
+        <item name="android:activityCloseEnterAnimation">@null</item>
+        <item name="android:activityCloseExitAnimation">@null</item>
+        <item name="android:taskOpenEnterAnimation">@null</item>
+        <item name="android:taskOpenExitAnimation">@null</item>
+        <item name="android:taskCloseEnterAnimation">@null</item>
+        <item name="android:taskCloseExitAnimation">@null</item>
+        <item name="android:taskToFrontEnterAnimation">@null</item>
+        <item name="android:taskToFrontExitAnimation">@null</item>
+        <item name="android:taskToBackEnterAnimation">@null</item>
+        <item name="android:taskToBackExitAnimation">@null</item>
+        <item name="android:wallpaperOpenEnterAnimation">@null</item>
+        <item name="android:wallpaperOpenExitAnimation">@null</item>
+        <item name="android:wallpaperCloseEnterAnimation">@null</item>
+        <item name="android:wallpaperCloseExitAnimation">@null</item>
     </style>
 
     <style name="Glance.AppWidget.CheckBox" parent="" tools:override="true">

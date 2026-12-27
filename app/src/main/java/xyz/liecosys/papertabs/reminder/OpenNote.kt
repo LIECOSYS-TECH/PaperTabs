@@ -7,7 +7,7 @@ import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 
 internal const val NOTICE_BLUE = 0xFF1B5E91.toInt()
-internal const val NOTICE_RED = 0xFF902F22.toInt()
+internal const val NOTICE_RED = 0xFFC40000.toInt()
 
 internal object OpenNote {
     @Volatile

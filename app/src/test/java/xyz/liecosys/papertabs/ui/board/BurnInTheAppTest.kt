@@ -67,7 +67,7 @@ class BurnInTheAppTest {
 
     private fun Bitmap.fire(): Int {
         val all = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
-        return all.count { (it shr 16 and 255) > 200 && (it shr 8 and 255) in 70..170 && (it and 255) < 90 }
+        return all.count { (it shr 16 and 255) > 200 && (it shr 8 and 255) in 70..170 && (it and 255) < 90 && (it shr 8 and 255) - (it and 255) > 15 }
     }
 
     private fun isThere(description: String) = rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()

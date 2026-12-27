@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.settings
 
+import xyz.liecosys.papertabs.ui.components.TopPillRoom
+import xyz.liecosys.papertabs.ui.theme.VOICE_JUMPS
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.text.format.Formatter
 import xyz.liecosys.papertabs.data.pictures.PictureStore
 import xyz.liecosys.papertabs.data.security.BackupCryptoManager
@@ -137,8 +140,6 @@ fun SettingsScreen(
     val backupReminder by FirstStart.backupReminder.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val settingsScope = rememberCoroutineScope()
-    val newLook = LocalNewLook.current
-    fun changeLook(to: Any, spreads: Boolean, apply: () -> Unit) = newLook?.change(to, spreads, apply) ?: apply()
     var showBackupDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showBackupDialog) {
@@ -263,6 +264,7 @@ fun SettingsScreen(
                     )
                 }
             }
+            TopPillRoom()
 
             Column(
                 modifier = Modifier
@@ -275,27 +277,10 @@ fun SettingsScreen(
 
                 SettingsSection(stringResource(R.string.settings_look)) {
                     SettingLabel(stringResource(R.string.theme))
-                    PaperChips {
-                        ThemeMode.entries.forEach { mode ->
-                            PaperChip(stringResource(mode.label), mode == currentThemeMode, {
-                                if (mode != currentThemeMode || newLook?.isBusy == true) changeLook(mode, true) { FontStyleStore.setThemeMode(context, mode) }
-                            })
-                        }
-                    }
+                    ThemeChips()
                     Hairline()
                     SettingLabel(stringResource(R.string.app_font))
-                    PaperChips {
-                        PaperFontStyle.entries.forEach { style ->
-                            PaperChip(
-                                label = stringResource(style.label),
-                                isSelected = style == currentFontStyle,
-                                font = style,
-                                onClick = {
-                                    if (style != currentFontStyle || newLook?.isBusy == true) changeLook(style, false) { FontStyleStore.setStyle(context, style) }
-                                }
-                            )
-                        }
-                    }
+                    FontChips()
                     Hairline()
                     SettingLabel(stringResource(R.string.app_icon_color), stringResource(R.string.app_icon_color_about))
                     Row(modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth()) {
@@ -311,13 +296,13 @@ fun SettingsScreen(
                     }
                     Hairline()
                     PaperSwitchRow(
-                        title = stringResource(R.string.vibration),
-                        about = stringResource(R.string.vibration_about),
+                        title = stringResource(R.string.haptics),
+                        about = stringResource(R.string.haptics_about),
                         checked = hapticsEnabled
                     ) { enabled ->
                         FontStyleStore.setHapticsEnabled(context, enabled)
                         PaperSonarController.show(
-                            message = if (enabled) resources.getString(R.string.vibration_on) else resources.getString(R.string.vibration_off),
+                            message = if (enabled) resources.getString(R.string.haptics_on) else resources.getString(R.string.haptics_off),
                             key = "toggle-haptics",
                             tone = SonarTone.NEUTRAL
                         )
@@ -354,6 +339,8 @@ fun SettingsScreen(
                     Hairline()
                     PictureRows()
                 }
+
+                SettingsSection(stringResource(R.string.voice_settings)) { VoiceRows() }
 
                 SettingsSection(stringResource(R.string.reminders_and_timers)) { ReminderRows(viewModel.lastReminderCheck()) }
 
@@ -778,6 +765,35 @@ private fun FooterLink(text: String, url: String) {
     val context = LocalContext.current
     PaperTapSurface(onClick = { ExternalLinks.open(context, url) }) {
         Text(text, style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceRows() {
+    val context = LocalContext.current
+    val isHigh by FontStyleStore.highQualityVoice.collectAsStateWithLifecycle()
+    val onCards by FontStyleStore.voiceOnCards.collectAsStateWithLifecycle()
+    val jump by FontStyleStore.voiceJumpSeconds.collectAsStateWithLifecycle()
+    PaperSwitchRow(
+        title = stringResource(R.string.voice_high_quality),
+        about = stringResource(R.string.voice_high_quality_hint),
+        checked = isHigh
+    ) { FontStyleStore.setHighQualityVoice(context, it) }
+    PaperSwitchRow(
+        title = stringResource(R.string.voice_on_cards),
+        about = stringResource(R.string.voice_on_cards_hint),
+        checked = onCards
+    ) { FontStyleStore.setVoiceOnCards(context, it) }
+    Text(
+        stringResource(R.string.voice_jump),
+        style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.PrimaryInk),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        VOICE_JUMPS.forEach { seconds ->
+            PaperChip(stringResource(R.string.voice_seconds, seconds), jump == seconds, { FontStyleStore.setVoiceJumpSeconds(context, seconds) })
+        }
     }
 }
 

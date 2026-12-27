@@ -12,6 +12,14 @@ data class Stroke(
     val weights: List<Float> = emptyList()
 )
 
+data class VoiceInfo(
+    val durationMs: Long,
+    val bars: String = "",
+    val marks: List<Long> = emptyList(),
+    val joins: List<Long> = emptyList(),
+    val moments: Map<String, Long> = emptyMap()
+)
+
 data class Picture(
     val blob: String,
     val key: String,
@@ -24,8 +32,11 @@ data class Picture(
     val right: Float = 1f,
     val bottom: Float = 1f,
     val strokes: List<Stroke> = emptyList(),
-    val isSketch: Boolean = false
+    val isSketch: Boolean = false,
+    val voice: VoiceInfo? = null
 ) {
+    val isVoice get() = voice != null
+
     val isEdited get() = turns != 0 || left != 0f || top != 0f || right != 1f || bottom != 1f || strokes.isNotEmpty()
 
     val shownWidth: Int get() = (((if (turns % 2 == 0) width else height) * (right - left)).toInt()).coerceAtLeast(1)
@@ -55,7 +66,12 @@ data class Picture(
     fun turned(): Picture = copy(turns = (turns + 1) % 4, left = 1f - bottom, top = left, right = 1f - top, bottom = right)
 
     fun write(): String {
-        val head = listOf(if (isSketch) SKETCH else VERSION, blob, key, width, height, bytes, turns, left, top, right, bottom).joinToString(FIELD)
+        val version = if (voice != null) VOICE else if (isSketch) SKETCH else VERSION
+        val head = listOf(version, blob, key, width, height, bytes, turns, left, top, right, bottom).joinToString(FIELD)
+        if (voice != null) {
+            val moments = voice.moments.entries.joinToString(",") { "${it.key}=${it.value}" }
+            return head + PART + listOf(voice.durationMs, voice.bars, voice.marks.joinToString(","), voice.joins.joinToString(","), moments).joinToString(FIELD)
+        }
         val drawn = strokes.joinToString(PART) { stroke ->
             val kind = if (stroke.isEraser) 2 else if (stroke.isMarker) 1 else 0
             val fields = listOf(stroke.color, stroke.width, kind, stroke.points.joinToString(",") { short(it) })
@@ -67,6 +83,7 @@ data class Picture(
     companion object {
         private const val VERSION = "1"
         private const val SKETCH = "2"
+        private const val VOICE = "3"
         private const val FIELD = "\u001F"
         private const val PART = "\u001E"
 
@@ -75,7 +92,18 @@ data class Picture(
         fun read(text: String): Picture? = runCatching {
             val parts = text.split(PART)
             val f = parts[0].split(FIELD)
-            require((f[0] == VERSION || f[0] == SKETCH) && isBlobName(f[1]) && Base64.decode(f[2], Base64.NO_WRAP).size == 64)
+            require((f[0] == VERSION || f[0] == SKETCH || f[0] == VOICE) && isBlobName(f[1]) && Base64.decode(f[2], Base64.NO_WRAP).size == 64)
+            if (f[0] == VOICE) {
+                val v = parts[1].split(FIELD)
+                val info = VoiceInfo(
+                    v[0].toLong().also { require(it >= 0) },
+                    v[1].filter { it in '0'..'9' },
+                    numbers(v[2]),
+                    numbers(v[3]),
+                    v[4].split(",").filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=').toLong() }
+                )
+                return@runCatching Picture(f[1], f[2], 1, 1, f[5].toLong(), voice = info)
+            }
             val strokes = parts.drop(1).map { part ->
                 val s = part.split(FIELD)
                 val weights = s.getOrNull(4)?.split(",")?.map { it.toFloat() }.orEmpty()
@@ -86,6 +114,8 @@ data class Picture(
                 f[7].toFloat(), f[8].toFloat(), f[9].toFloat(), f[10].toFloat(), strokes, f[0] == SKETCH
             )
         }.getOrNull()
+
+        private fun numbers(text: String): List<Long> = text.split(",").filter { it.isNotEmpty() }.map { it.toLong() }
 
         fun isBlobName(name: String) = name.length == 32 && name.all { it in '0'..'9' || it in 'a'..'f' }
     }

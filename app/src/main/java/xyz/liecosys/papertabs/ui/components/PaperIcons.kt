@@ -1293,6 +1293,36 @@ object PaperIcons {
         )
     }
 
+    val MorphMic: MorphIconData by lazy {
+        strokes("Mic", box(9f, 3f, 15f, 15f, 3f), soft(6f, 5.5f to 11f, 5.5f to 18f, 18.5f to 18f, 18.5f to 11f), listOf(12f to 18f, 12f to 21f))
+    }
+
+    val MorphAudioFile: MorphIconData by lazy {
+        strokes("AudioFile", ring(7f, 18f, 2.6f), listOf(9.6f to 18f, 9.6f to 5f), soft(1.5f, 9.6f to 5f, 19f to 3.5f, 19f to 15.5f), ring(16.4f, 15.8f, 2.6f))
+    }
+
+    val MorphBookmark: MorphIconData by lazy {
+        strokes("Bookmark", soft(1.6f, 6f to 3f, 18f to 3f, 18f to 21f, 12f to 16.5f, 6f to 21f, 6f to 3f))
+    }
+
+    val MorphSilence: MorphIconData by lazy {
+        strokes("Silence", listOf(4f to 7f, 4f to 17f), listOf(8f to 9.5f, 8f to 14.5f), dot(11.4f, 12f), dot(13.6f, 12f), listOf(17f to 9.5f, 17f to 14.5f), listOf(21f to 7f, 21f to 17f))
+    }
+
+    val MorphLouder: MorphIconData by lazy {
+        strokes("Louder", listOf(4f to 10f, 4f to 14f), listOf(8f to 7f, 8f to 17f), listOf(12f to 3f, 12f to 21f), listOf(16f to 7f, 16f to 17f), listOf(20f to 10f, 20f to 14f))
+    }
+
+    val MorphStop: MorphIconData by lazy { strokes("Stop", box(6f, 6f, 18f, 18f, 3f), box(9f, 9f, 15f, 15f, 1f)) }
+
+    val MorphBackSome: MorphIconData by lazy {
+        strokes("BackSome", listOf(5f to 9f, 7f to 6f, 10f to 4.5f, 14f to 4.5f, 17.5f to 6.5f, 19.5f to 10f, 20f to 13.5f, 18.5f to 17f, 16f to 19f, 12f to 20f, 8f to 19f, 5.5f to 16.5f), soft(1f, 4f to 4f, 4.5f to 9.5f, 10f to 9.5f))
+    }
+
+    val MorphForwardSome: MorphIconData by lazy {
+        strokes("ForwardSome", listOf(19f to 9f, 17f to 6f, 14f to 4.5f, 10f to 4.5f, 6.5f to 6.5f, 4.5f to 10f, 4f to 13.5f, 5.5f to 17f, 8f to 19f, 12f to 20f, 16f to 19f, 18.5f to 16.5f), soft(1f, 20f to 4f, 19.5f to 9.5f, 14f to 9.5f))
+    }
+
     private fun strokes(name: String, vararg lines: List<Pair<Float, Float>>): MorphIconData =
         MorphIconData(name, lines.map { line -> MorphStroke(line.map { Offset(it.first, it.second) }) })
 

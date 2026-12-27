@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -59,6 +60,13 @@ import xyz.liecosys.papertabs.data.repository.NoteRepository
 import xyz.liecosys.papertabs.data.repository.waitUntilTime
 import xyz.liecosys.papertabs.data.security.LockedKeyException
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.data.voice.VoiceHolder
+import xyz.liecosys.papertabs.data.voice.VoiceInbox
+import xyz.liecosys.papertabs.data.voice.VoiceImport
+import xyz.liecosys.papertabs.data.voice.CLEAR_BIT_RATE
+import xyz.liecosys.papertabs.data.voice.HIGH_BIT_RATE
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.reminder.ReminderPlan
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
@@ -259,6 +267,30 @@ class NoteEditorViewModel(
                 closeIfExpired()
             }
         }
+    }
+
+    private var leaveVoice: (() -> Unit)? = null
+
+    internal fun takeVoice(app: PaperTabsApp) {
+        if (leaveVoice == null) leaveVoice = VoiceInbox.hold(noteId, voiceHolder)
+        VoiceInbox.deliver(app)
+    }
+
+    private val voiceHolder = object : VoiceHolder {
+        override fun take(written: String, replaces: String?) = addVoice(written, replaces)
+        override fun has(blob: String) = lineOf(blob) != null
+    }
+
+    private fun lineOf(blob: String) = _uiState.value.lines.firstOrNull { it.picture?.let(Picture::read)?.blob == blob }
+
+    private fun addVoice(written: String, replaces: String?): Boolean {
+        if (!canEdit) return false
+        val voice = Picture.read(written) ?: return true
+        if (lineOf(voice.blob) != null) return true
+        val old = replaces?.let(::lineOf)
+        if (old == null) return addPictures(listOf(written), null) != null
+        replacePicture(old.clientKey, written)
+        return true
     }
 
     private val isOver: Boolean
@@ -814,6 +846,10 @@ class NoteEditorViewModel(
             return
         }
         pushTyping(clientKey, lineText(clientKey).orEmpty(), newText)
+        if (VoiceRecorder.live.value?.noteId == noteId) {
+            val uuid = line(clientKey)?.uuid ?: newUuid().also { made -> rewrite(clientKey) { it.copy(uuid = made) } }
+            VoiceRecorder.momentFor(uuid)
+        }
         _uiState.update { state ->
             state.copy(
                 lines = state.lines.map {
@@ -989,6 +1025,7 @@ class NoteEditorViewModel(
         val at = lines.indexOfFirst { it.clientKey == clientKey }
         if (at == -1) return
         pushUndoSnapshot()
+        lines[at].picture?.let(Picture::read)?.takeIf { it.isVoice && it.blob == VoicePlayer.now.value?.blob }?.let { VoicePlayer.stop() }
         val rest = lines.toMutableList().apply { removeAt(at) }.ifEmpty { listOf(EditableLine(clientKey = allocateKey())) }
         val next = rest[(at - 1).coerceIn(rest.indices)].takeIf { !lines[at].isPicture && !it.isPicture }
         _uiState.update { it.copy(lines = rest, pendingFocusKey = next?.clientKey, pendingFocusOffset = next?.text?.length ?: 0) }
@@ -1132,6 +1169,26 @@ class NoteEditorViewModel(
                 whenReadable { readable -> if (readable) addPictures(added, atKey) }
                 if (added.size < uris.size) {
                     PaperSonarController.show(repository.text(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
+                }
+            } finally {
+                repository.saves.end()
+            }
+        }
+    }
+
+    fun importAudio(context: Context, uris: List<Uri>, atKey: Long?) {
+        val app = context.applicationContext
+        repository.saves.begin()
+        PaperSonarController.show(repository.text(R.string.voice_adding), key = "voice-adding")
+        viewModelScope.launch {
+            try {
+                val rate = if (FontStyleStore.highQualityVoice.value) HIGH_BIT_RATE else CLEAR_BIT_RATE
+                val added = withContext(Dispatchers.Default) {
+                    uris.mapNotNull { uri -> runCatching { VoiceImport.read(app, repository.pictures, uri, rate) }.getOrNull() }
+                }
+                whenReadable { readable -> if (readable) addPictures(added, atKey) }
+                if (added.size < uris.size) {
+                    PaperSonarController.show(repository.text(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
                 }
             } finally {
                 repository.saves.end()
@@ -1332,7 +1389,8 @@ class NoteEditorViewModel(
     fun leave(): NoteLeft {
         sortTicked()
         val state = _uiState.value
-        if (canEdit && isBlank && state.reminderAt == null && state.destructAt == null) {
+        val holdsRecording = VoiceRecorder.live.value?.noteId == noteId
+        if (canEdit && isBlank && !holdsRecording && state.reminderAt == null && state.destructAt == null) {
             return if (hadText) trash(bringTextBack = true) else remove()
         }
         flushSave()
@@ -1478,6 +1536,7 @@ class NoteEditorViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        leaveVoice?.invoke()
         AppLockSession.removeNoteHolder(noteHolder)
         runWaiting(false)
         flushSave()

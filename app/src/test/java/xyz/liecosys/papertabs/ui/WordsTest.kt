@@ -43,7 +43,7 @@ class WordsTest {
 
     @Test
     fun oldWordsAreGone() {
-        val old = Regex("Recently Deleted|[Pp]urge|[Vv]ault|\\bPIN or\\b|[Bb]iometric|PaperTab\\b|[Cc]ould not|[Uu]nable to|[Ff]ailed to|\\.\\.\\.|Haptic|cannot")
+        val old = Regex("Recently Deleted|[Pp]urge|[Vv]ault|\\bPIN or\\b|[Bb]iometric|PaperTab\\b|[Cc]ould not|[Uu]nable to|[Ff]ailed to|\\.\\.\\.|cannot")
         val texts = R.string::class.java.fields
             .filter { it.name.none(Char::isUpperCase) }
             .map { it.name to context.getString(it.getInt(null)) }

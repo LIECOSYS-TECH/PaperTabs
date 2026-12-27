@@ -3,6 +3,12 @@
 
 package xyz.liecosys.papertabs
 
+import xyz.liecosys.papertabs.ui.voice.noteFromAudio
+import xyz.liecosys.papertabs.ui.voice.VoiceStart
+import xyz.liecosys.papertabs.ui.voice.VoicePillHost
+import xyz.liecosys.papertabs.data.repository.NewNote
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import androidx.core.content.IntentCompat
 import xyz.liecosys.papertabs.ui.pictures.SharedPicturesQuestion
 import xyz.liecosys.papertabs.ui.pictures.fromOthers
@@ -148,11 +154,13 @@ class MainActivity : FragmentActivity() {
     companion object {
         const val EXTRA_NOTE_ID = "extra_note_id"
         const val EXTRA_BACK_UP = "extra_back_up"
+        const val EXTRA_RECORD = "extra_record_voice"
         const val EXTRA_KEEP_NOTE_ID = "extra_keep_note_id"
         const val EXTRA_KEEP_TIME = "extra_keep_time"
         private const val SHARED_FOR_MS = 10 * 60 * 1000L
         private const val WAITING_FILE = "waiting_file"
         private const val WAITING_PICTURES = "waiting_pictures"
+        private const val WAITING_AUDIO = "waiting_audio"
         private const val ROUTE_BOARD = "board"
         private const val ROUTE_SETTINGS = "settings"
         private const val ROUTE_TRASH = "trash"
@@ -161,6 +169,8 @@ class MainActivity : FragmentActivity() {
 
     private var pendingWidgetNoteId by mutableStateOf<Long?>(null)
     private var pendingBackup by mutableStateOf(false)
+    private var pendingRecord by mutableStateOf(false)
+    private var pendingAudio by mutableStateOf<List<Uri>>(emptyList())
     private var pendingKeepNoteId by mutableStateOf<Long?>(null)
     private var pendingKeepTime: Long? = null
     private var pendingViewUri by mutableStateOf<Uri?>(null)
@@ -284,6 +294,7 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                 )
 
                 var showBackup by rememberSaveable { mutableStateOf(false) }
+                var onlyRestore by rememberSaveable { mutableStateOf(false) }
                 var restoreFrom by rememberSaveable { mutableStateOf<Uri?>(null) }
                 val openNote: (Long) -> Unit = { pendingWidgetNoteId = it }
                 val openFolder: (Long) -> Unit = { folderId ->
@@ -297,6 +308,22 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                     repeat(2) { withFrameNanos { } }
                     firstFrame.release()
                 }
+                LaunchedEffect(pendingAudio, locked) {
+                    val uris = pendingAudio
+                    if (uris.isEmpty() || locked || app.awaitVault() != VaultInitState.Ready) return@LaunchedEffect
+                    val (newId, failed) = noteFromAudio(applicationContext, repository, uris)
+                    if (failed > 0) PaperSonarController.show(message = getString(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
+                    newId?.let { pendingWidgetNoteId = it }
+                    pendingAudio = emptyList()
+                }
+                LaunchedEffect(pendingRecord, locked) {
+                    if (!pendingRecord || locked || app.awaitVault() != VaultInitState.Ready) return@LaunchedEffect
+                    val target = VoiceRecorder.live.value?.noteId ?: pendingWidgetNoteId
+                        ?: repository.importNotes(listOf(NewNote("", emptyList())), null).single()
+                    if (VoiceRecorder.live.value == null) VoiceStart.noteId = target
+                    pendingWidgetNoteId = target
+                    pendingRecord = false
+                }
                 LaunchedEffect(pendingBackup, locked) {
                     if (pendingBackup && !locked) {
                         pendingBackup = false
@@ -308,11 +335,13 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                         viewModel = boardViewModel,
                         onDismiss = {
                             showBackup = false
+                            onlyRestore = false
                             restoreFrom = null
                         },
                         onOpenNote = openNote,
                         onOpenFolder = openFolder,
-                        startWith = restoreFrom
+                        startWith = restoreFrom,
+                        onlyRestore = onlyRestore || restoreFrom != null
                     )
                 }
 
@@ -619,6 +648,7 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                                         }
                                     },
                                     onDeleted = { left ->
+                                        if (VoicePlayer.now.value?.noteId == noteId) VoicePlayer.stop()
                                         isTrashed = true
                                         boardViewModel.trashFromEditor(left)
                                         leave(backStackEntry)
@@ -648,13 +678,17 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                         }
                     }
                     BurnAbovePages(pageBurn)
+                    if (!locked) VoicePillHost(navController, openNote)
                     AnimatedVisibility(
                         visible = intro != Intro.Hidden,
                         enter = scaleIn(PaperMotion.open(), 0.1f, IntoAddButton) + fadeIn(PaperMotion.fade()),
                         exit = scaleOut(PaperMotion.back(), 0.1f, IntoAddButton) + fadeOut(PaperMotion.back())
                     ) {
                         val isFirst = remember { FirstStart.intro.value != Intro.Again }
-                        IntroPages(isFirst, onRestore = { showBackup = true })
+                        IntroPages(isFirst, onRestore = {
+                            onlyRestore = true
+                            showBackup = true
+                        })
                     }
 
                 }
@@ -749,6 +783,7 @@ if (locked) {
         readingAhead?.cancel()
         if (isChangingConfigurations) return
         IconSwap.left(this, pageNow())
+        VoicePlayer.forgetIfLocked()
         AppLockSession.onBackground()
     }
 
@@ -760,6 +795,8 @@ if (locked) {
         outState.putStringArray(WAITING_PICTURES, pendingPictures.map { it.toString() }.toTypedArray())
         pendingKeepTime?.let { outState.putLong(EXTRA_KEEP_TIME, it) }
         outState.putBoolean(EXTRA_BACK_UP, pendingBackup)
+        outState.putBoolean(EXTRA_RECORD, pendingRecord)
+        outState.putStringArray(WAITING_AUDIO, pendingAudio.map { it.toString() }.toTypedArray())
         if (!isChangingConfigurations) IconSwap.keep(this, outState)
     }
 
@@ -770,6 +807,8 @@ if (locked) {
         pendingPictures = state.getStringArray(WAITING_PICTURES).orEmpty().map(Uri::parse)
         pendingKeepTime = state.getLong(EXTRA_KEEP_TIME).takeIf { it > 0L }
         pendingBackup = state.getBoolean(EXTRA_BACK_UP)
+        pendingRecord = state.getBoolean(EXTRA_RECORD)
+        pendingAudio = state.getStringArray(WAITING_AUDIO).orEmpty().map(Uri::parse)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -798,6 +837,7 @@ if (locked) {
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             }
             if (intent.type.orEmpty().startsWith("image/")) pendingPictures = fromOthers(sent)
+            if (intent.type.orEmpty().startsWith("audio/")) pendingAudio = fromOthers(sent)
             intent.removeExtra(Intent.EXTRA_STREAM)
             return
         }
@@ -813,6 +853,10 @@ if (locked) {
             pendingKeepNoteId = keepId
             intent.removeExtra(EXTRA_KEEP_NOTE_ID)
             return
+        }
+        if (intent.getBooleanExtra(EXTRA_RECORD, false)) {
+            pendingRecord = true
+            intent.removeExtra(EXTRA_RECORD)
         }
         val noteId = intent.getLongExtra(EXTRA_NOTE_ID, -1L)
         if (noteId > 0L) {

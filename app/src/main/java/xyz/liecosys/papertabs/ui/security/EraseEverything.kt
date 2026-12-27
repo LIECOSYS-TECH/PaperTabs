@@ -1,6 +1,30 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
+import xyz.liecosys.papertabs.ui.components.PaperSteps
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.ui.components.MorphIcon
+import xyz.liecosys.papertabs.ui.components.MorphIconData
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import androidx.compose.material3.OutlinedTextField
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.components.PaperFieldShape
+import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
 import android.content.Context
 import android.text.format.DateUtils
 import android.widget.Toast
@@ -15,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import java.time.Instant
 import java.time.LocalDate
@@ -42,8 +67,10 @@ object BackupRecord {
     fun lastAt(context: Context): Long? = prefs(context).getLong(KEY_LAST_BACKUP, 0L).takeIf { it > 0L }
 }
 
-fun eraseSummary(context: Context, notes: Int, trashed: Int, lastBackupAt: Long?): String {
-    val counts = if (trashed > 0) {
+fun eraseSummary(context: Context, notes: Int?, trashed: Int, lastBackupAt: Long?): String {
+    val counts = if (notes == null) {
+        context.getString(R.string.erase_all_notes)
+    } else if (trashed > 0) {
         context.resources.getQuantityString(R.plurals.erase_notes_and_trash, notes, notes, trashed)
     } else {
         context.resources.getQuantityString(R.plurals.erase_notes, notes, notes)
@@ -69,46 +96,103 @@ fun rememberEraseSummary(): String {
     val context = LocalContext.current
     val summary by produceState("") {
         val repository = (context.applicationContext as PaperTabsApp).repository
-        val notes = runCatching { repository.getActiveNoteCountOnce() }.getOrDefault(0)
-        val trashed = runCatching { repository.getTrashedNoteCountOnce() }.getOrDefault(0)
-        value = eraseSummary(context, notes, trashed, BackupRecord.lastAt(context))
+        val notes = runCatching { repository.getActiveNoteCountOnce() }.getOrNull()
+        val trashed = runCatching { repository.getTrashedNoteCountOnce() }.getOrNull()
+        value = eraseSummary(context, notes, trashed ?: 0, BackupRecord.lastAt(context))
     }
     return summary
 }
 
 suspend fun needsVerificationToErase(context: Context): Boolean {
     FontStyleStore.init(context)
-    if (FontStyleStore.appLockEnabled.value) return true
+    if (FontStyleStore.appLockEnabled.value || BiometricHelper.canAuthenticate(context)) return true
     val repository = (context.applicationContext as PaperTabsApp).repository
     return runCatching { repository.hasAnyLockedNotesOrTrash() }.getOrDefault(true)
 }
 
+private enum class EraseStep { WHAT, WORD }
+
 @Composable
-fun EraseEverythingDialog(activity: ComponentActivity, onBackUp: () -> Unit, onDismiss: () -> Unit) {
+private fun WhatGoes() {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val rows by produceState(emptyList<Pair<MorphIconData, String>>(), resources) {
+        val repository = (context.applicationContext as PaperTabsApp).repository
+        val folders = runCatching { repository.getAllFoldersOnce().size }.getOrDefault(0)
+        val bytes = runCatching { withContext(Dispatchers.IO) { repository.pictures.totalBytes() } }.getOrDefault(0L)
+        value = listOfNotNull(
+            (PaperIcons.MorphFolder to resources.getQuantityString(R.plurals.folders_count, folders, folders)).takeIf { folders > 0 },
+            (PaperIcons.MorphPicture to resources.getString(R.string.erase_files, Formatter.formatShortFileSize(context, bytes))).takeIf { bytes > 0L },
+            PaperIcons.MorphSettingsGear to resources.getString(R.string.erase_settings)
+        )
+    }
+    rows.forEach { (icon, words) ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            MorphIcon(icon, null, tint = PaperPalette.DeleteIconTint, modifier = Modifier.size(PaperTokens.IconMedium))
+            Text(words, style = MaterialTheme.typography.bodyMedium, color = PaperPalette.PrimaryInk)
+        }
+    }
+}
+
+@Composable
+fun EraseEverythingDialog(activity: ComponentActivity, onBackUp: (() -> Unit)?, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val word = stringResource(R.string.erase_word)
+    val prompt = stringResource(R.string.erase_type_word, word)
+    val summary = rememberEraseSummary()
+    var step by remember { mutableStateOf(EraseStep.WHAT) }
+    var typed by remember { mutableStateOf("") }
     var erasing by remember { mutableStateOf(false) }
     PaperAlertDialog(
+        containerColor = PaperPalette.BoardCanvas,
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = { if (!erasing) onDismiss() },
         title = { Text(stringResource(R.string.erase_title)) },
-        text = { Text(rememberEraseSummary()) },
+        text = {
+            PaperSteps(step, PaperPalette.BoardCanvas) { shown ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (shown == EraseStep.WHAT) {
+                        Text(summary)
+                        WhatGoes()
+                    } else {
+                        Text(prompt)
+                        PaperKeyboard {
+                            OutlinedTextField(
+                                value = typed,
+                                onValueChange = { typed = it },
+                                singleLine = true,
+                                enabled = !erasing,
+                                shape = PaperFieldShape,
+                                colors = paperTextFieldColors(),
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = prompt }
+                            )
+                        }
+                    }
+                }
+            }
+        },
         dismissButton = {
-            PaperButton(primary = true, enabled = !erasing, onClick = onBackUp) {
-                Text(stringResource(R.string.back_up_first))
+            if (step == EraseStep.WHAT && onBackUp != null) {
+                PaperButton(primary = true, onClick = onBackUp) { Text(stringResource(R.string.back_up_first)) }
+            } else {
+                PaperButton(enabled = !erasing, onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
             }
         },
         confirmButton = {
-            PaperButton(
-                destructive = true,
-                modifier = Modifier.ignoreCoveredTouches(),
-                enabled = !erasing,
-                onClick = {
-                    erasing = true
-                    scope.launch { eraseEverythingAndQuit(activity) }
-                }
-            ) {
-                Text(stringResource(R.string.erase_everything))
+            if (step == EraseStep.WHAT) {
+                PaperButton(modifier = Modifier.ignoreCoveredTouches(), onClick = { step = EraseStep.WORD }) { Text(stringResource(R.string.go_on)) }
+            } else {
+                PaperButton(
+                    destructive = true,
+                    modifier = Modifier.ignoreCoveredTouches(),
+                    enabled = !erasing && typed.trim() == word,
+                    onClick = {
+                        erasing = true
+                        scope.launch { eraseEverythingAndQuit(activity) }
+                    }
+                ) { Text(stringResource(R.string.erase_everything)) }
             }
         }
     )

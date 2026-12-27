@@ -64,7 +64,10 @@ data class BackupSettingsDto(
     val tellsAfterDestruct: Boolean? = null,
     val fullPictures: Boolean? = null,
     val boardPictures: Boolean? = null,
-    val widgetPictures: Boolean? = null
+    val widgetPictures: Boolean? = null,
+    val highQualityVoice: Boolean? = null,
+    val voiceJumpSeconds: Int? = null,
+    val voiceOnCards: Boolean? = null
 )
 
 data class BackupPayload(
@@ -118,7 +121,8 @@ object BackupCryptoManager {
     private const val TAG_BITS = 128
 
     private const val EXPECTED_FORMAT = "papertabs-offline-backup"
-    private const val CURRENT_VERSION = 6
+    private const val CURRENT_VERSION = 7
+    private const val VERSION_WITHOUT_VOICE = 6
     private const val VERSION_WITHOUT_DRAWINGS = 5
     private const val VERSION_WITHOUT_PICTURES = 4
     private const val LENGTH_LEN = 4
@@ -232,7 +236,14 @@ object BackupCryptoManager {
         val jsonRoot = JSONObject().apply {
             put("format", EXPECTED_FORMAT)
             val hasDrawings = blobs.isNotEmpty() && notes.any { item -> item.lines.any { line -> line.picture?.let(Picture::read)?.isSketch == true } }
-            put("version", if (blobs.isEmpty()) VERSION_WITHOUT_PICTURES else if (hasDrawings) CURRENT_VERSION else VERSION_WITHOUT_DRAWINGS)
+            val hasVoice = blobs.isNotEmpty() && notes.any { item -> item.lines.any { line -> line.picture?.let(Picture::read)?.let { it.isVoice && it.blob in included } == true } }
+            val version = when {
+                blobs.isEmpty() -> VERSION_WITHOUT_PICTURES
+                hasVoice -> CURRENT_VERSION
+                hasDrawings -> VERSION_WITHOUT_VOICE
+                else -> VERSION_WITHOUT_DRAWINGS
+            }
+            put("version", version)
             put("exportedAt", System.currentTimeMillis())
             val arr = JSONArray()
             notes.forEach { item ->
@@ -308,6 +319,9 @@ object BackupCryptoManager {
                         settings.fullPictures?.let { put("fullPictures", it) }
                         settings.boardPictures?.let { put("boardPictures", it) }
                         settings.widgetPictures?.let { put("widgetPictures", it) }
+                        settings.highQualityVoice?.let { put("highQualityVoice", it) }
+                        settings.voiceJumpSeconds?.let { put("voiceJumpSeconds", it) }
+                        settings.voiceOnCards?.let { put("voiceOnCards", it) }
                     }
                 )
             }
@@ -490,7 +504,10 @@ object BackupCryptoManager {
                     tellsAfterDestruct = if (s.has("tellsAfterDestruct")) s.optBoolean("tellsAfterDestruct") else null,
                     fullPictures = if (s.has("fullPictures")) s.optBoolean("fullPictures") else null,
                     boardPictures = if (s.has("boardPictures")) s.optBoolean("boardPictures") else null,
-                    widgetPictures = if (s.has("widgetPictures")) s.optBoolean("widgetPictures") else null
+                    widgetPictures = if (s.has("widgetPictures")) s.optBoolean("widgetPictures") else null,
+                    highQualityVoice = if (s.has("highQualityVoice")) s.optBoolean("highQualityVoice") else null,
+                    voiceJumpSeconds = if (s.has("voiceJumpSeconds")) s.optInt("voiceJumpSeconds") else null,
+                    voiceOnCards = if (s.has("voiceOnCards")) s.optBoolean("voiceOnCards") else null
                 )
             }
             val pictureArr = json.optJSONArray("pictures") ?: JSONArray()

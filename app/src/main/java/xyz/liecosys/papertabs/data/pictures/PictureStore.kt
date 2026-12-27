@@ -30,6 +30,10 @@ class PictureStore(context: Context) {
         return File(folder, blob)
     }
 
+    fun newName(): String = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+
+    fun newKey(): ByteArray = ByteArray(64).also(random::nextBytes)
+
     fun add(plain: ByteArray, width: Int, height: Int): Picture {
         val blob = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         val key = ByteArray(64).also(random::nextBytes)
@@ -93,7 +97,7 @@ class PictureStore(context: Context) {
 
     fun totalBytes(): Long = folder.listFiles()?.sumOf { it.length() } ?: 0L
 
-    private fun seal(plain: ByteArray, key: ByteArray, blob: String): ByteArray {
+    internal fun seal(plain: ByteArray, key: ByteArray, blob: String): ByteArray {
         val aad = blob.toByteArray()
         val first = ByteArray(12).also(random::nextBytes)
         val chacha = ChaCha20Poly1305()
@@ -109,7 +113,7 @@ class PictureStore(context: Context) {
         return second + aes.doFinal(inner)
     }
 
-    private fun open(sealed: ByteArray, key: ByteArray, blob: String): ByteArray {
+    internal fun open(sealed: ByteArray, key: ByteArray, blob: String): ByteArray {
         val aad = blob.toByteArray()
         val aes = Cipher.getInstance("AES/GCM/NoPadding")
         aes.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, 32, 32, "AES"), GCMParameterSpec(128, sealed, 0, 12))

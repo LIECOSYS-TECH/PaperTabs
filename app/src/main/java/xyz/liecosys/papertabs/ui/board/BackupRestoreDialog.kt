@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.start.KeepScene
+import xyz.liecosys.papertabs.ui.start.rememberShow
 import android.text.format.Formatter
 import xyz.liecosys.papertabs.ui.theme.fadingColor
 import xyz.liecosys.papertabs.ui.components.fadingFill
@@ -117,7 +119,7 @@ private const val NAME_CHARS = 60
 private const val SHAKE_MS = 240
 private val SWING = 6.dp
 
-private enum class BackupMode { MENU, LOCKED_WARNING, EXPORT, IMPORT, CHOOSE, LOCKED_IN_BACKUP }
+private enum class BackupMode { MENU, PICK, LOCKED_WARNING, EXPORT, IMPORT, CHOOSE, LOCKED_IN_BACKUP }
 
 @Composable
 fun BackupRestoreDialog(
@@ -125,8 +127,10 @@ fun BackupRestoreDialog(
     onDismiss: () -> Unit,
     onOpenNote: (Long) -> Unit,
     onOpenFolder: (Long) -> Unit,
-    startWith: Uri? = null
+    startWith: Uri? = null,
+    onlyRestore: Boolean = false
 ) {
+    val home = if (onlyRestore) BackupMode.PICK else BackupMode.MENU
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
@@ -139,7 +143,7 @@ fun BackupRestoreDialog(
     val hasCustomSettings = remember { FontStyleStore.hasCustomSettings() }
     val hasAnythingToBackup = boardState.notes.isNotEmpty() || boardState.folders.isNotEmpty() || hasCustomSettings
 
-    var mode by rememberSaveable { mutableStateOf(if (startWith == null) BackupMode.MENU else BackupMode.IMPORT) }
+    var mode by rememberSaveable { mutableStateOf(if (startWith == null) home else BackupMode.IMPORT) }
     var passphrase by remember { mutableStateOf("") }
     var importPassphrase by remember { mutableStateOf("") }
     val firstBox = remember { FocusRequester() }
@@ -206,9 +210,16 @@ fun BackupRestoreDialog(
                 pendingImportUri = uri.takeIf { isBackup }
                 importPassphrase = ""
                 errorText = if (isBackup) null else resources.getString(R.string.not_a_backup)
-                mode = if (isBackup) BackupMode.IMPORT else BackupMode.MENU
+                mode = if (isBackup) BackupMode.IMPORT else home
             }
         }
+    }
+
+    val pickBackup: () -> Unit = {
+        showImportPassphrase = false
+        AppLockSession.beginBriefExit()
+        isPicking = true
+        importLauncher.launch(arrayOf("*/*"))
     }
 
     var withPictures by rememberSaveable { mutableStateOf(true) }
@@ -325,7 +336,7 @@ fun BackupRestoreDialog(
     val goBack: () -> Unit = {
         viewModel.backup.reset()
         tooLong = null
-        mode = BackupMode.MENU
+        mode = home
         errorText = null
         showPassphrase = false
         showConfirmPassphrase = false
@@ -349,6 +360,7 @@ fun BackupRestoreDialog(
             Text(
                 text = when (mode) {
                     BackupMode.MENU -> stringResource(R.string.backup_and_restore)
+                    BackupMode.PICK -> stringResource(R.string.restore_from_file)
                     BackupMode.LOCKED_WARNING -> stringResource(R.string.locked_included)
                     BackupMode.EXPORT -> stringResource(R.string.choose_passphrase)
                     BackupMode.IMPORT -> stringResource(R.string.type_passphrase)
@@ -414,12 +426,7 @@ fun BackupRestoreDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .paperPress(enabled = !isBusy) {
-                                    showImportPassphrase = false
-                                    AppLockSession.beginBriefExit()
-                                    isPicking = true
-                                    importLauncher.launch(arrayOf("*/*"))
-                                }
+                                .paperPress(enabled = !isBusy, onClick = pickBackup)
                                 .clip(RoundedCornerShape(PaperTokens.CornerMedium))
                                 .background(PaperPalette.SurfaceCard)
                                 .paperBorder(1.dp, PaperPalette.CardBorder, RoundedCornerShape(PaperTokens.CornerMedium))
@@ -452,6 +459,18 @@ fun BackupRestoreDialog(
                                 color = PaperPalette.DeleteIconTint,
                                 style = MaterialTheme.typography.bodySmall
                             )
+                        }
+                    }
+
+                    BackupMode.PICK -> {
+                        Box(Modifier.fillMaxWidth().height(190.dp)) { KeepScene(rememberShow(isOn = true, millis = 1_450), isOpening = true) }
+                        Text(
+                            text = stringResource(R.string.restore_pick_about),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PaperPalette.PrimaryInk
+                        )
+                        errorText?.let { err ->
+                            Text(text = err, color = PaperPalette.DeleteIconTint, style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -649,7 +668,7 @@ fun BackupRestoreDialog(
 
                     BackupMode.CHOOSE -> {
                         (stage as? BackupStage.Opened)?.let { preview = it.preview }
-                        preview?.let { RestoreChoices(it, choice) { changed -> choice = changed } }
+                        preview?.let { RestoreChoices(it, choice, isAlone = onlyRestore) { changed -> choice = changed } }
                         errorText?.let { err -> Text(text = err, color = PaperPalette.DeleteIconTint, style = MaterialTheme.typography.bodySmall) }
                     }
 
@@ -697,6 +716,11 @@ fun BackupRestoreDialog(
         confirmButton = {
             when (mode) {
                 BackupMode.MENU, BackupMode.LOCKED_IN_BACKUP -> Unit
+                BackupMode.PICK -> {
+                    PaperButton(primary = true, enabled = !isBusy, onClick = pickBackup) {
+                        Text(stringResource(R.string.restore_pick))
+                    }
+                }
                 BackupMode.LOCKED_WARNING -> {
                     PaperButton(primary = true,
                         onClick = {
@@ -743,7 +767,7 @@ fun BackupRestoreDialog(
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (mode != BackupMode.MENU && !isBusy) {
+                if (mode != home && !isBusy) {
                     PaperButton(
                         onClick = goBack
                     ) {
@@ -797,7 +821,7 @@ private fun tooLongText(resources: Resources, problem: TooLongForBackup): String
 }
 
 @Composable
-private fun RestoreChoices(preview: BackupPreview, choice: RestoreChoice, onChange: (RestoreChoice) -> Unit) {
+private fun RestoreChoices(preview: BackupPreview, choice: RestoreChoice, isAlone: Boolean, onChange: (RestoreChoice) -> Unit) {
     val context = LocalContext.current
     val here = preview.notes - preview.missing
     val inside = listOfNotNull(
@@ -811,12 +835,12 @@ private fun RestoreChoices(preview: BackupPreview, choice: RestoreChoice, onChan
         style = MaterialTheme.typography.titleSmall,
         color = PaperPalette.PrimaryInk
     )
-    ChoiceRow(
+    if (here > 0 || !isAlone) ChoiceRow(
         label = stringResource(R.string.add_missing),
         about = if (here == 0) null else pluralStringResource(R.plurals.already_here, here, here),
         isSelected = choice.onlyMissing
     ) { onChange(choice.copy(onlyMissing = true)) }
-    ChoiceRow(
+    if (here > 0 || !isAlone) ChoiceRow(
         label = stringResource(R.string.add_everything),
         about = stringResource(R.string.add_everything_about).takeIf { here > 0 },
         isSelected = !choice.onlyMissing

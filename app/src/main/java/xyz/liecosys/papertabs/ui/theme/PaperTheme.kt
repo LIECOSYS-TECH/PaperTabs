@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.theme
 
+import xyz.liecosys.papertabs.widget.recordIntent
 import xyz.liecosys.papertabs.ui.components.observeReducedMotion
 import xyz.liecosys.papertabs.ui.components.LocalReducedMotion
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -40,7 +41,7 @@ enum class ThemeMode(val key: String, @param:StringRes val label: Int) {
 
     companion object {
         fun fromKey(key: String?): ThemeMode =
-            entries.firstOrNull { it.key == key } ?: SYSTEM
+            entries.firstOrNull { it.key == key } ?: LIGHT
     }
 }
 
@@ -64,6 +65,8 @@ enum class AppIconColor(
     }
 }
 
+val VOICE_JUMPS = listOf(5, 10, 15, 30)
+
 object FontStyleStore {
     private const val PREFS_NAME = AppStorage.PREFS_NAME
     private const val KEY_FONT_STYLE = "font_style"
@@ -72,6 +75,10 @@ object FontStyleStore {
     private const val KEY_AUTO_SORT_CHECKED = "auto_sort_checked"
     private const val KEY_ICON_COLOR = "app_icon_color"
     private const val KEY_FULL_PICTURES = "full_pictures"
+    private const val SHORTCUTS = "+recordn"
+    private const val KEY_HIGH_VOICE = "high_quality_voice"
+    private const val KEY_VOICE_JUMP = "voice_jump_seconds"
+    private const val KEY_VOICE_ON_CARDS = "voice_on_cards"
     private const val KEY_BOARD_PICTURES = "board_pictures"
     private const val KEY_WIDGET_PICTURES = "widget_pictures"
     private const val KEY_SHORTCUT_ICON = "shortcut_icon_color"
@@ -94,7 +101,7 @@ object FontStyleStore {
     private val _currentStyle = MutableStateFlow(PaperFontStyle.COMIC_NEUE)
     val currentStyle: StateFlow<PaperFontStyle> = _currentStyle.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    private val _themeMode = MutableStateFlow(ThemeMode.LIGHT)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private val _appLockEnabled = MutableStateFlow(false)
@@ -111,6 +118,15 @@ object FontStyleStore {
 
     private val _widgetPictures = MutableStateFlow(false)
     val widgetPictures: StateFlow<Boolean> = _widgetPictures.asStateFlow()
+
+    private val _highQualityVoice = MutableStateFlow(false)
+    val highQualityVoice: StateFlow<Boolean> = _highQualityVoice.asStateFlow()
+
+    private val _voiceJumpSeconds = MutableStateFlow(5)
+    val voiceJumpSeconds: StateFlow<Int> = _voiceJumpSeconds.asStateFlow()
+
+    private val _voiceOnCards = MutableStateFlow(true)
+    val voiceOnCards: StateFlow<Boolean> = _voiceOnCards.asStateFlow()
 
     private val _iconColor = MutableStateFlow(AppIconColor.BLUE)
     val iconColor: StateFlow<AppIconColor> = _iconColor.asStateFlow()
@@ -165,6 +181,9 @@ object FontStyleStore {
         _fullPictures.value = prefs.getBoolean(KEY_FULL_PICTURES, false)
         _boardPictures.value = prefs.getBoolean(KEY_BOARD_PICTURES, false)
         _widgetPictures.value = prefs.getBoolean(KEY_WIDGET_PICTURES, false)
+        _highQualityVoice.value = prefs.getBoolean(KEY_HIGH_VOICE, false)
+        _voiceJumpSeconds.value = prefs.getInt(KEY_VOICE_JUMP, 5).takeIf { it in VOICE_JUMPS } ?: 5
+        _voiceOnCards.value = prefs.getBoolean(KEY_VOICE_ON_CARDS, true)
         _iconColor.value = AppIconColor.fromKey(prefs.getString(KEY_ICON_COLOR, null))
         _flagSecureEnabled.value = prefs.getBoolean(KEY_FLAG_SECURE, true)
         _hapticsEnabled.value = prefs.getBoolean(KEY_HAPTICS, true)
@@ -232,6 +251,25 @@ object FontStyleStore {
         _autoSortChecked.value = enabled
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_AUTO_SORT_CHECKED, enabled).apply()
+    }
+
+    fun setHighQualityVoice(context: Context, enabled: Boolean) {
+        _highQualityVoice.value = enabled
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_HIGH_VOICE, enabled).apply()
+    }
+
+    fun setVoiceJumpSeconds(context: Context, seconds: Int) {
+        if (seconds !in VOICE_JUMPS) return
+        _voiceJumpSeconds.value = seconds
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_VOICE_JUMP, seconds).apply()
+    }
+
+    fun setVoiceOnCards(context: Context, enabled: Boolean) {
+        _voiceOnCards.value = enabled
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_VOICE_ON_CARDS, enabled).apply()
     }
 
     fun setFullPictures(context: Context, enabled: Boolean) {
@@ -353,12 +391,15 @@ object FontStyleStore {
         tellsAfterDestruct = _tellsAfterDestruct.value,
         fullPictures = _fullPictures.value,
         boardPictures = _boardPictures.value,
-        widgetPictures = _widgetPictures.value
+        widgetPictures = _widgetPictures.value,
+        highQualityVoice = _highQualityVoice.value,
+        voiceJumpSeconds = _voiceJumpSeconds.value,
+        voiceOnCards = _voiceOnCards.value
     )
 
     fun hasCustomSettings(): Boolean =
         _currentStyle.value != PaperFontStyle.COMIC_NEUE ||
-            _themeMode.value != ThemeMode.SYSTEM ||
+            _themeMode.value != ThemeMode.LIGHT ||
             _appLockEnabled.value ||
             _autoSortChecked.value ||
             _iconColor.value != AppIconColor.BLUE ||
@@ -373,6 +414,9 @@ object FontStyleStore {
             _fullPictures.value ||
             _boardPictures.value ||
             _widgetPictures.value ||
+            _highQualityVoice.value ||
+            _voiceJumpSeconds.value != 5 ||
+            !_voiceOnCards.value ||
             _lockAgain.value != LockAgain.NOW
 
     fun applyBackupSettings(context: Context, settings: BackupSettingsDto) {
@@ -393,11 +437,14 @@ object FontStyleStore {
         settings.fullPictures?.let { setFullPictures(context, it) }
         settings.boardPictures?.let { setBoardPictures(context, it) }
         settings.widgetPictures?.let { setWidgetPictures(context, it) }
+        settings.highQualityVoice?.let { setHighQualityVoice(context, it) }
+        settings.voiceJumpSeconds?.let { setVoiceJumpSeconds(context, it) }
+        settings.voiceOnCards?.let { setVoiceOnCards(context, it) }
     }
 
     fun syncShortcutIfIconChanged(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getString(KEY_SHORTCUT_ICON, null) != _iconColor.value.key && !isIconWaiting(context)) syncShortcut(context)
+        if (prefs.getString(KEY_SHORTCUT_ICON, null) != _iconColor.value.key + SHORTCUTS && !isIconWaiting(context)) syncShortcut(context)
     }
 
     private fun syncShortcut(context: Context) {
@@ -407,6 +454,7 @@ object FontStyleStore {
             val label = context.getString(R.string.shortcut_new_note)
             val intent = Intent(context, QuickCaptureActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
+                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             }
             val shortcut = ShortcutInfo.Builder(context, "new_note_dynamic")
                 .setShortLabel(label)
@@ -414,10 +462,19 @@ object FontStyleStore {
                 .setIcon(Icon.createWithResource(context, color.mipmapRes))
                 .setActivity(ComponentName(context.packageName, color.aliasClass))
                 .setIntent(intent)
+                .setStartingTheme(R.style.Theme_PaperTabs_TranslucentOverlay)
                 .build()
-            sm.setDynamicShortcuts(listOf(shortcut))
+            val record = context.getString(R.string.voice_record)
+            val recording = ShortcutInfo.Builder(context, "record_voice_dynamic")
+                .setShortLabel(record)
+                .setLongLabel(context.getString(R.string.voice_record_voice))
+                .setIcon(Icon.createWithResource(context, color.mipmapRes))
+                .setActivity(ComponentName(context.packageName, color.aliasClass))
+                .setIntent(recordIntent(context))
+                .build()
+            sm.setDynamicShortcuts(listOf(shortcut, recording))
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().putString(KEY_SHORTCUT_ICON, color.key).apply()
+                .edit().putString(KEY_SHORTCUT_ICON, color.key + SHORTCUTS).apply()
         }
     }
 }
@@ -445,7 +502,7 @@ internal val LightPaperColorScheme = lightColorScheme(
     surfaceTint = Color(0xFF575346),
     inverseSurface = Color(0xFF2A2824),
     inverseOnSurface = Color(0xFFF4F0E6),
-    error = Color(0xFF902F22),
+    error = Color(0xFFB00000),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFF4D6CF),
     onErrorContainer = Color(0xFF6B1F14),
@@ -496,7 +553,7 @@ internal val DarkPaperColorScheme = darkColorScheme(
     surfaceTint = Color(0xFF292724),
     inverseSurface = Color(0xFFF5F1E4),
     inverseOnSurface = Color(0xFF1E1D1A),
-    error = Color(0xFFFFBCB5),
+    error = Color(0xFFFF453A),
     onError = Color(0xFF191714),
     errorContainer = Color(0xFF5A231C),
     onErrorContainer = Color(0xFFFFCDC6),

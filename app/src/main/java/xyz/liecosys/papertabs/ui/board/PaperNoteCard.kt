@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.voice.CardVoice
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -176,7 +177,6 @@ fun PaperNoteCard(
     dragHandle: Modifier? = null,
     isSelecting: Boolean = false,
     height: Dp? = null,
-    onHandleHold: (() -> Unit)? = null,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -194,7 +194,10 @@ fun PaperNoteCard(
         noteWithLines.sortedLines().filter { it.lineType != NoteLineEntity.TYPE_PICTURE && it.text.isNotBlank() }
     }
     val pictures = remember(noteWithLines) {
-        if (noteWithLines.note.isLocked) emptyList() else noteWithLines.sortedLines().filter { it.lineType == NoteLineEntity.TYPE_PICTURE }
+        if (noteWithLines.note.isLocked) emptyList() else noteWithLines.sortedLines().filter { it.lineType == NoteLineEntity.TYPE_PICTURE && it.picture?.let(Picture::read)?.isVoice != true }
+    }
+    val voices = remember(noteWithLines) {
+        if (noteWithLines.note.isLocked) emptyList() else noteWithLines.sortedLines().mapNotNull { it.picture?.let(Picture::read)?.takeIf(Picture::isVoice) }
     }
     val checklistLines = remember(visibleLines) {
         visibleLines.filter { it.lineType == NoteLineEntity.TYPE_CHECKBOX || it.isChecklist }
@@ -210,7 +213,7 @@ fun PaperNoteCard(
     val hits = remember(visibleLines, query) { if (query.isEmpty()) emptyList() else visibleLines.indices.filter { visibleLines[it].text.foldedContains(query) } }
     val from = hits.firstOrNull()?.takeIf { it > LINES_ALWAYS_SEEN } ?: 0
     val hitsBelow = hits.count { it >= from + if (height == null) PREVIEW_LINES else LINES_IN_GRID }
-    val isEmptyNote = !hasTitle && visibleLines.isEmpty() && pictures.isEmpty()
+    val isEmptyNote = !hasTitle && visibleLines.isEmpty() && pictures.isEmpty() && voices.isEmpty()
     val hasTopRow = hasTitle || note.isPinned
     val besideHandle = if (hasTopRow || dragHandle == null) Modifier else Modifier.padding(end = 28.dp)
 
@@ -527,6 +530,7 @@ fun PaperNoteCard(
             if (showsPictures) {
                 pictures.firstNotNullOfOrNull { line -> line.picture?.let(Picture::read) }?.let { CardPicture(it) }
             }
+            voices.firstOrNull()?.let { CardVoice(it, note.id) }
             CardBadges(
                 pictures = pictures.size,
                 note = note,
@@ -559,18 +563,6 @@ fun PaperNoteCard(
                         .size(16.dp)
                 )
             }
-        }
-
-        if (dragHandle == null && onHandleHold != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 7.dp)
-                    .size(width = 48.dp, height = 44.dp)
-                    .pointerInput(onHandleHold) {
-                        detectTapGestures(onTap = { currentOnClick() }, onLongPress = { onHandleHold() })
-                    }
-            )
         }
 
         TapeStrip(
