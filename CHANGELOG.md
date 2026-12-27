@@ -2,6 +2,35 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.11] - 2026-12-27
+
+Voice notes, drag to delete and a new first start.
+
+### New
+- Meet voice notes. Tap, talk, and your voice lands in the note as one ink line.
+- Keep writing while it records. Every line remembers its moment, and a tap on the time takes you back to it.
+- Leave the app and it keeps recording. Come back and record more whenever you like.
+- Hold the phone to your ear and it whispers through the earpiece.
+- Speed it up, skip the silence, mark the good parts, make it louder, or fall asleep to it with a timer.
+- Start talking from Quick Settings, the app icon, Quick Capture or the board widget, or bring in audio files.
+- Play a voice note right on the board. A small pill follows you while you do something else.
+- Done with it? Drag notes, lines, pictures, drawings, voice notes and folders into the bin. It opens up for them.
+- The first start is a small show now: seven moving pages. Pick a theme and font, and add the quick tile on the way.
+- Coming back? Restore a backup on the first page, in a sheet of its own.
+
+### Changed
+- Messages fall from the camera again and rest below the top buttons.
+- Backups take your voice notes along. Older versions of the app can't open a backup that has some.
+- Red is a real red now, and a new theme or font spreads softly from your finger.
+
+### Fixed
+- A quick note opens without the start screen, and leaves no empty card in recent apps.
+
+### Security
+- Voice notes are encrypted while you speak, and a second time in locked notes. No account, no cloud.
+- Clear all data shows what goes, asks for your screen lock if you have one, and makes you type ERASE.
+- Turning on app lock at the first start asks for your screen lock right away.
+
 ## [0.1.10] - 2026-12-26
 
 A drawing board without edges, where rough shapes snap clean.
