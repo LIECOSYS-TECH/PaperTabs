@@ -33,6 +33,8 @@ internal object VoiceExport {
             out.toByteArray()
         } catch (problem: Exception) {
             null
+        } catch (problem: OutOfMemoryError) {
+            null
         } finally {
             key.fill(0)
         }

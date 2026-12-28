@@ -32,6 +32,7 @@ internal fun NoteWithLines.isFoundBy(folded: String, hideLockedTitles: Boolean):
 
 private suspend fun search(query: String, notes: List<NoteWithLines>, hideLockedTitles: Boolean): SearchHits {
     val folded = foldForSearch(query).folded
+    if (folded.isEmpty()) return SearchHits(query, emptySet(), false)
     val ids = HashSet<Long>()
     notes.forEach { item ->
         currentCoroutineContext().ensureActive()

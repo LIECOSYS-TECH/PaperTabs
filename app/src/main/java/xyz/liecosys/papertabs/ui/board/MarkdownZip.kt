@@ -15,7 +15,7 @@ import xyz.liecosys.papertabs.ui.editor.NoteText
 import xyz.liecosys.papertabs.ui.editor.safeFileName
 import xyz.liecosys.papertabs.ui.editor.writeNote
 
-internal class MarkdownExport(val written: Int, val lockedLeftOut: Int, val unreadable: Int)
+internal class MarkdownExport(val written: Int, val lockedLeftOut: Int, val unreadable: Int, val missing: Int = 0)
 
 internal suspend fun writeMarkdownZip(
     repository: NoteRepository,
@@ -37,6 +37,7 @@ internal suspend fun writeMarkdownZip(
     var written = 0
     var locked = 0
     var unreadable = 0
+    var missing = 0
     ZipOutputStream(out).use { zip ->
         notes.forEachIndexed { index, item ->
             ensureActive()
@@ -54,7 +55,7 @@ internal suspend fun writeMarkdownZip(
                 .map { if (it == 1) "$base.md" else "${base}_$it.md" }
                 .first { used.add(it.lowercase()) }
             if (withPictures) {
-                writeNoteWithPictures(zip, repository.pictures, name.removeSuffix(".md"), item.note.title, item.sortedLines(), format)
+                missing += writeNoteWithPictures(zip, repository.pictures, name.removeSuffix(".md"), item.note.title, item.sortedLines(), format)
             } else {
                 val lines = item.sortedLines().filter { it.lineType != NoteLineEntity.TYPE_PICTURE }
                     .map { MarkedLine(it.lineType, it.text, it.isChecked) }
@@ -65,5 +66,5 @@ internal suspend fun writeMarkdownZip(
             written++
         }
     }
-    MarkdownExport(written, locked, unreadable)
+    MarkdownExport(written, locked, unreadable, missing)
 }

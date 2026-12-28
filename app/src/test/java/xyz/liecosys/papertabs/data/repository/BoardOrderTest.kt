@@ -184,7 +184,7 @@ class BoardOrderTest {
         assertNull(offMain { dao.getNote(id) }!!.folderId)
         val folder = offMain { repo.createFolder("Work") }
         offMain { repo.setNoteFolder(id, folder) }
-        offMain { repo.setNoteFolder(id, 77) }
+        assertEquals("The folder is gone.", runCatching { offMain { repo.setNoteFolder(id, 77) } }.exceptionOrNull()?.message)
         assertEquals(folder, offMain { dao.getNote(id) }!!.folderId)
     }
 

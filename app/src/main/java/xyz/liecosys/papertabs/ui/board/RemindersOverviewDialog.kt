@@ -157,7 +157,7 @@ private fun ReminderRow(
     }
     val isOverdue = note.isOverdue(now)
     val isSnoozed = note.isSnoozed(now)
-    val times = listOfNotNull(
+    val times = if (note.isLocked && hideLocked) emptyList() else listOfNotNull(
         note.snoozeUntil?.takeIf { isSnoozed }?.let { stringResource(R.string.snoozed_until, untilText(context, it)) }
             ?: note.reminderAt?.let { stringResource(if (isOverdue) R.string.reminder_since else R.string.reminder_at, momentText(context, it)) },
         note.destructAt?.let { stringResource(R.string.self_destructs, momentText(context, it)) }

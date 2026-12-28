@@ -189,8 +189,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
         flight = SketchView(now.x, now.y, density.toDouble())
     }
 
-    fun poured(from: Sketch, done: Poured, x: Double, y: Double) {
-        if (from !== sketch) return
+    fun poured(done: Poured, x: Double, y: Double) {
         val made = done.made
         if (made != null) spreading = Spreading(made, x, y, isOver(done.items, made))
         commit(done.items)
@@ -228,6 +227,8 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
 
     fun commit(items: List<SketchItem>) = commit(sketch.with(items = items))
 
+    fun extend(items: List<SketchItem>) = show(sketch.with(items = items))
+
     private fun show(next: Sketch) {
         sketch = next
         revision++
@@ -240,6 +241,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     }
 
     fun undo() {
+        pouring = null
         dropLive()
         if (typing != null) finishTyping()
         val last = past.removeLastOrNull() ?: return
@@ -248,6 +250,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     }
 
     fun redo() {
+        pouring = null
         dropLive()
         val next = future.removeLastOrNull() ?: return
         past.addLast(sketch)
@@ -266,7 +269,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
         spreading = null
     }
 
-    val isFull: Boolean get() = pointsOf(sketch.items) >= SketchFile.MOST_POINTS
+    val isFull: Boolean get() = pointsOf(sketch.items) >= SketchFile.MOST_POINTS || sketch.items.size >= SketchFile.MOST_ITEMS
 
     private var counted: List<SketchItem>? = null
     private var count = 0
@@ -313,7 +316,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     private fun hasRoom(added: List<SketchItem>): Boolean {
         val images = (sketch.items + added).filterIsInstance<Photo>().map { it.image }.distinct()
         return images.sumOf { it.bytes.size.toLong() } <= SketchFile.MOST_IMAGE_BYTES &&
-            pointsOf(sketch.items) + added.sumOf { it.pointCount } <= SketchFile.MOST_POINTS
+            sketch.items.size + added.size <= SketchFile.MOST_ITEMS && pointsOf(sketch.items) + added.sumOf { it.pointCount } <= SketchFile.MOST_POINTS
     }
 
     fun addPhoto(image: SketchImage): Boolean {

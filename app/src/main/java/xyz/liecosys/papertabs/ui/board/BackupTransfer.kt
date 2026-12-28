@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.isEmptyDocument
 import kotlinx.coroutines.NonCancellable
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.pictures.Picture
@@ -145,17 +146,19 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         }
         _stage.value = BackupStage.Working(R.string.backup_saving)
         BackupWork.start(context, uri) {
+            val isNewFile = withContext(Dispatchers.IO) { isEmptyDocument(context, uri) }
             val problem = attempt { withContext(Dispatchers.IO) { writeAndCompare(context, uri, sealed) } }
             if (problem == null) {
                 BackupRecord.save(context)
                 _stage.value = BackupStage.Done
                 tell(R.string.backup_saved, SonarTone.SUCCESS)
             } else {
-                withContext(Dispatchers.IO) {
+                if (isNewFile) withContext(Dispatchers.IO) {
                     runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                 }
-                _stage.value = BackupStage.Failed(PlainProblem(repository.text(R.string.backup_not_saved), problem))
-                tell(R.string.backup_not_saved, SonarTone.WARNING)
+                val said = if (isNewFile) R.string.backup_not_saved else R.string.backup_file_damaged
+                _stage.value = BackupStage.Failed(PlainProblem(repository.text(said), problem))
+                tell(said, SonarTone.WARNING)
             }
         }
     }

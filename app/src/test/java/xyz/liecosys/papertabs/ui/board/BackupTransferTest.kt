@@ -1,16 +1,12 @@
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.data.pictures.Picture
-import xyz.liecosys.papertabs.data.sketch.BLACK_INK
-import xyz.liecosys.papertabs.data.sketch.Ink
-import xyz.liecosys.papertabs.data.sketch.Sketch
-import org.junit.Assert.assertArrayEquals
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,11 +21,15 @@ import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteDao
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.repository.NewNote
 import xyz.liecosys.papertabs.data.repository.NoteRepository
 import xyz.liecosys.papertabs.data.security.BackupCryptoManager
 import xyz.liecosys.papertabs.data.security.BackupSettingsDto
 import xyz.liecosys.papertabs.data.security.TooLongForBackup
+import xyz.liecosys.papertabs.data.sketch.BLACK_INK
+import xyz.liecosys.papertabs.data.sketch.Ink
+import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -310,5 +310,25 @@ class BackupTransferTest {
         assertFalse(starts("SNBK".toByteArray()))
         assertFalse(starts("ftypm".toByteArray()))
         assertNull(runCatching { isBackupFile(app, Uri.parse("content://none/x")) }.getOrDefault(true).takeIf { it })
+    }
+
+    @Test
+    fun oneLostPictureDoesNotStopTheExport() {
+        val png = ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val pictures = List(2) { offMain { repo.pictures.add(png, 8, 8) } }
+        offMain {
+            repo.importNotes(
+                pictures.mapIndexed { n, picture -> NewNote("Trip $n", listOf(NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture.write()), NoteRepository.QuickCaptureLineInput("text $n", NoteLineEntity.TYPE_TEXT))) }, null
+            )
+        }
+        repo.pictures.file(pictures[0].blob).delete()
+        val out = ByteArrayOutputStream()
+        val result = offMain { writeMarkdownZip(repo, out, withLocked = false, withPictures = true) { _, _ -> } }
+        assertEquals(listOf(2, 1), listOf(result.written, result.missing))
+        val files = ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
+            generateSequence { zip.nextEntry?.let { it.name to String(zip.readBytes()) } }.toMap()
+        }
+        assertEquals(setOf("Trip 0.md", "Trip 1.md", "Trip 1-1.png"), files.keys)
+        assertTrue(files.getValue("Trip 0.md").let { "can't be read" in it && "text 0" in it })
     }
 }

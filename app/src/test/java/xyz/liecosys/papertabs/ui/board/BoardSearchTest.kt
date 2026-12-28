@@ -60,4 +60,10 @@ class BoardSearchTest {
         val counts = NoteCounts.of(listOf(note(1, "a", folder = 1), note(2, "b", folder = 2), note(3, "c", reminder = 5), note(4, "d", folder = 2)), folders)
         assertEquals(NoteCounts(mapOf(1L to 3, 2L to 2), unfiled = 1, withTime = 1), counts)
     }
+
+    @Test
+    fun anAccentAloneFindsNothing() = runBlocking {
+        val hits = searchHits(MutableStateFlow("\u0301"), MutableStateFlow(listOf(note(1, "Milk", "bread"))), MutableStateFlow(false))
+        assertEquals(emptySet<Long>(), hits.first().noteIds)
+    }
 }

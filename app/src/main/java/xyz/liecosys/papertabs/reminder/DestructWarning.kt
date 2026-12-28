@@ -1,10 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.reminder
 
-import xyz.liecosys.papertabs.ui.components.SonarTone
-import xyz.liecosys.papertabs.ui.components.PaperIcons
-import xyz.liecosys.papertabs.ui.components.brandColored
-import xyz.liecosys.papertabs.ui.components.isNight
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
@@ -14,8 +10,12 @@ import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.OwnIntents
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteEntity
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.brandColored
 import xyz.liecosys.papertabs.ui.components.momentText
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.widget.PhoneTheme
 
 object DestructWarning {
     fun show(context: Context, note: NoteEntity) {
@@ -39,7 +39,7 @@ object DestructWarning {
             .setContentText(context.getString(R.string.destruct_notice_public))
             .build()
         val notification = builder(context)
-            .setContentTitle(brandColored(title, isNight(context)))
+            .setContentTitle(brandColored(title, PhoneTheme.isDark(context)))
             .setContentText(context.getString(R.string.destruct_warning_text, momentText(context, destructAt)))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)

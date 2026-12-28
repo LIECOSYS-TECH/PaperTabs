@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.data.isEmptyDocument
 import xyz.liecosys.papertabs.data.sketch.DrawingTooBig
 import xyz.liecosys.papertabs.ui.components.TopPillRoom
 import androidx.compose.foundation.layout.navigationBars
@@ -313,12 +314,13 @@ fun NoteEditorScreen(
     val writeExport: (android.net.Uri, String, () -> String) -> Unit = { uri, doneMessage, format ->
         AppLockSession.whenUnlocked {
             viewModel.whenReadable { readable ->
+                val isNewFile = isEmptyDocument(context, uri)
                 val saved = readable && runCatching {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         out.write(format().toByteArray(StandardCharsets.UTF_8))
                     } ?: error("no stream")
                 }.isSuccess
-                if (!saved) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                if (!saved && isNewFile) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                 PaperSonarController.show(
                     message = if (saved) doneMessage else resources.getString(R.string.export_failed),
                     tone = if (saved) SonarTone.SUCCESS else SonarTone.DESTRUCTIVE,
@@ -348,30 +350,35 @@ fun NoteEditorScreen(
         asksFormat = canChooseFormat && shown.any { it.isSketch }
         if (shown.isEmpty()) action(false) else pictureChoice = action
     }
-    val zipScope = rememberCoroutineScope()
     val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
             AppLockSession.whenUnlocked {
                 viewModel.whenReadable { readable ->
-                    zipScope.launch {
-                        val saved = readable && withContext(Dispatchers.IO) {
+                    val app = context.applicationContext as PaperTabsApp
+                    val name = viewModel.suggestedExportBaseName()
+                    val title = viewModel.uiState.value.title
+                    val lines = viewModel.exportLines()
+                    val format = drawingsAs
+                    app.repository.saves.begin()
+                    app.appScope.launch(Dispatchers.Main) {
+                        val isNewFile = withContext(Dispatchers.IO) { isEmptyDocument(app, uri) }
+                        val missing = if (!readable) null else withContext(Dispatchers.IO) {
                             runCatching {
-                                ZipOutputStream(context.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")).use { zip ->
-                                    writeNoteWithPictures(
-                                        zip,
-                                        viewModel.pictures,
-                                        viewModel.suggestedExportBaseName(),
-                                        viewModel.uiState.value.title,
-                                        viewModel.exportLines(),
-                                        drawingsAs
-                                    )
+                                ZipOutputStream(app.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")).use { zip ->
+                                    writeNoteWithPictures(zip, viewModel.pictures, name, title, lines, format)
                                 }
-                            }.isSuccess
+                            }.getOrNull()
                         }
-                        if (!saved) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                        val saved = missing != null
+                        if (!saved && isNewFile) runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
+                        app.repository.saves.end()
                         PaperSonarController.show(
-                            message = resources.getString(if (saved) R.string.saved_markdown else R.string.export_failed),
-                            tone = if (saved) SonarTone.SUCCESS else SonarTone.DESTRUCTIVE,
+                            message = when {
+                                !saved -> app.getString(if (isNewFile || !readable) R.string.export_failed else R.string.export_damaged)
+                                missing > 0 -> app.getString(R.string.saved_markdown) + ". " + app.resources.getQuantityString(R.plurals.export_skipped_pictures, missing, missing)
+                                else -> app.getString(R.string.saved_markdown)
+                            },
+                            tone = if (!saved) SonarTone.DESTRUCTIVE else if (missing > 0) SonarTone.WARNING else SonarTone.SUCCESS,
                             icon = PaperIcons.ExportFile
                         )
                     }
@@ -455,7 +462,7 @@ fun NoteEditorScreen(
                 PaperSonarController.show(
                     message = resources.getQuantityString(R.plurals.deleted_done_items, removed.size, removed.size),
                     actionLabel = resources.getString(R.string.undo),
-                    onAction = { viewModel.putLinesBack(removed) }
+                    onAction = { if (!viewModel.putLinesBack(removed)) didNotWork(R.string.undo_too_late) }
                 )
             }
         }
@@ -463,6 +470,7 @@ fun NoteEditorScreen(
 
     var showDiscardDialog by remember { mutableStateOf(false) }
     val finish: (NoteLeft?) -> Unit = { left ->
+        if (left is NoteLeft.Trashed || left is NoteLeft.Removed) PaperSonarController.toasts.value.filter { it.source == LINE_DELETED }.forEach { PaperSonarController.dismiss(it.uid) }
         when (left) {
             null -> Unit
             is NoteLeft.Trashed -> onDeleted(left)
@@ -1130,12 +1138,7 @@ fun NoteEditorScreen(
                         }
                     },
                     onDelete = { key ->
-                        viewModel.deleteLine(key)
-                        PaperSonarController.show(
-                            message = resources.getString(R.string.picture_deleted),
-                            actionLabel = resources.getString(R.string.undo),
-                            onAction = { viewModel.undo() }
-                        )
+                        linesController.deleteDropped(key)
                     },
                     onClosed = { linesController.viewing = null }
                 )
@@ -1152,14 +1155,7 @@ fun NoteEditorScreen(
                     onDiscard = { viewModel.discardSketch(sketching) },
                     onDelete = {
                         val lineKey = sketching.key
-                        if (lineKey != null) {
-                            viewModel.deleteLine(lineKey)
-                            PaperSonarController.show(
-                                message = resources.getString(R.string.board_deleted),
-                                actionLabel = resources.getString(R.string.undo),
-                                onAction = { viewModel.undo() }
-                            )
-                        }
+                        if (lineKey != null) linesController.deleteDropped(lineKey)
                     },
                     onShare = { sketch -> guardLockedExport { sharedSketch = sketch } },
                     onAddPhoto = {

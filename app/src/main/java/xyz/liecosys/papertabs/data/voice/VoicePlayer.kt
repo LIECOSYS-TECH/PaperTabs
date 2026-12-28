@@ -1,9 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.voice
 
-import xyz.liecosys.papertabs.ui.components.PaperSonarController
-import xyz.liecosys.papertabs.R
-import android.os.PowerManager
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -19,6 +16,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
 import androidx.core.content.ContextCompat
@@ -26,7 +24,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.SonarTone
 
 internal val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f, 0.75f)
 internal val SLEEP_MINUTES = listOf(0, 5, 15, 30, 60)
@@ -34,7 +35,7 @@ private const val QUIET = 300.0
 private const val QUIET_FRAMES_KEPT = 12
 private const val LOUDER_GAIN = 2.6f
 private const val LONGEST_AT_EAR_MS = 60 * 60 * 1000L
-private const val PLACES = "papertabs_voice_places"
+internal const val VOICE_PLACES = "papertabs_voice_places"
 
 data class Playing(
     val blob: String,
@@ -86,10 +87,10 @@ object VoicePlayer {
         state.update { it?.copy(sleepMinutes = 0) }
     }
 
-    fun place(context: Context, blob: String): Long = context.getSharedPreferences(PLACES, Context.MODE_PRIVATE).getLong(blob, 0L)
+    fun place(context: Context, blob: String): Long = context.getSharedPreferences(VOICE_PLACES, Context.MODE_PRIVATE).getLong(blob, 0L)
 
     private fun rememberPlace(at: Playing) {
-        val prefs = app?.getSharedPreferences(PLACES, Context.MODE_PRIVATE) ?: return
+        val prefs = app?.getSharedPreferences(VOICE_PLACES, Context.MODE_PRIVATE) ?: return
         val isDone = at.positionMs >= at.durationMs - 500L
         prefs.edit().putLong(at.blob, if (isDone) 0L else at.positionMs).apply()
     }
@@ -253,13 +254,22 @@ object VoicePlayer {
             }
             finished = run == mine
         } catch (problem: Exception) {
-            finished = run == mine
+            if (run == mine) main.post { failed(mine) }
         } finally {
             output?.release(finished)
             decoder?.release()
             secret.fill(0)
         }
         if (finished) main.post { ended(mine) }
+    }
+
+    @Synchronized
+    private fun failed(mine: Int) {
+        if (run != mine) return
+        val current = state.value ?: return
+        state.value = current.copy(isPlaying = false, isAtEar = false)
+        quiet()
+        app?.let { PaperSonarController.show(it.getString(R.string.voice_play_failed), tone = SonarTone.DESTRUCTIVE, key = "voice-play") }
     }
 
     @Synchronized

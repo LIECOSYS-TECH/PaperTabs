@@ -528,7 +528,7 @@ fun PaperNoteCard(
             }
             val showsPictures by FontStyleStore.boardPictures.collectAsStateWithLifecycle()
             if (showsPictures) {
-                pictures.firstNotNullOfOrNull { line -> line.picture?.let(Picture::read) }?.let { CardPicture(it) }
+                remember(pictures) { pictures.firstNotNullOfOrNull { line -> line.picture?.let(Picture::read) } }?.let { CardPicture(it) }
             }
             voices.firstOrNull()?.let { CardVoice(it, note.id) }
             CardBadges(

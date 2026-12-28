@@ -1022,17 +1022,22 @@ class NoteEditorViewModel(
         }
     }
 
-    fun deleteLine(clientKey: Long) {
-        if (!canEdit) return
+    fun deleteLine(clientKey: Long): List<IndexedValue<EditableLine>> {
+        if (!canEdit) return emptyList()
         val lines = _uiState.value.lines
         val at = lines.indexOfFirst { it.clientKey == clientKey }
-        if (at == -1) return
+        if (at == -1) return emptyList()
+        if (!hadText && !lines[at].isEmpty) {
+            hadText = true
+            textAtOpening = EditorSnapshot(_uiState.value.title, _uiState.value.colorHex, lines)
+        }
         pushUndoSnapshot()
         lines[at].picture?.let(Picture::read)?.takeIf { it.isVoice && it.blob == VoicePlayer.now.value?.blob }?.let { VoicePlayer.stop() }
         val rest = lines.toMutableList().apply { removeAt(at) }.ifEmpty { listOf(EditableLine(clientKey = allocateKey())) }
         val next = rest[(at - 1).coerceIn(rest.indices)].takeIf { !lines[at].isPicture && !it.isPicture }
         _uiState.update { it.copy(lines = rest, pendingFocusKey = next?.clientKey, pendingFocusOffset = next?.text?.length ?: 0) }
         markDirty()
+        return listOf(IndexedValue(at, lines[at]))
     }
 
     fun addPictures(added: List<String>, atKey: Long?): Long? {
@@ -1076,16 +1081,17 @@ class NoteEditorViewModel(
         sketching = null
     }
 
-    private fun putSketch(session: SketchSession, picture: Picture) {
+    private fun putSketch(session: SketchSession, picture: Picture): Boolean {
         val key = session.key?.takeIf { line(it) != null }
         if (key == null) {
-            session.key = addPictures(listOf(picture.write()), session.at)
+            session.key = addPictures(listOf(picture.write()), session.at) ?: return false
             session.hasSnapshot = true
-            return
+            return true
         }
         if (!session.hasSnapshot) pushUndoSnapshot()
         session.hasSnapshot = true
         replacePicture(key, picture.write())
+        return true
     }
 
     private fun replacePicture(key: Long, next: String) {
@@ -1100,8 +1106,7 @@ class NoteEditorViewModel(
         viewModelScope.launch {
             try {
                 val picture = runCatching { withContext(Dispatchers.IO) { repository.pictures.add(session.sketch) } }.getOrNull()
-                val worked = picture != null && canEdit
-                if (picture != null && worked) putSketch(session, picture)
+                val worked = picture != null && canEdit && putSketch(session, picture)
                 session.isSaving = false
                 onDone(worked)
             } finally {
@@ -1118,14 +1123,16 @@ class NoteEditorViewModel(
         if (session.isNew && session.drafted == null && session.sketch.isEmpty) return
         val before = session.saved.takeUnless { session.isNew || session.isSaving }
         val picture = runCatching { repository.pictures.add(session.sketch, isDraft = !session.isSaving, saved = before) }.getOrNull() ?: return
-        session.drafted = session.sketch
-        putSketch(session, picture)
+        if (putSketch(session, picture)) session.drafted = session.sketch
     }
 
     internal fun discardSketch(session: SketchSession) {
         if (session.drafted == null || !canEdit) return
         val key = session.key?.takeIf { line(it) != null } ?: return
-        if (session.isNew) return deleteLine(key)
+        if (session.isNew) {
+            deleteLine(key)
+            return
+        }
         val before = session.origin?.takeIf { written ->
             Picture.read(written)?.let { repository.pictures.file(it.blob).exists() } == true && repository.pictures.sketch(checkNotNull(Picture.read(written)))?.isDraft == false
         } ?: runCatching { repository.pictures.add(checkNotNull(session.saved)).write() }.getOrNull() ?: return
@@ -1143,7 +1150,7 @@ class NoteEditorViewModel(
         }
     }
 
-    private fun arrived(context: Context, added: List<String>, atKey: Long?) {
+    private suspend fun arrived(context: Context, added: List<String>, atKey: Long?) {
         if (added.isEmpty()) return
         val app = context.applicationContext as PaperTabsApp
         fun leave() {
@@ -1159,7 +1166,14 @@ class NoteEditorViewModel(
             }
         }
         if (isCleared) return leave()
-        whenReadable { readable -> if (readable && !isCleared) addPictures(added, atKey) else leave() }
+        val waits = _uiState.value.requiresUnlock
+        if (waits) withContext(Dispatchers.IO) { added.forEach { VoiceInbox.keep(app, noteId, it) } }
+        whenReadable { readable ->
+            if (!readable || isCleared) return@whenReadable leave()
+            val missing = added.filter { written -> Picture.read(written)?.let { lineOf(it.blob) } == null }
+            if (missing.isNotEmpty()) addPictures(missing, atKey)
+            if (waits) VoiceInbox.deliver(app)
+        }
     }
 
     internal fun importSketchPhoto(context: Context, uri: Uri) {
@@ -1315,18 +1329,20 @@ class NoteEditorViewModel(
         return removed
     }
 
-    fun putLinesBack(removed: List<IndexedValue<EditableLine>>) {
-        if (!canEdit) return
+    fun putLinesBack(removed: List<IndexedValue<EditableLine>>): Boolean {
+        if (!canEdit) return false
         val there = _uiState.value.lines.mapTo(HashSet()) { it.clientKey }
         val missing = removed.filterNot { it.value.clientKey in there }
-        if (missing.isEmpty()) return
+        if (missing.isEmpty()) return true
         pushUndoSnapshot()
         _uiState.update { state ->
             val lines = if (state.lines.all { it.isEmpty }) ArrayList() else state.lines.toMutableList()
             missing.forEach { (index, line) -> lines.add(index.coerceAtMost(lines.size), line) }
+            if (lines.last().isPicture) lines += EditableLine(clientKey = allocateKey())
             state.copy(lines = lines)
         }
         flushSave()
+        return true
     }
 
     private var lineDragBase: EditorSnapshot? = null

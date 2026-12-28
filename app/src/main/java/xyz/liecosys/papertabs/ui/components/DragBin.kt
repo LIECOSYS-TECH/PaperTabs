@@ -190,6 +190,7 @@ internal fun DragBinLayer() {
     }
     DisposableEffect(Unit) {
         val forget = {
+            if (DragBin.sink < 1f) DragBin.falling?.invoke()
             DragBin.clear()
             false
         }

@@ -1,12 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs
 
-import xyz.liecosys.papertabs.data.voice.VoiceInbox
-import xyz.liecosys.papertabs.data.voice.VoicePlayer
-import xyz.liecosys.papertabs.data.voice.VoiceRecorder
-import xyz.liecosys.papertabs.widget.PhoneTheme
-import xyz.liecosys.papertabs.widget.WidgetPreviews
-import xyz.liecosys.papertabs.widget.WidgetTextRenderer
 import android.app.Application
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -14,19 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
-import xyz.liecosys.papertabs.data.local.OldDetails
-import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
-import xyz.liecosys.papertabs.data.repository.DecryptCache
-import xyz.liecosys.papertabs.data.repository.NoteRepository
-import xyz.liecosys.papertabs.data.security.LockedNoteVault
-import xyz.liecosys.papertabs.data.security.NoteCryptoVault
-import xyz.liecosys.papertabs.data.security.VaultInitState
-import xyz.liecosys.papertabs.reminder.NoteReminderScheduler
-import xyz.liecosys.papertabs.ui.board.BackupWork
-import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.AppIconColor
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,8 +18,28 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import xyz.liecosys.papertabs.ui.theme.ThemeBootstrap
 import xyz.liecosys.papertabs.data.AppStorage
+import xyz.liecosys.papertabs.data.local.OldDetails
+import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
+import xyz.liecosys.papertabs.data.repository.DecryptCache
+import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.data.security.NoteCryptoVault
+import xyz.liecosys.papertabs.data.security.VaultInitState
+import xyz.liecosys.papertabs.data.voice.VOICE_PLACES
+import xyz.liecosys.papertabs.data.voice.VoiceInbox
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.reminder.NoteReminderScheduler
+import xyz.liecosys.papertabs.ui.board.BackupWork
+import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.ui.theme.AppIconColor
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.ThemeBootstrap
+import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
+import xyz.liecosys.papertabs.widget.PhoneTheme
+import xyz.liecosys.papertabs.widget.WidgetPreviews
+import xyz.liecosys.papertabs.widget.WidgetTextRenderer
 
 private const val BACKUP_WAIT_MS = 60_000L
 
@@ -110,7 +111,9 @@ class PaperTabsApp : Application() {
 
     fun removeExpiredNotes() {
         appScope.launch {
-            if (awaitVault() == VaultInitState.Ready) runCatching { repository.cleanupExpiredDestructNotes() }
+            if (awaitVault() != VaultInitState.Ready) return@launch
+            runCatching { repository.cleanupExpiredDestructNotes() }
+            runCatching { repository.purgeExpiredTrash(FontStyleStore.trashRetentionDays.value.toLong()) }
         }
     }
 
@@ -156,6 +159,7 @@ class PaperTabsApp : Application() {
         VoiceRecorder.discard()
         VoicePlayer.stop()
         appCtx.getSharedPreferences("papertabs_voice_waiting", MODE_PRIVATE).edit().clear().commit()
+        appCtx.getSharedPreferences(VOICE_PLACES, MODE_PRIVATE).edit().clear().commit()
 
         runCatching { database.close() }
         appCtx.deleteDatabase(AppStorage.DATABASE_NAME)

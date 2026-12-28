@@ -1,27 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.components.leaveAppOnce
-import xyz.liecosys.papertabs.ui.components.binnable
-import xyz.liecosys.papertabs.ui.components.DragBin
-import xyz.liecosys.papertabs.ui.components.TopPillRoom
-import xyz.liecosys.papertabs.data.pictures.Picture
-import xyz.liecosys.papertabs.data.sketch.SketchFormat
-import xyz.liecosys.papertabs.ui.pictures.DrawingFormats
-import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
-import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
-import xyz.liecosys.papertabs.ui.components.rememberFeel
-import xyz.liecosys.papertabs.ui.components.unfolding
-import xyz.liecosys.papertabs.ui.components.foldable
-import xyz.liecosys.papertabs.ui.components.PaperFolds
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.coroutineScope
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemScope
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.rememberUpdatedState
-import xyz.liecosys.papertabs.ui.components.KeyShortcuts
-import xyz.liecosys.papertabs.ui.components.rememberNow
 import android.content.res.Resources
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -56,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -65,23 +45,22 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
@@ -95,6 +74,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.fragment.app.FragmentActivity
@@ -104,32 +86,52 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.repository.NotesGo
+import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.ui.components.BarHeight
+import xyz.liecosys.papertabs.ui.components.DragBin
+import xyz.liecosys.papertabs.ui.components.KeyShortcuts
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.MorphIconData
+import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperBottomBar
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.PaperFolds
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperMenu
 import xyz.liecosys.papertabs.ui.components.PaperMenuPages
 import xyz.liecosys.papertabs.ui.components.PaperRoundButton
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.ProgressMessage
 import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.TopPillRoom
 import xyz.liecosys.papertabs.ui.components.aboveSharedPages
+import xyz.liecosys.papertabs.ui.components.binnable
+import xyz.liecosys.papertabs.ui.components.foldable
+import xyz.liecosys.papertabs.ui.components.leaveAppOnce
 import xyz.liecosys.papertabs.ui.components.paperPageWidth
+import xyz.liecosys.papertabs.ui.components.rememberFeel
+import xyz.liecosys.papertabs.ui.components.rememberNow
 import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
 import xyz.liecosys.papertabs.ui.components.screenInsets
 import xyz.liecosys.papertabs.ui.components.sharedSource
+import xyz.liecosys.papertabs.ui.components.unfolding
+import xyz.liecosys.papertabs.ui.pictures.DrawingFormats
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.security.BiometricHelper
 import xyz.liecosys.papertabs.ui.security.FirstFrameHold
@@ -177,7 +179,7 @@ fun MainBoardScreen(
     var showExportMdWarning by remember { mutableStateOf(false) }
     var exportsPictures by rememberSaveable { mutableStateOf(true) }
     var drawingsAs by rememberSaveable { mutableStateOf(SketchFormat.Svg) }
-    var fileProblems by remember { mutableStateOf(emptyList<FileProblem>()) }
+    val fileProblems by viewModel.fileProblems.collectAsStateWithLifecycle()
     var showMoveToFolderDialog by remember { mutableStateOf(false) }
 
     val importTextLauncher = rememberLauncherForActivityResult(
@@ -186,7 +188,9 @@ fun MainBoardScreen(
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val folderId = (activeFolderFilter as? FolderFilter.Folder)?.folderId
         AppLockSession.whenUnlocked {
-            scope.launch {
+            val app = context.applicationContext as PaperTabsApp
+            app.repository.saves.begin()
+            app.appScope.launch(Dispatchers.Main) {
                 val progress = ProgressMessage("import-files")
                 runCatching {
                     viewModel.importFiles(viewModel.fileImport(context), uris, folderId) { done, total ->
@@ -203,12 +207,12 @@ fun MainBoardScreen(
                             problems.isEmpty() && only != null -> resources.getString(R.string.open)
                             else -> null
                         },
-                        onAction = { if (problems.size > 1) fileProblems = problems else only?.let(onOpenNote) }
+                        onAction = { if (problems.size > 1) viewModel.fileProblems.value = problems else only?.let(onOpenNote) }
                     )
                 }.onFailure {
-                    if (it is CancellationException) throw it
                     progress.finish(resources.getString(R.string.import_failed), SonarTone.DESTRUCTIVE)
                 }
+                app.repository.saves.end()
             }
         }
     }
@@ -401,8 +405,10 @@ fun MainBoardScreen(
                 activeFolderFilter = next
             }
         } finally {
-            activeFolderFilter = next
-            nextFolder = null
+            if (nextFolder === next) {
+                activeFolderFilter = next
+                nextFolder = null
+            }
         }
     }
     val drawerContentBlock: @Composable () -> Unit = {
@@ -1034,7 +1040,7 @@ fun MainBoardScreen(
         PaperAlertDialog(
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
-            onDismissRequest = { fileProblems = emptyList() },
+            onDismissRequest = { viewModel.fileProblems.value = emptyList() },
             title = { Text(stringResource(R.string.file_problems)) },
             text = {
                 Column(
@@ -1049,7 +1055,7 @@ fun MainBoardScreen(
                 }
             },
             confirmButton = {
-                PaperButton(primary = true, onClick = { fileProblems = emptyList() }) { Text(stringResource(R.string.close)) }
+                PaperButton(primary = true, onClick = { viewModel.fileProblems.value = emptyList() }) { Text(stringResource(R.string.close)) }
             }
         )
     }

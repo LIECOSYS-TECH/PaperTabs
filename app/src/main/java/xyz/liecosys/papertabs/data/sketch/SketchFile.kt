@@ -14,7 +14,7 @@ object SketchFile {
     private const val MAGIC = 0x50544231
     private const val MAGIC_2 = 0x50544232
     private const val MOST_CONTOURS = 100_000
-    private const val MOST_ITEMS = 200_000
+    const val MOST_ITEMS = 200_000
     const val MOST_SPOTS = 1_000
     private const val MOST_CORNERS = 256
     const val MOST_POINTS = 400_000

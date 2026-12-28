@@ -133,6 +133,7 @@ class NoteRepository(
         var written = 0
         val lines = item.sortedLines().map { line ->
             if (line.text.isEmpty()) return@map line
+            if (item.note.isLocked) return@map line.copy(text = "")
             if (written >= PREVIEW_LINES && PictureLine.blobOf(line.text) == null) return@map line.copy(text = NOT_READ_YET)
             decryptLine(noteId, line).line.also { if (it.text.isNotBlank()) written++ }
         }
@@ -304,8 +305,11 @@ class NoteRepository(
             if (updates.isEmpty()) continue
             database.withTransaction {
                 if (noteDao.isNoteLocked(noteId) == true) {
-                    noteDao.updateLineTexts(updates)
-                    changed += updates.size
+                    val now = noteDao.getLinesForNote(noteId).associate { it.id to it.text }
+                    val before = item.lines.associate { it.id to it.text }
+                    val still = updates.filter { now[it.id] == before[it.id] }
+                    noteDao.updateLineTexts(still)
+                    changed += still.size
                 }
             }
         }
@@ -320,8 +324,11 @@ class NoteRepository(
             if (updates.isEmpty()) continue
             database.withTransaction {
                 if (noteDao.isNoteLocked(noteId) == false) {
-                    noteDao.updateLineTexts(updates)
-                    changed += updates.size
+                    val now = noteDao.getLinesForNote(noteId).associate { it.id to it.text }
+                    val before = item.lines.associate { it.id to it.text }
+                    val still = updates.filter { now[it.id] == before[it.id] }
+                    noteDao.updateLineTexts(still)
+                    changed += still.size
                 }
             }
         }
@@ -560,6 +567,8 @@ class NoteRepository(
             line.copy(text = PictureLine.stored(PictureLine.blobOf(inner), if (isLocked) LockedNoteVault.wrapChecked(body, "note:$noteId:line") else body))
         }
         database.withTransaction {
+            val now = noteDao.getLinesForNote(noteId).associate { it.id to it.text }
+            check(now == raw.lines.associate { it.id to it.text }) { "The note changed meanwhile." }
             noteDao.setLocked(noteId, isLocked)
             noteDao.updateLineTexts(rewritten.filterIndexed { index, line -> line.text != raw.lines[index].text })
         }
@@ -977,7 +986,7 @@ class NoteRepository(
     suspend fun bulkSetNoteFolder(noteIds: List<Long>, folderId: Long?) = withContext(Dispatchers.IO) {
         if (noteIds.isEmpty()) return@withContext
         database.withTransaction {
-            if (folderId != existingFolder(folderId)) return@withTransaction
+            check(folderId == existingFolder(folderId)) { "The folder is gone." }
             noteIds.chunked(500).forEach { noteDao.bulkSetNoteFolder(it, folderId) }
         }
     }

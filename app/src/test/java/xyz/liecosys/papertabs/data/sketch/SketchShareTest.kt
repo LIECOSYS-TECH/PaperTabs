@@ -105,4 +105,12 @@ class SketchShareTest {
         assertEquals("PTB1", String(old.copyOf(4)))
         assertEquals("PTB2", String(SketchFile.write(sketch).copyOf(4)))
     }
+
+    @Test
+    fun exportedPhotosAreReadOnlyAsLargeAsNeeded() {
+        assertEquals(1, SketchExport.sampleFor(1_200, 1_400.0))
+        assertEquals(4, SketchExport.sampleFor(8_192, 300.0))
+        assertEquals(2, SketchExport.sampleFor(8_192, 1_400.0))
+        assertEquals(4, SketchExport.sampleFor(8_192, 10.0))
+    }
 }

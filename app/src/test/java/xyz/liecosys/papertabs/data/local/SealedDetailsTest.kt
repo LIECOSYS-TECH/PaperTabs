@@ -232,4 +232,21 @@ class SealedDetailsTest {
         val sizes = listOf(plain, full).map { DetailCodec.write(it, oldLines(5).map { line -> line.detail() }).toByteArray().size }
         assertEquals(listOf(256, 256), sizes)
     }
+
+    @Test
+    fun sortingTheBoardLeavesDamagedDetailsAlone() {
+        versionFour()
+        everythingIsThere()
+        val db = database.openHelper.writableDatabase
+        db.execSQL("UPDATE notes SET meta = 'PTV3:broken' WHERE id = 5")
+        DecryptCache.clear()
+        offMain { dao.updateSortOrders(listOf(5L to 40, 10L to 41)) }
+        offMain { dao.makeRoomAfter(-100) }
+        offMain { dao.setPlacedAt(5, 9_000L) }
+        db.query("SELECT meta FROM notes WHERE id = 5").use {
+            it.moveToFirst()
+            assertEquals("PTV3:broken", it.getString(0))
+        }
+        assertEquals(42, offMain { dao.getNote(10) }!!.sortOrder)
+    }
 }

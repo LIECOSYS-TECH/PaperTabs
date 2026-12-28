@@ -240,4 +240,19 @@ class SketchTest {
         assertEquals(BLACK_INK, at(80.0, 500.0))
         assertEquals("the rubbed part is open", Color.WHITE, at(170.0, 494.0))
     }
+
+    @Test
+    fun anArrowFromABigShapeStartsAtItsEdgeEvenWhenTheOtherIsNear() {
+        val items = listOf(box(1, 0.0, 0.0, 400.0, 20.0), box(2, 300.0, 0.0, 20.0, 20.0), Arrow(3, 0.0, 0.0, 9.0, 9.0, 0.0, false, true, red, 2.0, from = 1, to = 2))
+        val arrow = SketchEdits.settled(items).last() as Arrow
+        assertTrue("${arrow.x1}", arrow.x1 in 200.0..230.0)
+        assertTrue("${arrow.x2}", arrow.x2 in 270.0..290.0)
+    }
+
+    @Test
+    fun theNameKeepsItsColorsInAnSvg() {
+        val sketch = Sketch(listOf(Words(1, 0.0, 0.0, "by LIECOSYS now", 20.0, BLACK_INK, 400.0, 30.0)))
+        val svg = String(SketchExport.write(app, sketch, SketchFormat.Svg))
+        assertEquals(4, Regex("<path fill=\"#[0-9a-fA-F]+\"").findAll(svg).map { it.value }.toSet().size)
+    }
 }

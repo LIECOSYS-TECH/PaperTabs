@@ -357,6 +357,11 @@
         <item quantity="one">%d note can\'t be read</item>
         <item quantity="other">%d notes can\'t be read</item>
     </plurals>
+    <plurals name="export_skipped_pictures">
+        <item quantity="one">%d picture or voice note can\'t be read</item>
+        <item quantity="other">%d pictures or voice notes can\'t be read</item>
+    </plurals>
+    <string name="export_damaged">Couldn\'t export. The file you picked may be damaged now. Export again under a new name.</string>
     <string name="export_failed">Couldn\'t export. Try again.</string>
     <string name="export_locked_title">Export locked notes</string>
     <string name="export_locked_reason">Use your screen lock, or they are left out</string>
@@ -378,6 +383,7 @@
     <string name="backup_opening">Opening\u2026</string>
     <string name="backup_saved">Backup saved and checked</string>
     <string name="backup_not_saved">Couldn\'t save the backup. Try again.</string>
+    <string name="backup_file_damaged">Couldn\'t save the backup. The file you picked may be damaged now. Save again under a new name.</string>
     <string name="backup_too_big">This backup is too big for this phone.</string>
     <string name="backup_locked_closed">Locked notes are closed. Use your screen lock and try again.</string>
     <string name="backup_unreadable">Some notes can\'t be read, so the backup would be incomplete.</string>
@@ -819,6 +825,7 @@
     <string name="key_software_warning">This phone keeps the key without secure hardware. Someone with full control of the phone could copy it.</string>
     <string name="folder_of_note">Folder: %s</string>
     <string name="delete_line">Delete line</string>
+    <string name="undo_too_late">This can\'t be undone anymore</string>
     <string name="line_deleted">Line deleted</string>
     <string name="voice_deleted">Voice note deleted</string>
     <string name="bin_drop">Drop here to delete</string>
@@ -1085,6 +1092,7 @@
     <string name="as_png_about">An ordinary picture. For chats.</string>
     <string name="drawings_as">Drawings as</string>
     <string name="voice_note">Voice note</string>
+    <string name="voice_play_failed">Couldn\'t play this voice note</string>
     <string name="voice_play">Play</string>
     <string name="voice_pause">Pause</string>
     <string name="voice_resume">Resume</string>

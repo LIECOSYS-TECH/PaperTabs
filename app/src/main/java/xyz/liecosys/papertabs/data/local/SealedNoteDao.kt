@@ -95,8 +95,12 @@ internal class SealedNoteDao(
 
     private suspend fun change(id: Long, edit: (NoteEntity) -> NoteEntity) = change(listOf(id), edit)
 
+    private suspend fun changeReadable(ids: List<Long>, edit: (NoteEntity) -> NoteEntity) = inOneGo { vault ->
+        some(ids, vault).filterNot { it.details.isDamaged }.forEach { write(it, edit(it.note), vault) }
+    }
+
     private suspend fun changeAll(which: (NoteEntity) -> Boolean, edit: (NoteEntity) -> NoteEntity) = inOneGo { vault ->
-        all(vault).filter { which(it.note) }.forEach { write(it, edit(it.note), vault) }
+        all(vault).filter { !it.details.isDamaged && which(it.note) }.forEach { write(it, edit(it.note), vault) }
     }
 
     private fun linesOf(noteId: Long, found: List<LineRow>, details: NoteDetails): List<NoteLineEntity> {
@@ -252,7 +256,7 @@ internal class SealedNoteDao(
 
     override suspend fun updateSortOrders(orders: List<Pair<Long, Int>>) {
         val places = orders.toMap()
-        change(places.keys.toList()) { it.copy(sortOrder = places.getValue(it.id)) }
+        changeReadable(places.keys.toList()) { it.copy(sortOrder = places.getValue(it.id)) }
     }
 
     override suspend fun insertNote(note: NoteEntity): Long = insertNoteWithLines(note, emptyList())
@@ -333,7 +337,7 @@ internal class SealedNoteDao(
     override suspend fun getEditPlaces(noteIds: List<Long>) =
         some(noteIds, open()).map { EditPlace(it.row.id, it.note.placedAt ?: it.note.updatedAt) }
 
-    override suspend fun setPlacedAt(noteId: Long, placedAt: Long) = change(noteId) { it.copy(placedAt = placedAt) }
+    override suspend fun setPlacedAt(noteId: Long, placedAt: Long) = changeReadable(listOf(noteId)) { it.copy(placedAt = placedAt) }
 
     override suspend fun getSortOrders(noteIds: List<Long>) = some(noteIds, open()).map { NotePlace(it.row.id, it.note.sortOrder) }
 

@@ -519,7 +519,13 @@ jobs:
             s3 put-object --bucket "$R2_BUCKET" --key "releases/v${VNAME}.json" --body "$MANIFEST" \
               --content-type application/json --if-none-match '*' >/dev/null
           fi
-          s3 get-object --bucket "$R2_BUCKET" --key SHA256SUMS "$WORK/SHA256SUMS" >/dev/null 2>&1 || : > "$WORK/SHA256SUMS"
+          if ! s3 get-object --bucket "$R2_BUCKET" --key SHA256SUMS "$WORK/SHA256SUMS" >/dev/null 2>"$WORK/sums.txt"; then
+            if ! grep -q "NoSuchKey" "$WORK/sums.txt"; then
+              echo "::error::The list of checksums could not be read, so it was not changed. Run this job again."
+              exit 1
+            fi
+            : > "$WORK/SHA256SUMS"
+          fi
           LINE="$APK_SHA256  PaperTabs-v${VNAME}.apk"
           grep -qxF "$LINE" "$WORK/SHA256SUMS" || echo "$LINE" >> "$WORK/SHA256SUMS"
           s3 put-object --bucket "$R2_BUCKET" --key SHA256SUMS --body "$WORK/SHA256SUMS" \

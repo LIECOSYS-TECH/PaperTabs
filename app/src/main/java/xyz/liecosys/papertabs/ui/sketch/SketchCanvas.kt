@@ -112,12 +112,15 @@ internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: ()
     val nothing by rememberUpdatedState(onNothing)
     LaunchedEffect(session.pouring) {
         val (x, y) = session.pouring ?: return@LaunchedEffect
-        val from = session.sketch
         val view = session.view
-        if (view != null) {
+        val color = SketchTools.bucket
+        while (view != null) {
+            val from = session.sketch
             val shown = view.shown(session.width, session.height)
-            val done = withContext(Dispatchers.Default) { SketchBucket.pour(from.items, x, y, shown, density / view.scale, SketchTools.bucket, from.nextId) }
-            if (done == null) nothing() else session.poured(from, done, x, y)
+            val done = withContext(Dispatchers.Default) { SketchBucket.pour(from.items, x, y, shown, density / view.scale, color, from.nextId) }
+            if (from !== session.sketch) continue
+            if (done == null) nothing() else session.poured(done, x, y)
+            break
         }
         session.pouring = null
     }

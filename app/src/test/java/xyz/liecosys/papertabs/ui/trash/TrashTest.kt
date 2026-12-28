@@ -98,6 +98,7 @@ class TrashTest {
         offMain { repo.moveToTrash(id) }
         show(1)
         rule.onNodeWithText("Old").performClick()
+        rule.waitFor { model.reading.value != null }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(2_000)
         rule.waitForIdle()

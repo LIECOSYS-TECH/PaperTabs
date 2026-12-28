@@ -126,7 +126,10 @@ internal fun NoteCryptoVault.openFolder(id: Long, meta: String): FolderEntity? =
 
 private fun <T> NoteCryptoVault.openWith(meta: String, field: String, read: (String) -> T): T? {
     if (meta.isEmpty()) return null
-    val text = (decryptChecked(meta, field) as? DecryptResult.Success)?.text ?: return null
+    val text = when (val opened = decryptChecked(meta, field)) {
+        is DecryptResult.Success -> opened.text
+        is DecryptResult.Failure -> if (opened.cause is Error) throw opened.cause else return null
+    }
     return runCatching { read(text) }.getOrNull()
 }
 

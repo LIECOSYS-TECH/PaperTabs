@@ -181,15 +181,15 @@ object SketchEdits {
         val (bx, by) = to?.let(::middleOf) ?: (arrow.x2 to arrow.y2)
         val straight = known.spanned(ax, ay, bx, by)
         val gap = arrow.width * ARROW_GAP
-        val (x1, y1) = from?.let { edgeToward(it, ax, ay, straight.controlX, straight.controlY, gap) } ?: (ax to ay)
-        val (x2, y2) = to?.let { edgeToward(it, bx, by, straight.controlX, straight.controlY, gap) } ?: (bx to by)
+        val (x1, y1) = from?.let { edgeToward(it, ax, ay, straight.controlX, straight.controlY, gap) ?: edgeToward(it, ax, ay, bx, by, gap) } ?: (ax to ay)
+        val (x2, y2) = to?.let { edgeToward(it, bx, by, straight.controlX, straight.controlY, gap) ?: edgeToward(it, bx, by, ax, ay, gap) } ?: (bx to by)
         return known.spanned(x1, y1, x2, y2)
     }
 
-    private fun edgeToward(item: SketchItem, x: Double, y: Double, toX: Double, toY: Double, gap: Double): Pair<Double, Double> {
+    private fun edgeToward(item: SketchItem, x: Double, y: Double, toX: Double, toY: Double, gap: Double): Pair<Double, Double>? {
         val edge = edgeOf(item)
         val far = hypot(toX - x, toY - y)
-        if (far == 0.0) return x to y
+        if (far == 0.0) return null
         val dx = (toX - x) / far
         val dy = (toY - y) / far
         var best = -1.0
@@ -206,7 +206,7 @@ object SketchEdits {
             val share = (px * dy - py * dx) / cross
             if (share in 0.0..1.0 && along > best) best = along
         }
-        if (best < 0 || best >= far) return x to y
+        if (best < 0 || best >= far) return null
         val out = minOf(best + gap, far)
         return x + dx * out to y + dy * out
     }

@@ -5,9 +5,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 
+fun isEmptyDocument(context: Context, uri: Uri): Boolean =
+    runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() == 0L
+
 fun deleteDocumentIfEmpty(context: Context, uri: Uri) {
-    runCatching {
-        val size = context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
-        if (size == 0L) DocumentsContract.deleteDocument(context.contentResolver, uri)
-    }
+    if (isEmptyDocument(context, uri)) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
 }

@@ -23,6 +23,9 @@ enum class SketchFormat(val extension: String, val type: String) {
 internal object SketchExport {
     private const val PNG_SIDE = 3_200
     private const val PAGE_SIDE = 1_400.0
+    private const val PHOTO_SHARPNESS = 3.0
+    private const val PHOTO_LEAST = 1_200.0
+    private const val PHOTO_MOST = 4_096.0
     private const val SVG_SIDE = 1_000.0
     private const val LOCAL_SIDE = 1_000.0
     private const val WEIGHT_STEPS = 48f
@@ -163,15 +166,17 @@ internal object SketchExport {
         val layout = SketchText.layout(context, words, words.color, isDark = false)
         val look = "fill=\"${hex(words.color)}\""
         if (words.text.none { it.isSurrogate() }) {
-            out.append("<path $look d=\"")
-            SketchText.contours(words, layout).forEach { points ->
-                for (i in points.indices step 2) {
-                    out.append(if (i == 0) 'M' else 'L')
-                    out.append(number((points[i] - local.x) * local.grow)).append(' ').append(number((points[i + 1] - local.y) * local.grow))
+            SketchText.traced(words, layout).groupBy({ it.first }, { it.second }).forEach { (color, pieces) ->
+                out.append("<path fill=\"${hex(color)}\" d=\"")
+                pieces.flatten().forEach { points ->
+                    for (i in points.indices step 2) {
+                        out.append(if (i == 0) 'M' else 'L')
+                        out.append(number((points[i] - local.x) * local.grow)).append(' ').append(number((points[i + 1] - local.y) * local.grow))
+                    }
+                    out.append('Z')
                 }
-                out.append('Z')
+                out.append("\"/>\n")
             }
-            out.append("\"/>\n")
             return
         }
         val unit = words.size / SketchText.DRAWN_SIZE
@@ -212,6 +217,18 @@ internal object SketchExport {
         }
     }
 
+    internal fun sampleFor(width: Int, drawn: Double): Int {
+        val wanted = (drawn * PHOTO_SHARPNESS).coerceIn(PHOTO_LEAST, PHOTO_MOST)
+        var sample = 1
+        while (width / (sample * 2) >= wanted) sample *= 2
+        return sample
+    }
+
+    private fun photo(item: Photo, drawn: Double) = BitmapFactory.decodeByteArray(
+        item.image.bytes, 0, item.image.bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sampleFor(item.image.width, drawn) }
+    )
+
     internal fun page(context: Context, canvas: Canvas, sketch: Sketch, frame: Bounds, scale: Double) {
         fun placed(local: Local, draw: () -> Unit) {
             canvas.save()
@@ -235,7 +252,7 @@ internal object SketchExport {
         sketch.items.forEach { item ->
             when (item) {
                 is Words -> words(item)
-                is Photo -> BitmapFactory.decodeByteArray(item.image.bytes, 0, item.image.bytes.size)?.let { bitmap ->
+                is Photo -> photo(item, item.wide * scale)?.let { bitmap ->
                     val local = localOf(item.bounds)
                     placed(local) {
                         val wide = (item.wide * local.grow / 2).toFloat()

@@ -1,10 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
-import xyz.liecosys.papertabs.ui.theme.PaperMotion
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.animateFloatAsState
-import xyz.liecosys.papertabs.ui.components.brandTyping
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -13,6 +9,7 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,6 +70,9 @@ import xyz.liecosys.papertabs.ui.components.PaperChip
 import xyz.liecosys.papertabs.ui.components.PaperChips
 import xyz.liecosys.papertabs.ui.components.PaperFieldShape
 import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.brandTyping
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPageWidth
 import xyz.liecosys.papertabs.ui.components.paperPress
@@ -81,6 +81,7 @@ import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
 import xyz.liecosys.papertabs.ui.security.BiometricHelper
 import xyz.liecosys.papertabs.ui.security.OverlayGuard
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
@@ -245,16 +246,18 @@ internal fun WidgetSetup(
             if (!isBoard) {
                 if (notes.orEmpty().size > SEARCH_FROM) {
                     item {
-                        OutlinedTextField(
-                            value = query,
-                            visualTransformation = brandTyping(),
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            label = { Text(stringResource(R.string.widget_setup_search)) },
-                            shape = PaperFieldShape,
-                            colors = paperTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        PaperKeyboard {
+                            OutlinedTextField(
+                                value = query,
+                                visualTransformation = brandTyping(),
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                label = { Text(stringResource(R.string.widget_setup_search)) },
+                                shape = PaperFieldShape,
+                                colors = paperTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
                 if (query.isBlank()) {

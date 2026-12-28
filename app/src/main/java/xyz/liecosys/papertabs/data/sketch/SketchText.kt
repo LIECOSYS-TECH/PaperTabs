@@ -9,6 +9,7 @@ import android.text.Layout
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.style.CharacterStyle
 import kotlin.math.ceil
 import kotlin.math.max
 import xyz.liecosys.papertabs.ui.components.brandDrawn
@@ -53,32 +54,50 @@ internal object SketchText {
         (text !is Spanned || text.getSpans(0, text.length, Any::class.java).isEmpty()) && text.none { it.isSurrogate() }
     }
 
-    fun contours(words: Words, layout: StaticLayout): List<DoubleArray> {
+    fun contours(words: Words, layout: StaticLayout): List<DoubleArray> = traced(words, layout).flatMap { it.second }
+
+    fun traced(words: Words, layout: StaticLayout): List<Pair<Int, List<DoubleArray>>> {
         val grow = TRACED_SIZE / DRAWN_SIZE
         val unit = words.size / TRACED_SIZE
         val top = top(words, layout)
         val paint = TextPaint(layout.paint).apply { textSize = layout.paint.textSize * grow }
-        val out = ArrayList<DoubleArray>()
+        val all = ArrayList<Pair<Int, List<DoubleArray>>>()
+        val text = layout.text
         for (line in 0 until layout.lineCount) {
-            val path = Path()
-            val text = layout.text.subSequence(layout.getLineStart(line), layout.getLineVisibleEnd(line)).toString()
-            paint.getTextPath(text, 0, text.length, layout.getLineLeft(line) * grow, layout.getLineBaseline(line) * grow, path)
-            val measure = PathMeasure(path, true)
-            do {
-                val length = measure.length
-                if (length <= 0f) continue
-                val one = Path()
-                measure.getSegment(0f, length, one, true)
-                val points = one.approximate(TRACE_ERROR)
-                val count = points.size / 3
-                if (count > 2) {
-                    out += DoubleArray(count * 2) { i ->
-                        val value = points[i / 2 * 3 + 1 + i % 2] * unit
-                        if (i % 2 == 0) words.x + value else top + value
-                    }
-                }
-            } while (measure.nextContour())
+            val end = layout.getLineVisibleEnd(line)
+            var at = layout.getLineStart(line)
+            while (at < end) {
+                val next = (text as? Spanned)?.nextSpanTransition(at, end, CharacterStyle::class.java) ?: end
+                val spans = (text as? Spanned)?.getSpans(at, next, CharacterStyle::class.java).orEmpty()
+                val look = TextPaint(paint).also { spans.forEach { span -> span.updateDrawState(it) } }
+                val left = if (spans.isEmpty() && at == layout.getLineStart(line) && next == end) layout.getLineLeft(line) else layout.getPrimaryHorizontal(at)
+                val piece = text.subSequence(at, next).toString()
+                all += look.color to outlines(words, piece, look, left * grow, layout.getLineBaseline(line) * grow, top, unit)
+                at = next
+            }
         }
+        return all
+    }
+
+    private fun outlines(words: Words, text: String, paint: TextPaint, left: Float, base: Float, top: Double, unit: Double): List<DoubleArray> {
+        val out = ArrayList<DoubleArray>()
+        val path = Path()
+        paint.getTextPath(text, 0, text.length, left, base, path)
+        val measure = PathMeasure(path, true)
+        do {
+            val length = measure.length
+            if (length <= 0f) continue
+            val one = Path()
+            measure.getSegment(0f, length, one, true)
+            val points = one.approximate(TRACE_ERROR)
+            val count = points.size / 3
+            if (count > 2) {
+                out += DoubleArray(count * 2) { i ->
+                    val value = points[i / 2 * 3 + 1 + i % 2] * unit
+                    if (i % 2 == 0) words.x + value else top + value
+                }
+            }
+        } while (measure.nextContour())
         return out
     }
 }

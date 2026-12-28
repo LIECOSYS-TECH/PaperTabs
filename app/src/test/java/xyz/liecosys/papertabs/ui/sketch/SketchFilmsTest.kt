@@ -116,4 +116,17 @@ class SketchFilmsTest {
         assertEquals(setOf(2L, 3L), SketchEdits.wholeThing(items, hit))
         assertEquals(1L, SketchEdits.itemAt(items, 20.0, 0.0, 12.0)!!.id)
     }
+
+    @Test
+    fun aVeryLongLineIsOneStepOfUndo() {
+        session.use(SketchTool.Pen)
+        val before = session.sketch.items
+        val touch = SketchTouch.of(session, 1f, {}, {})
+        assertTrue(touch.begin(0f, 0f, 0L))
+        repeat(9_000) { n -> touch.move(if (n % 2 == 0) 40f else 0f, n / 100f, n * 8L + 8) }
+        touch.end(0f, 90f, 80_000L)
+        assertTrue(session.sketch.items.size >= before.size + 3)
+        session.undo()
+        assertEquals(before, session.sketch.items)
+    }
 }

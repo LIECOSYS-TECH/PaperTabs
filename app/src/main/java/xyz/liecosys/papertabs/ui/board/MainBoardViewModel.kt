@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.isEmptyDocument
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.ui.components.SAVE_FAILED
 import xyz.liecosys.papertabs.ui.components.PaperFolds
@@ -555,6 +556,7 @@ class MainBoardViewModel(
     internal val backup = BackupTransfer(repository, viewModelScope)
 
     val folderToOpen = MutableStateFlow<Long?>(null)
+    internal val fileProblems = MutableStateFlow(emptyList<FileProblem>())
 
     internal suspend fun importFiles(
         files: FileImport,
@@ -569,6 +571,7 @@ class MainBoardViewModel(
         val app = context.applicationContext
         BackupWork.start(app, uri) {
             val progress = ProgressMessage("export-markdown")
+            val isNewFile = withContext(Dispatchers.IO) { isEmptyDocument(app, uri) }
             try {
                 val result = withContext(Dispatchers.IO) {
                     val out = app.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")
@@ -581,7 +584,9 @@ class MainBoardViewModel(
                     result.lockedLeftOut.takeIf { it > 0 }
                         ?.let { app.resources.getQuantityString(R.plurals.export_skipped_locked, it, it) },
                     result.unreadable.takeIf { it > 0 }
-                        ?.let { app.resources.getQuantityString(R.plurals.export_skipped_unreadable, it, it) }
+                        ?.let { app.resources.getQuantityString(R.plurals.export_skipped_unreadable, it, it) },
+                    result.missing.takeIf { it > 0 }
+                        ?.let { app.resources.getQuantityString(R.plurals.export_skipped_pictures, it, it) }
                 )
                 progress.finish(
                     (listOf(exported) + left).joinToString(". "),
@@ -590,8 +595,8 @@ class MainBoardViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) } }
-                progress.finish(text(R.string.export_failed), SonarTone.WARNING)
+                if (isNewFile) withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) } }
+                progress.finish(text(if (isNewFile) R.string.export_failed else R.string.export_damaged), SonarTone.WARNING)
             }
         }
     }

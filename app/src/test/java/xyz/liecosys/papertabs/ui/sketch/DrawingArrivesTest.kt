@@ -145,4 +145,32 @@ class DrawingArrivesTest {
             assertTrue(notes().isEmpty())
         }
     }
+
+    @Test
+    fun audioThatIsStillBeingAddedIsNotAddedAgainAfterTheAppLocked() {
+        val machine = xyz.liecosys.papertabs.support.FakeVoiceMachine.install()
+        machine.isFileHeld = true
+        FontStyleStore.setAppLockEnabled(app, true)
+        val send = Intent(Intent.ACTION_SEND).setClass(app, MainActivity::class.java).setType("audio/mpeg")
+            .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://media/song"))
+        fun settle() = repeat(40) {
+            rule.waitForIdle()
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+            Thread.sleep(5)
+        }
+        ActivityScenario.launch<MainActivity>(send).use {
+            rule.runOnUiThread { AppLockSession.unlock() }
+            settle()
+            rule.runOnUiThread { AppLockSession.hide() }
+            settle()
+            machine.isFileHeld = false
+            settle()
+            rule.runOnUiThread { AppLockSession.unlock() }
+            settle()
+            waitUntil("added", runTimers = true) { rule.waitForIdle(); notes().isNotEmpty() }
+            settle()
+            offMain { app.repository.saves.awaitIdle() }
+            assertEquals(1, notes().size)
+        }
+    }
 }

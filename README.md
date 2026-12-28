@@ -172,7 +172,7 @@ The moving pictures the app greets you with at its first start.
 - **Hidden titles:** by default, the title of a locked note stays out of the board, search and notifications.
 - **Screenshots and screen recording are blocked** by default, and other apps can't draw over PaperTabs.
 - **Private keyboard:** asks your keyboard not to learn what you type. Locked notes always ask for it.
-- **Text copied from a locked note** is marked as private and cleared from the clipboard after a minute.
+- **Text copied from a locked note, and a copied backup passphrase,** are marked as private and cleared from the clipboard after a minute.
 
 ### Back up and share
 

@@ -121,4 +121,65 @@ class ImportAfterLeavingTest {
         xyz.liecosys.papertabs.data.voice.VoiceInbox.deliver(app)
         waitUntil("arrived", timeoutMs = 10_000, runTimers = true) { pictures(id).size == 1 }
     }
+
+    private fun withPicture(id: Long): NoteEditorViewModel {
+        val model = opened(id, ViewModelStore().also { stores += it })
+        model.importPictures(app, listOf(png(10)), false, null, null)
+        waitUntil("added", runTimers = true) { model.uiState.value.lines.any { it.isPicture } }
+        offMain { app.repository.saves.awaitIdle() }
+        return model
+    }
+
+    private val stores = ArrayList<ViewModelStore>()
+
+    @Test
+    fun undoBringsAPictureBackAfterTheNoteClosed() {
+        val id = note()
+        val model = withPicture(id)
+        val removed = model.deleteLine(model.uiState.value.lines.first { it.isPicture }.clientKey)
+        model.leave()
+        stores.last().clear()
+        offMain { app.repository.saves.awaitIdle() }
+        assertEquals(0, pictures(id).size)
+        assertEquals(true, model.putLinesBack(removed))
+        waitUntil("back", runTimers = true) { pictures(id).size == 1 }
+        assertEquals("before", lines(id).first().text)
+    }
+
+    @Test
+    fun undoBringsBackTheDeletedLineAndLeavesNewerTypingAlone() {
+        val model = withPicture(note())
+        val removed = model.deleteLine(model.uiState.value.lines.first { it.isPicture }.clientKey)
+        model.updateLineText(model.uiState.value.lines.first().clientKey, "typed later")
+        assertEquals(true, model.putLinesBack(removed))
+        assertEquals("typed later", model.uiState.value.lines.first().text)
+        assertEquals(1, model.uiState.value.lines.count { it.isPicture })
+    }
+
+    @Test
+    fun aNewNoteWhoseOnlyPictureWasDeletedGoesToTrashWithIt() {
+        val id = offMain { app.repository.createNewNote() }
+        val model = withPicture(id)
+        model.deleteLine(model.uiState.value.lines.first { it.isPicture }.clientKey)
+        val left = model.leave()
+        assertEquals(true, left is NoteLeft.Trashed)
+        offMain { app.repository.saves.awaitIdle() }
+        assertEquals(1, pictures(id).size)
+    }
+
+    @Test
+    fun picturesForALockedNoteSurviveThatTheAppStops() {
+        LockedNoteVault.unseal(app)
+        val id = note()
+        offMain { app.repository.setLocked(id, true) }
+        LockedNoteVault.seal()
+        val model = NoteEditorViewModel(id, app.repository).also { ViewModelStore().apply { put("note", it) }.also { store -> stores += store } }
+        waitUntil("asks") { model.uiState.value.requiresUnlock }
+        model.importPictures(app, listOf(png(10)), false, null, null)
+        waitUntil("kept", timeoutMs = 10_000, runTimers = true) { xyz.liecosys.papertabs.data.voice.VoiceInbox.isWaitingFor(app, id) }
+        LockedNoteVault.unseal(app)
+        model.reveal()
+        waitUntil("arrived once", timeoutMs = 10_000, runTimers = true) { model.uiState.value.lines.count { it.isPicture } == 1 && !xyz.liecosys.papertabs.data.voice.VoiceInbox.isWaitingFor(app, id) }
+        assertEquals(1, pictures(id).size)
+    }
 }

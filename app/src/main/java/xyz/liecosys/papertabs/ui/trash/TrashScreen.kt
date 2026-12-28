@@ -1,19 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
-import xyz.liecosys.papertabs.ui.components.TopPillRoom
-import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
-import androidx.compose.animation.core.tween
-import xyz.liecosys.papertabs.ui.theme.fadingColor
-import xyz.liecosys.papertabs.ui.components.foldable
-import xyz.liecosys.papertabs.ui.components.PaperFolds
-import xyz.liecosys.papertabs.ui.components.MorphIconData
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -66,26 +60,34 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.foldForSearch
-import xyz.liecosys.papertabs.ui.board.isFoundBy
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.ui.board.BoardBar
 import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
 import xyz.liecosys.papertabs.ui.board.SearchPill
 import xyz.liecosys.papertabs.ui.board.SelectAllButton
+import xyz.liecosys.papertabs.ui.board.isFoundBy
 import xyz.liecosys.papertabs.ui.components.BarHeight
 import xyz.liecosys.papertabs.ui.components.MorphIcon
+import xyz.liecosys.papertabs.ui.components.MorphIconData
+import xyz.liecosys.papertabs.ui.components.NewUnderTheFinger
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperBarAction
 import xyz.liecosys.papertabs.ui.components.PaperBottomBar
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.PaperFolds
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperRoundButton
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.TopPillRoom
+import xyz.liecosys.papertabs.ui.components.foldable
 import xyz.liecosys.papertabs.ui.components.momentText
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPageWidth
@@ -99,6 +101,7 @@ import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 import xyz.liecosys.papertabs.ui.theme.written
 
 private const val SEARCH_ABOVE = 10
@@ -116,8 +119,9 @@ internal fun trashLeaves(note: NoteEntity, retentionDays: Int, now: Long): Trash
     if (destructAt != null && destructAt < deletedAt + TimeUnit.DAYS.toMillis(retentionDays.toLong())) {
         return TrashLeaves.SelfDestructs(destructAt)
     }
-    val elapsed = TimeUnit.MILLISECONDS.toDays((now - deletedAt).coerceAtLeast(0L)).toInt()
-    return TrashLeaves.InDays((retentionDays - elapsed).coerceAtLeast(0))
+    fun day(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+    val days = ChronoUnit.DAYS.between(day(now), day(deletedAt + TimeUnit.DAYS.toMillis(retentionDays.toLong()))).toInt()
+    return TrashLeaves.InDays(days.coerceIn(0, retentionDays))
 }
 
 @Composable

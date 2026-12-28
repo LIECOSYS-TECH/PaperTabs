@@ -113,6 +113,8 @@ private class PenTouch(
         return parts + part((parted - 2).coerceAtLeast(0), points.size).also { tail = it }
     }
 
+    private var isSplit = false
+
     override fun begin(x: Float, y: Float, time: Long): Boolean {
         if (session.isFull) {
             onFull()
@@ -159,7 +161,7 @@ private class PenTouch(
         lastTime = time
         add(smoothX, smoothY)
         if (points.size >= MOST_IN_ONE) {
-            session.commit(session.sketch.items + ink(session.sketch.nextId))
+            add(session.sketch.items + ink(session.sketch.nextId))
             points.clear()
             parts.clear()
             tail = null
@@ -213,7 +215,12 @@ private class PenTouch(
         move(x, y, time, 1f)
         val done = ink(session.sketch.nextId)
         session.live = null
-        session.commit(session.sketch.items + done)
+        add(session.sketch.items + done)
+    }
+
+    private fun add(items: List<SketchItem>) {
+        if (isSplit) session.extend(items) else session.commit(items)
+        isSplit = true
     }
 
     override fun cancel() {

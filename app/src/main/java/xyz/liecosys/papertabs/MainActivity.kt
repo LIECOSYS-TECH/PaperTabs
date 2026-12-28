@@ -315,10 +315,12 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                 LaunchedEffect(pendingAudio, locked) {
                     val uris = pendingAudio
                     if (uris.isEmpty() || locked || app.awaitVault() != VaultInitState.Ready) return@LaunchedEffect
-                    val (newId, failed) = app.appScope.async { noteFromAudio(applicationContext, repository, uris) }.await()
-                    if (failed > 0) PaperSonarController.show(message = getString(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
-                    newId?.let { pendingWidgetNoteId = it }
                     pendingAudio = emptyList()
+                    app.appScope.launch(Dispatchers.Main) {
+                        val (newId, failed) = noteFromAudio(applicationContext, repository, uris)
+                        if (failed > 0) PaperSonarController.show(message = getString(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
+                        newId?.let { pendingWidgetNoteId = it }
+                    }
                 }
                 LaunchedEffect(pendingRecord, locked) {
                     if (!pendingRecord || locked || app.awaitVault() != VaultInitState.Ready) return@LaunchedEffect

@@ -183,7 +183,10 @@ internal class QuickCaptureViewModel(
         )
         when {
             draft.isBlank -> Unit
-            _state.value.isBlank -> showNew(draft)
+            _state.value.isBlank -> storing.withLock {
+                draftId?.let { id -> runCatching { repository.drafts.delete(id) } }
+                showNew(draft)
+            }
             else -> _state.update { it.copy(arrived = draft) }
         }
         if (incoming.isCut) showError(text(R.string.shared_text_cut))
@@ -241,7 +244,11 @@ internal class QuickCaptureViewModel(
         store()
         if (arrived != null && !isOver) {
             _state.update { it.copy(arrived = null) }
-            appScope.launch { runCatching { repository.drafts.save(null, arrived) } }
+            appScope.launch {
+                runCatching { repository.drafts.save(null, arrived) }.onFailure {
+                    _state.update { it.copy(arrived = it.arrived ?: arrived, error = text(R.string.quick_save_failed)) }
+                }
+            }
         }
     }
 
@@ -281,7 +288,8 @@ internal class QuickCaptureViewModel(
             focusFirstLine()
             return
         }
-        saveNote(onFailure = { it }) { finish() }
+        val arrived = _state.value.arrived
+        saveNote(onFailure = { it.copy(arrived = arrived) }) { finish() }
     }
 
     private fun saveNote(onFailure: (QuickCaptureState) -> QuickCaptureState, onKept: () -> Unit) {

@@ -1,44 +1,27 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.start.KeepScene
-import xyz.liecosys.papertabs.ui.start.rememberShow
-import android.text.format.Formatter
-import xyz.liecosys.papertabs.ui.theme.fadingColor
-import xyz.liecosys.papertabs.ui.components.fadingFill
-import xyz.liecosys.papertabs.ui.components.rememberFeel
-import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
-import xyz.liecosys.papertabs.ui.components.PaperSteps
-import kotlin.math.sin
-import kotlin.math.PI
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Animatable
-import xyz.liecosys.papertabs.ui.theme.PaperMotion
-import xyz.liecosys.papertabs.ui.components.plainError
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.Resources
 import android.net.Uri
 import android.text.format.DateUtils
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,9 +33,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,7 +52,12 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +75,8 @@ import androidx.lifecycle.compose.currentStateAsState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,22 +88,33 @@ import xyz.liecosys.papertabs.data.security.PassphraseMeter
 import xyz.liecosys.papertabs.data.security.PassphraseStrength
 import xyz.liecosys.papertabs.data.security.PassphraseTier
 import xyz.liecosys.papertabs.data.security.TooLongForBackup
+import xyz.liecosys.papertabs.ui.components.CopiedTextCleaner
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperSteps
 import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
 import xyz.liecosys.papertabs.ui.components.SheetExit
+import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.dateText
+import xyz.liecosys.papertabs.ui.components.fadingFill
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.paperSelected
+import xyz.liecosys.papertabs.ui.components.plainError
+import xyz.liecosys.papertabs.ui.components.rememberFeel
+import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.security.BiometricHelper
+import xyz.liecosys.papertabs.ui.start.KeepScene
+import xyz.liecosys.papertabs.ui.start.rememberShow
 import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 
 private const val NAME_CHARS = 60
 private const val SHAKE_MS = 240
@@ -513,7 +514,7 @@ fun BackupRestoreDialog(
                                     enabled = !isBusy,
                                     onClick = {
                                         scope.launch {
-                                            SensitiveClipboard(clipboard, context.getSystemService(ClipboardManager::class.java))
+                                            SensitiveClipboard(clipboard, context.getSystemService(ClipboardManager::class.java)) { CopiedTextCleaner.schedule(context.applicationContext) }
                                                 .setClipEntry(ClipEntry(ClipData.newPlainText("", passphrase)))
                                         }
                                     }

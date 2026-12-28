@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.components.SonarTone
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.LayoutCoordinates
 import xyz.liecosys.papertabs.ui.components.binnable
@@ -149,6 +150,7 @@ import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.written
 
+internal const val LINE_DELETED = "line-deleted"
 private const val ITEMS_ABOVE_LINES = 1
 private const val MIN_EDGE_SPEED = 0.25f
 private const val KEY_HEADER = "header"
@@ -305,9 +307,12 @@ internal class EditorLinesController(
         val height = list.layoutInfo.viewportSize.height
         if (row == null || row.offset < 0 || row.offset + minOf(row.size, height / 3) > height) scrollTo(key)
         flashingKey = key
-        flash.snapTo(0.25f)
-        flash.animateTo(0f, tween(durationMillis = 500))
-        flashingKey = null
+        try {
+            flash.snapTo(0.25f)
+            flash.animateTo(0f, tween(durationMillis = 500))
+        } finally {
+            flashingKey = null
+        }
     }
 
     private fun buzz(type: HapticFeedbackType) {
@@ -500,7 +505,8 @@ internal class EditorLinesController(
     fun deleteDropped(key: Long) {
         val line = lines.firstOrNull { it.clientKey == key } ?: return
         val picture = line.picture?.let(Picture::read)
-        viewModel.deleteLine(key)
+        val removed = viewModel.deleteLine(key)
+        if (removed.isEmpty()) return
         PaperSonarController.show(
             message = resources.getString(
                 when {
@@ -512,8 +518,8 @@ internal class EditorLinesController(
             ),
             morphIcon = PaperIcons.MorphTrashOpen,
             actionLabel = resources.getString(R.string.undo),
-            onAction = { viewModel.undo() },
-            key = "line-deleted"
+            onAction = { if (!viewModel.putLinesBack(removed)) PaperSonarController.show(resources.getString(R.string.undo_too_late), tone = SonarTone.WARNING) },
+            key = LINE_DELETED
         )
     }
 
