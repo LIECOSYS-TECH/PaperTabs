@@ -24,7 +24,7 @@ internal class ExportedPicture(val bytes: ByteArray, val extension: String, val 
 
 internal fun exportedOf(store: PictureStore, picture: Picture, format: SketchFormat = SketchFormat.Png): ExportedPicture? {
     if (picture.isVoice) return VoiceExport.aac(store, picture)?.let { ExportedPicture(it, "aac", "audio/aac") }
-    if (picture.isSketch) return store.sketch(picture)?.let { exportedOf(store, it.sketch, format) }
+    if (picture.isSketch) return exportedOf(store, store.sketch(picture).sketch, format)
     val stored = store.read(picture) ?: return null
     val isPng = stored.size > 1 && stored[0] == 0x89.toByte() && stored[1] == 'P'.code.toByte()
     fun made(bytes: ByteArray) = if (isPng) ExportedPicture(bytes, "png", "image/png") else ExportedPicture(bytes, "jpg", "image/jpeg")

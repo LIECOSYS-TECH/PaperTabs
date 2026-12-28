@@ -30,6 +30,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -51,9 +52,11 @@ import xyz.liecosys.papertabs.data.sketch.Form
 import xyz.liecosys.papertabs.data.sketch.Ink
 import xyz.liecosys.papertabs.data.sketch.Shape
 import xyz.liecosys.papertabs.data.sketch.Sketch
+import xyz.liecosys.papertabs.data.sketch.SketchFile
 import xyz.liecosys.papertabs.data.sketch.StoredSketch
 import xyz.liecosys.papertabs.data.sketch.Words
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
+import xyz.liecosys.papertabs.support.SketchParts
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
@@ -165,7 +168,7 @@ class SketchScreenTest {
     private val items get() = viewModel.sketching!!.sketch.items
 
     private fun stored(): Pair<Picture, StoredSketch>? = viewModel.uiState.value.lines.firstNotNullOfOrNull { line ->
-        line.picture?.let(Picture::read)?.takeIf { it.isSketch }?.let { it to app.repository.pictures.sketch(it)!! }
+        line.picture?.let(Picture::read)?.takeIf { it.isSketch }?.let { it to app.repository.pictures.sketch(it) }
     }
 
     private fun look(name: String) {
@@ -230,6 +233,41 @@ class SketchScreenTest {
         rule.waitForIdle()
         shown("Drawing board")
         look("sketch-note")
+    }
+
+    @Test
+    fun aDrawingWithUnknownPartsCanOnlyBeLookedAt() {
+        val whole = Sketch(listOf(Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))), board = 0xFFFBE9A0.toInt())
+        val drafted = SketchFile.write(whole, isDraft = true, saved = Sketch(whole.items))
+        val body = SketchParts.add(drafted, 40, canSkip = true, ByteArray(20) { 7 })
+        val picture = app.repository.pictures.add(SketchFile.read(body)).write()
+        open(NoteLineEntity(noteId = 0, text = "", lineOrder = 1, lineType = NoteLineEntity.TYPE_PICTURE, picture = picture))
+        press("Drawing board")
+        shown("Close")
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.waitForIdle()
+        rule.onNodeWithText("This drawing has parts from a newer PaperTabs. You can look at it and share it, but not change it.").assertExists()
+        listOf("Pen", "Eraser", "Undo", "Done").forEach { assertTrue(it, rule.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isEmpty()) }
+        val session = viewModel.sketching!!
+        val view = session.view!!
+        draw(Offset(200f, 500f), Offset(400f, 700f))
+        assertTrue("one finger moves the board", session.view!!.x < view.x)
+        session.useBoard(0)
+        session.keepSpot()
+        assertEquals(1, items.size)
+        assertEquals(whole.board, session.sketch.board)
+        look("sketch-newer")
+        press("More options")
+        look("sketch-newer-more")
+        assertTrue(rule.onAllNodesWithText("Board color").fetchSemanticsNodes().isEmpty())
+        rule.onRoot().performTouchInput { click(Offset(20f, 20f)) }
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.waitForIdle()
+        viewModel.draftSketch()
+        press("Close")
+        waitUntil("closed", runTimers = true) { rule.waitForIdle(); viewModel.sketching == null }
+        assertEquals(picture, viewModel.uiState.value.lines.firstNotNullOf { it.picture })
+        assertArrayEquals(body, app.repository.pictures.read(Picture.read(picture)!!))
     }
 
     @Test

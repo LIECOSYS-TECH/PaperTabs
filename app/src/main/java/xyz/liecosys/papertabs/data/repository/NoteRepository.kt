@@ -117,7 +117,9 @@ class NoteRepository(
             note = item.note.copy(title = (title as? DecryptResult.Success)?.text.orEmpty()),
             lines = read.map { it.line }
         ).apply {
-            hasDecryptError = title is DecryptResult.Failure || read.any { it.failed }
+            isDamaged = item.isDamaged
+            hasLostText = title is DecryptResult.Failure || read.any { it.failed }
+            hasDecryptError = isDamaged || hasLostText
             isSealed = read.any { it.sealed }
             goneFolder = goneFolderOf(item.note)
         }
@@ -141,11 +143,15 @@ class NoteRepository(
         return item.copy(
             note = item.note.copy(title = (title as? DecryptResult.Success)?.text.orEmpty()),
             lines = lines
-        ).apply { isPreview = item.lines.size > PREVIEW_LINES }
+        ).apply {
+            isPreview = item.lines.size > PREVIEW_LINES
+            isDamaged = item.isDamaged
+            hasDecryptError = isDamaged
+        }
     }
 
     private fun readForBoard(item: NoteWithLines, before: ReadyNote?): NoteWithLines {
-        if (before != null && before.stored == item) return before.shown
+        if (before != null && before.stored == item && !item.isDamaged) return before.shown
         val noteId = item.note.id
         val title = if (before != null && before.stored.note.title == item.note.title) {
             before.shown.note.title
@@ -166,9 +172,11 @@ class NoteRepository(
             isSealed = isSealed || read.sealed
             read.line
         }
-        return NoteWithLines(item.note.copy(title = title.orEmpty()), lines).also {
-            it.hasDecryptError = hasFailed || isSealed
-            it.isSealed = isSealed
+        val shownTitle = title.orEmpty().takeUnless { item.isDamaged && FontStyleStore.hideLockedTitles.value }.orEmpty()
+        return NoteWithLines(item.note.copy(title = shownTitle), lines).also {
+            it.isDamaged = item.isDamaged
+            it.hasDecryptError = item.isDamaged || hasFailed || isSealed
+            it.isSealed = isSealed && !item.isDamaged
             it.goneFolder = goneFolderOf(item.note)
         }
     }
@@ -290,7 +298,7 @@ class NoteRepository(
         if (!LockedNoteVault.isUnsealed()) return@withContext 0
         splitOversizedLines()
         var changed = 0
-        val locked = noteDao.getLockedNotesWithLinesOnce()
+        val locked = noteDao.getLockedNotesWithLinesOnce().filterNot { it.isDamaged }
         for (item in locked) {
             val noteId = item.note.id
             val aad = "note:$noteId:line"
@@ -313,7 +321,7 @@ class NoteRepository(
                 }
             }
         }
-        val strays = noteDao.getAllUnlockedNotesWithLinesIncludingTrash()
+        val strays = noteDao.getAllUnlockedNotesWithLinesIncludingTrash().filterNot { it.isDamaged }
         for (item in strays) {
             val noteId = item.note.id
             val updates = item.lines.mapNotNull { line ->
@@ -706,23 +714,26 @@ class NoteRepository(
         cleanupExpiredDestructNotes()
     }
 
+    private suspend fun allOrNone(noteIds: List<Long>, write: suspend (List<Long>) -> Unit) =
+        database.withTransaction { noteIds.chunked(500).forEach { write(it) } }
+
     suspend fun bulkSetPinned(noteIds: List<Long>, isPinned: Boolean) {
         if (noteIds.isEmpty()) return
-        noteIds.chunked(500).forEach { noteDao.bulkSetPinned(it, isPinned) }
+        allOrNone(noteIds) { noteDao.bulkSetPinned(it, isPinned) }
         PaperNoteWidgetUpdater.request(appContext)
     }
 
     suspend fun bulkUpdateColor(noteIds: List<Long>, colorHex: String) {
         if (noteIds.isEmpty()) return
-        noteIds.chunked(500).forEach { noteDao.bulkUpdateColor(it, colorHex) }
+        allOrNone(noteIds) { noteDao.bulkUpdateColor(it, colorHex) }
         PaperNoteWidgetUpdater.request(appContext)
     }
 
     suspend fun bulkMoveToTrash(noteIds: List<Long>) {
         if (noteIds.isEmpty()) return
-        noteIds.forEach(::silence)
         val now = System.currentTimeMillis()
-        noteIds.chunked(500).forEach { noteDao.bulkSoftDelete(it, now) }
+        allOrNone(noteIds) { noteDao.bulkSoftDelete(it, now) }
+        noteIds.forEach(::silence)
         PaperNoteWidgetUpdater.request(appContext)
     }
 
@@ -771,8 +782,8 @@ class NoteRepository(
     }
 
     suspend fun moveToTrash(noteId: Long) {
-        silence(noteId)
         noteDao.softDeleteNoteById(noteId, System.currentTimeMillis())
+        silence(noteId)
         PaperNoteWidgetUpdater.request(appContext)
     }
 
@@ -1015,7 +1026,7 @@ class NoteRepository(
                 NoteKey(item.note.title, item.note.createdAt, item.sortedLines().map { LineKey(textOrPicture(it.text, it.picture), it.lineType, it.isChecked) })
             },
             sealed.mapTo(HashSet()) { it.note.title to it.note.createdAt },
-            (sealed + whole).mapNotNullTo(HashSet()) { it.note.uuid }
+            (sealed.filterNot { it.isDamaged } + whole).mapNotNullTo(HashSet()) { it.note.uuid }
         )
     }
 

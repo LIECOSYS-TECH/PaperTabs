@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -209,11 +210,64 @@ class SealedDetailsTest {
         val note = offMain { repo.getNoteWithLines(5) }!!
         assertEquals("Title 5", note.note.title)
         assertEquals(oldLines(5).map { it.text }.toSet(), note.lines.map { it.text }.toSet())
+        assertTrue(note.isDamaged && note.hasDecryptError)
         offMain { repo.tidyUp() }
-        offMain { repo.setPinned(5, true) }
-        val mended = offMain { repo.getNoteWithLines(5) }!!
-        assertTrue(mended.note.isPinned)
-        assertEquals(note.lines.map { it.text }, mended.sortedLines().map { it.text })
+        val after = offMain { repo.getNoteWithLines(5) }!!
+        assertEquals(note.lines.map { it.text }, after.sortedLines().map { it.text })
+        val shown = offMain { repo.observeAllNotes().first() }.single { it.note.id == 5L }
+        assertTrue(shown.hasDecryptError && !shown.isSealed)
+    }
+
+    private fun stored(): String = database.openHelper.readableDatabase.query(
+        "SELECT meta || title || (SELECT group_concat(id || text || uuid) FROM note_lines WHERE noteId = 5) FROM notes WHERE id = 5"
+    ).use {
+        it.moveToFirst()
+        it.getString(0)
+    }
+
+    @Test
+    fun everyWriteToADamagedNoteIsRefused() {
+        versionFour()
+        everythingIsThere()
+        database.openHelper.writableDatabase.execSQL("UPDATE notes SET meta = 'PTV3:broken' WHERE id = 5")
+        DecryptCache.clear()
+        val before = stored()
+        val line = offMain { dao.getLinesForNote(5) }.first()
+        val some = listOf(4L, 5L)
+        val writes = mapOf<String, suspend () -> Any?>(
+            "pin" to { dao.setPinned(5, true) },
+            "pin some" to { repo.bulkSetPinned(some, true) },
+            "color" to { repo.bulkUpdateColor(some, "#CBE1F5") },
+            "lock" to { dao.setLocked(5, true) },
+            "reminder" to { dao.setReminder(5, 4_102_444_800_000L, null, null, null, null, null) },
+            "reminder time" to { dao.setReminderMoment(5, 4_102_444_800_000L) },
+            "reminder moved" to { dao.moveReminder(5, 4_102_444_800_000L, "2100-01-01T00:00", "Europe/Vienna") },
+            "reminder shown" to { dao.setReminderShown(5, 9L) },
+            "snooze" to { dao.setSnooze(5, 4_102_444_800_000L, null) },
+            "destruct" to { dao.setDestruct(5, 4_102_444_800_000L, 5) },
+            "trash" to { repo.moveToTrash(5) },
+            "trash some" to { repo.bulkMoveToTrash(some) },
+            "restore" to { dao.restoreFromTrash(5) },
+            "folder" to { repo.bulkSetNoteFolder(some, 7L) },
+            "file" to { dao.fileUnfiled(some, 7L) },
+            "gone folder" to { dao.setTrashedFolderName(5, "x") },
+            "touch" to { dao.touchNoteUpdated(5, 9_000L) },
+            "save" to { repo.saveNote(5, "New", "#CBE1F5", listOf(line.copy(text = "New"))) },
+            "lines" to { dao.insertLines(listOf(line.copy(id = 0L))) },
+            "texts" to { dao.updateLineTexts(listOf(line.copy(text = "x"))) },
+            "split" to { dao.replaceLineWithParts(line, listOf("a", "b")) }
+        )
+        for ((name, write) in writes) {
+            assertThrows(name, DamagedNoteException::class.java) { offMain { write() } }
+            assertEquals(name, before, stored())
+        }
+        assertFalse(offMain { dao.setWidgetLineChecked(5, line.id, true, false, 9L) })
+        offMain { dao.forgetMissingFolders() }
+        offMain { repo.migrateLockedNotes() }
+        assertEquals(before, stored())
+        assertEquals("the others stay as they were", old(4), offMain { repo.getNoteWithLines(4) }!!.note)
+        offMain { repo.permanentlyDelete(5) }
+        assertNull(offMain { repo.getNoteWithLines(5) })
     }
 
     @Test

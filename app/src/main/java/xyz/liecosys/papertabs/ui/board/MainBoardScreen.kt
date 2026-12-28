@@ -488,6 +488,7 @@ fun MainBoardScreen(
             resources.getString(R.string.verify_change_locked)
         ) {
             val count = selectedIds.size
+            if (!viewModel.canChange(selectedIds)) return@withLocked
             feel.toggle(pinsSelected)
             offerUndo(
                 resources,
@@ -504,6 +505,7 @@ fun MainBoardScreen(
             resources.getString(R.string.trash_locked),
             resources.getString(R.string.verify_trash_locked)
         ) {
+            if (!viewModel.canChange(selectedIds)) return@withLocked
             PaperFolds.fold(selectedIds)
             viewModel.trash(selectedIds)
             exitSelection()
@@ -855,7 +857,8 @@ fun MainBoardScreen(
                     showsColors = showsColors,
                     pins = last[1],
                     onColors = { showsColors = !showsColors },
-                    onColor = { swatch ->
+                    onColor = color@{ swatch ->
+                        if (!viewModel.canChange(selectedIds)) return@color
                         val count = selectedIds.size
                         offerUndo(
                             resources,
@@ -1063,7 +1066,7 @@ fun MainBoardScreen(
     if (showMoveToFolderDialog) {
         val moveTo: (Long?, String) -> Unit = { folderId, name ->
             val count = selectedIds.size
-            offerUndo(
+            if (viewModel.canChange(selectedIds)) offerUndo(
                 resources,
                 movedMessage(resources, count, folderId, name),
                 viewModel.bulkSetNoteFolder(selectedIds, folderId)

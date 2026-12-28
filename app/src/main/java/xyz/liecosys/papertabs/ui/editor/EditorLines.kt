@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.ui.sketch.drawingProblem
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -192,14 +193,14 @@ internal class EditorLinesController(
     val pictureBounds = HashMap<Long, Rect>()
     var clearTyping: () -> Unit = {}
 
-    var onUnreadable: () -> Unit = {}
+    var onUnreadable: (Throwable) -> Unit = {}
 
     fun view(key: Long) {
         viewModel.forgetCursor()
         clearTyping()
         val line = viewModel.uiState.value.lines.firstOrNull { it.clientKey == key }
         if (line?.picture?.let(Picture::read)?.isVoice == true) return
-        if (line?.isSketch == true) viewModel.openSketch(key) { onUnreadable() } else viewing = key
+        if (line?.isSketch == true) viewModel.openSketch(key) { onUnreadable(it) } else viewing = key
     }
 
     val store get() = viewModel.pictures
@@ -878,7 +879,7 @@ private fun PictureTile(written: String, key: Long, controller: EditorLinesContr
             if (bitmap != null) {
                 Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
             } else if (loaded.isMissing) {
-                Text(stringResource(if (picture.isSketch) R.string.board_unreadable else R.string.picture_unreadable), modifier = Modifier.padding(12.dp))
+                Text(stringResource(loaded.problem?.let { drawingProblem(it, R.string.board_unreadable) } ?: R.string.picture_unreadable), modifier = Modifier.padding(12.dp))
             }
         }
     }

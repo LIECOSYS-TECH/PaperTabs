@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -73,7 +74,14 @@ class SettingsTest {
         rule.onNodeWithText("Exact reminders").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Report a problem").performScrollTo().performClick()
         rule.waitForIdle()
-        assertEquals("https://github.com/LIECOSYS-TECH/PaperTabs/issues", shadowOf(app).nextStartedActivity.dataString)
+        val mail = shadowOf(app).nextStartedActivity
+        assertEquals(android.content.Intent.ACTION_SENDTO, mail.action)
+        assertEquals("mailto:support@liecosys.xyz", mail.data.toString().substringBefore("?"))
+        val body = java.net.URLDecoder.decode(mail.dataString!!.substringAfter("&body="), "UTF-8")
+        assertEquals("PaperTabs help", java.net.URLDecoder.decode(mail.dataString!!.substringAfter("subject=").substringBefore("&"), "UTF-8"))
+        assertTrue(body.startsWith("Version: "))
+        assertTrue(body.contains("\nAndroid version: ${android.os.Build.VERSION.RELEASE}\n"))
+        assertTrue(body.contains("\nPhone model: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n"))
     }
 
     @Test

@@ -33,7 +33,8 @@ data class Picture(
     val bottom: Float = 1f,
     val strokes: List<Stroke> = emptyList(),
     val isSketch: Boolean = false,
-    val voice: VoiceInfo? = null
+    val voice: VoiceInfo? = null,
+    val isNewSketch: Boolean = false
 ) {
     val isVoice get() = voice != null
 
@@ -66,7 +67,7 @@ data class Picture(
     fun turned(): Picture = copy(turns = (turns + 1) % 4, left = 1f - bottom, top = left, right = 1f - top, bottom = right)
 
     fun write(): String {
-        val version = if (voice != null) VOICE else if (isSketch) SKETCH else VERSION
+        val version = if (voice != null) VOICE else if (isSketch && isNewSketch) NEW_SKETCH else if (isSketch) SKETCH else VERSION
         val head = listOf(version, blob, key, width, height, bytes, turns, left, top, right, bottom).joinToString(FIELD)
         if (voice != null) {
             val moments = voice.moments.entries.joinToString(",") { "${it.key}=${it.value}" }
@@ -84,6 +85,7 @@ data class Picture(
         private const val VERSION = "1"
         private const val SKETCH = "2"
         private const val VOICE = "3"
+        private const val NEW_SKETCH = "4"
         private const val FIELD = "\u001F"
         private const val PART = "\u001E"
 
@@ -92,7 +94,7 @@ data class Picture(
         fun read(text: String): Picture? = runCatching {
             val parts = text.split(PART)
             val f = parts[0].split(FIELD)
-            require((f[0] == VERSION || f[0] == SKETCH || f[0] == VOICE) && isBlobName(f[1]) && Base64.decode(f[2], Base64.NO_WRAP).size == 64)
+            require(f[0] in setOf(VERSION, SKETCH, VOICE, NEW_SKETCH) && isBlobName(f[1]) && Base64.decode(f[2], Base64.NO_WRAP).size == 64)
             if (f[0] == VOICE) {
                 val v = parts[1].split(FIELD)
                 val info = VoiceInfo(
@@ -111,7 +113,7 @@ data class Picture(
             }
             Picture(
                 f[1], f[2], f[3].toInt(), f[4].toInt(), f[5].toLong(), Math.floorMod(f[6].toInt(), 4),
-                f[7].toFloat(), f[8].toFloat(), f[9].toFloat(), f[10].toFloat(), strokes, f[0] == SKETCH
+                f[7].toFloat(), f[8].toFloat(), f[9].toFloat(), f[10].toFloat(), strokes, f[0] == SKETCH || f[0] == NEW_SKETCH, isNewSketch = f[0] == NEW_SKETCH
             )
         }.getOrNull()
 

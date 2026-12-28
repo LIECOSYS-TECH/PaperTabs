@@ -471,7 +471,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.report_problem),
                         about = stringResource(R.string.report_problem_about),
                         icon = PaperIcons.MorphExternalLink,
-                        onClick = { ExternalLinks.open(context, ExternalLinks.PROBLEM_URL) }
+                        onClick = { ExternalLinks.reportProblem(context) }
                     )
                 }
 

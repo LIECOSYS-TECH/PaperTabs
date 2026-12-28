@@ -30,7 +30,9 @@ import xyz.liecosys.papertabs.data.security.TooLongForBackup
 import xyz.liecosys.papertabs.data.sketch.BLACK_INK
 import xyz.liecosys.papertabs.data.sketch.Ink
 import xyz.liecosys.papertabs.data.sketch.Sketch
+import xyz.liecosys.papertabs.data.sketch.SketchFile
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
+import xyz.liecosys.papertabs.support.SketchParts
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
@@ -131,6 +133,59 @@ class BackupTransferTest {
         assertEquals(0, open().missing)
     }
 
+    private fun noteWith(picture: String): Long {
+        val row = NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture)
+        return offMain { repo.importNotes(listOf(NewNote("Plan", listOf(row))), null).single() }
+    }
+
+    private fun versionOf(file: ByteArray) =
+        BackupCryptoManager.decryptBackupWithFolders(checkNotNull(BackupCryptoManager.readHead(file.inputStream())), PASSPHRASE).version
+
+    @Test
+    fun onlyABackupWithANewDrawingAsksForANewerApp() {
+        val line = Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))
+        noteWith(repo.pictures.add(Sketch(listOf(line))).write())
+        assertEquals(6, versionOf(saved()))
+        val id = noteWith(repo.pictures.add(Sketch(listOf(line), board = BLACK_INK)).write())
+        assertEquals(8, versionOf(saved()))
+        assertEquals(4, versionOf(saved(withPictures = false)))
+        offMain { repo.permanentlyDelete(id) }
+        val before = checkNotNull(javaClass.getResourceAsStream("/formats/drawing-2.ptb")).use { it.readBytes() }
+        noteWith(repo.pictures.add(before, 100, 80).copy(isSketch = true).write())
+        assertEquals("a drawing saved before the mark", 8, versionOf(saved()))
+    }
+
+    @Test
+    fun aDrawingWithUnknownPartsGoesThroughABackupAndADuplicateUnchanged() {
+        val whole = Sketch(listOf(Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))), board = BLACK_INK)
+        val body = SketchParts.add(SketchFile.write(whole), 40, canSkip = true, ByteArray(20) { 7 })
+        val id = noteWith(repo.pictures.add(SketchFile.read(body)).write())
+        val copy = offMain { repo.duplicateNote(id) }!!.noteId
+        assertEquals(2, picturesShown().size)
+        picturesShown().forEach { assertArrayEquals(body, repo.pictures.read(it)) }
+        val file = saved()
+        assertEquals(8, versionOf(file))
+        offMain { listOf(id, copy).forEach { repo.permanentlyDelete(it) } }
+        restore()
+        assertEquals(2, picturesShown().size)
+        picturesShown().forEach { assertArrayEquals(body, repo.pictures.read(it)) }
+    }
+
+    @Test
+    fun aNoteWithDamagedDetailsStopsNoBackupAndTheGoodCopyComesBack() {
+        val id = add("Broken", "its text")
+        val good = saved()
+        app.database.openHelper.writableDatabase.execSQL("UPDATE notes SET meta = 'PTV3:broken' WHERE id = $id")
+        val after = BackupCryptoManager.decryptBackup(saved(), PASSPHRASE).single()
+        assertEquals("Broken" to listOf("its text"), after.title to after.lines.map { it.text })
+        shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream(good) }
+        assertEquals(1, open().missing)
+        restore()
+        val notes = offMain { repo.getAllNotesOnce() }
+        assertEquals(listOf(false, true), notes.map { it.isDamaged }.sorted())
+        assertEquals(0, open().missing)
+    }
+
     @Test
     fun drawingsComeBackFromABackup() {
         val line = Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))
@@ -143,7 +198,7 @@ class BackupTransferTest {
         restore()
         val back = picturesShown().single()
         assertTrue(back.isSketch)
-        assertEquals(line.bounds.width, repo.pictures.sketch(back)!!.sketch.items.single().bounds.width, 0.0)
+        assertEquals(line.bounds.width, repo.pictures.sketch(back).sketch.items.single().bounds.width, 0.0)
     }
 
     @Test

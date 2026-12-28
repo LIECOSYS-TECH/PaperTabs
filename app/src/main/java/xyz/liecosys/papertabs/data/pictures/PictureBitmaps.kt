@@ -32,7 +32,7 @@ object PictureBitmaps {
         if (picture.isVoice) return null
         ready(picture, side, isDark)?.let { return it }
         if (picture.isSketch) {
-            val sketch = store.sketch(picture)?.sketch ?: return null
+            val sketch = runCatching { store.sketch(picture).sketch }.getOrNull() ?: return null
             return runCatching { SketchPicture.drawn(store.context, sketch, side, isDark) }.getOrNull()
                 ?.also { synchronized(cache) { cache.put(key(picture, side, isDark), it) } }
         }
@@ -42,6 +42,9 @@ object PictureBitmaps {
         if (shown != null) synchronized(cache) { cache.put(key(picture, side, isDark), shown) }
         return shown
     }
+
+    fun problemWith(store: PictureStore, picture: Picture): Throwable? =
+        runCatching { store.sketch(picture) }.exceptionOrNull() ?: OutOfMemoryError()
 
     fun clear() = synchronized(cache) { cache.evictAll() }
 

@@ -114,7 +114,7 @@ class SketchBucketTest {
         assertEquals(1, rubbed.single { it.id == 99L }.rubs.size)
         assertEquals(0xFFFBE9A0.toInt(), look(sketch.with(items = rubbed)).getPixel(230, 150))
         assertTrue("nothing is left", SketchEdits.rubbed(done.items, doubleArrayOf(80.0, 0.0, 81.0, 0.0), 400.0).isEmpty())
-        val back = SketchFile.read(SketchFile.write(sketch))!!.sketch
+        val back = SketchFile.read(SketchFile.write(sketch)).sketch
         assertEquals(sketch.board, back.board)
         assertEquals(areaOf(done.made!!), areaOf(back.items.first { it is Fill } as Fill), 1.0)
         val svg = String(SketchExport.write(context, sketch, SketchFormat.Svg))

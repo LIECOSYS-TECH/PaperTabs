@@ -8,8 +8,6 @@ import kotlin.math.abs
 import xyz.liecosys.papertabs.data.pictures.PictureImport
 import xyz.liecosys.papertabs.data.security.BackupCryptoManager
 
-class DamagedDrawing : Exception()
-class NewerDrawing : Exception()
 class DrawingTooBig : Exception()
 
 internal object SketchShare {
@@ -28,9 +26,15 @@ internal object SketchShare {
     private const val FARTHEST = 1e9
     val HEAD_BYTES = MAGIC.size + 2
 
-    fun write(sketch: Sketch, passphrase: String?): ByteArray {
-        if (!isSafe(sketch)) throw DrawingTooBig()
-        val body = SketchFile.write(sketch)
+    fun write(stored: StoredSketch, passphrase: String?): ByteArray {
+        if (stored.isPartial && (stored.isDraft || stored.sketch.isEmpty)) throw NewerDrawing()
+        if (!isSafe(stored.sketch)) throw DrawingTooBig()
+        return write(stored.original?.copyOf() ?: SketchFile.write(stored.sketch), passphrase)
+    }
+
+    fun write(sketch: Sketch, passphrase: String?) = write(StoredSketch(sketch, false, null), passphrase)
+
+    private fun write(body: ByteArray, passphrase: String?): ByteArray {
         try {
             val head = MAGIC + VERSION + if (passphrase == null) OPEN else LOCKED
             val file = if (passphrase == null) head + digest(head, body) + body else BackupCryptoManager.lock(head, body, passphrase)
@@ -51,14 +55,14 @@ internal object SketchShare {
     fun load(from: InputStream): ByteArray {
         val file = from.readNBytes(MOST_BYTES + 1)
         if (file.size > MOST_BYTES || file.size <= HEAD_BYTES || !startsLikeDrawing(file)) throw DamagedDrawing()
-        if (file[MAGIC.size] > VERSION) throw NewerDrawing()
-        if (file[MAGIC.size] != VERSION || file[MAGIC.size + 1] !in OPEN..LOCKED) throw DamagedDrawing()
+        if (file[MAGIC.size] < VERSION) throw DamagedDrawing()
+        if (file[MAGIC.size] > VERSION || file[MAGIC.size + 1] !in OPEN..LOCKED) throw NewerDrawing()
         return file
     }
 
     fun isLocked(file: ByteArray) = file[MAGIC.size + 1] == LOCKED
 
-    fun read(file: ByteArray, passphrase: String?): Sketch {
+    fun read(file: ByteArray, passphrase: String?): StoredSketch {
         val body = if (isLocked(file)) {
             BackupCryptoManager.unlock(file, HEAD_BYTES, checkNotNull(passphrase))
         } else {
@@ -68,11 +72,19 @@ internal object SketchShare {
             if (!digest(file.copyOf(HEAD_BYTES), rest).contentEquals(file.copyOfRange(HEAD_BYTES, from))) throw DamagedDrawing()
             rest
         }
-        val stored = SketchFile.read(body)
-        body.fill(0)
-        val sketch = stored?.takeUnless { it.isDraft }?.sketch ?: throw DamagedDrawing()
-        if (runCatching { isSafe(sketch) }.getOrDefault(false)) return sketch
-        throw DamagedDrawing()
+        val stored = try {
+            SketchFile.read(body)
+        } finally {
+            body.fill(0)
+        }
+        if (stored.isDraft) throw DamagedDrawing()
+        if (stored.isPartial && stored.sketch.isEmpty) throw NewerDrawing()
+        val isFine = try {
+            isSafe(stored.sketch)
+        } catch (e: Exception) {
+            throw DamagedDrawing(e)
+        }
+        return if (isFine) stored else throw DamagedDrawing()
     }
 
     internal fun isSafe(sketch: Sketch): Boolean {

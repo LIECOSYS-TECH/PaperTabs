@@ -75,11 +75,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.sketch.Paper
-import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchPicture
 import xyz.liecosys.papertabs.data.sketch.SketchText
 import xyz.liecosys.papertabs.data.sketch.SketchView
 import xyz.liecosys.papertabs.data.sketch.Spot
+import xyz.liecosys.papertabs.data.sketch.StoredSketch
 import xyz.liecosys.papertabs.ui.components.PaperChip
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperKeyboard
@@ -108,7 +108,7 @@ internal fun SketchScreen(
     onSave: ((Boolean) -> Unit) -> Unit,
     onDiscard: () -> Unit,
     onDelete: () -> Unit,
-    onShare: (Sketch) -> Unit,
+    onShare: (StoredSketch) -> Unit,
     onAddPhoto: () -> Unit,
     onClosed: () -> Unit
 ) {
@@ -198,15 +198,18 @@ internal fun SketchScreen(
                     .onSizeChanged { session.coveredTop = it.height.toDouble() + with(density) { 40.dp.toPx() } },
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(Modifier.paperBarSurface(RoundedCornerShape(50)).width(132.dp).padding(horizontal = 2.dp)) {
-                    SketchButton(PaperIcons.MorphCloseX, stringResource(R.string.cancel), onClick = leave)
-                    SketchButton(PaperIcons.MorphUndoArrow, stringResource(R.string.undo), enabled = session.canUndo) { session.undo() }
-                    SketchButton(PaperIcons.MorphRedoArrow, stringResource(R.string.redo), enabled = session.canRedo) { session.redo() }
+                val canChange = !session.isViewOnly
+                Row(Modifier.paperBarSurface(RoundedCornerShape(50)).width(if (canChange) 132.dp else 48.dp).padding(horizontal = 2.dp)) {
+                    SketchButton(PaperIcons.MorphCloseX, stringResource(if (canChange) R.string.cancel else R.string.close), onClick = leave)
+                    if (canChange) {
+                        SketchButton(PaperIcons.MorphUndoArrow, stringResource(R.string.undo), enabled = session.canUndo) { session.undo() }
+                        SketchButton(PaperIcons.MorphRedoArrow, stringResource(R.string.redo), enabled = session.canRedo) { session.redo() }
+                    }
                 }
-                Row(Modifier.paperBarSurface(RoundedCornerShape(50)).width(132.dp).padding(horizontal = 2.dp)) {
+                Row(Modifier.paperBarSurface(RoundedCornerShape(50)).width(if (canChange) 132.dp else 90.dp).padding(horizontal = 2.dp)) {
                     SketchButton(PaperIcons.MorphSpot, stringResource(R.string.saved_spots)) { showsSpots = true }
                     SketchButton(PaperIcons.MorphMore, stringResource(R.string.more_options)) { showsMore = true }
-                    SketchButton(PaperIcons.MorphCheck, stringResource(R.string.done), tint = PaperPalette.AccentTint, onClick = save)
+                    if (canChange) SketchButton(PaperIcons.MorphCheck, stringResource(R.string.done), tint = PaperPalette.AccentTint, onClick = save)
                 }
             }
             Column(
@@ -245,6 +248,13 @@ internal fun SketchScreen(
                             .onSizeChanged { session.coveredBottom = it.height.toDouble() + with(density) { 40.dp.toPx() } }
                             .paperBarSurface(RoundedCornerShape(26.dp)).padding(horizontal = 6.dp)
                     ) {
+                        if (session.isViewOnly) {
+                            Text(
+                                stringResource(R.string.drawing_newer_parts), modifier = Modifier.padding(12.dp),
+                                style = MaterialTheme.typography.bodyMedium, color = PaperPalette.PrimaryInk
+                            )
+                            return@Column
+                        }
                         SketchOptions(session) { sayFull() }
                         Row(Modifier.fillMaxWidth()) {
                             fun tool(next: SketchTool): () -> Unit = { session.use(next) }
@@ -262,7 +272,7 @@ internal fun SketchScreen(
         }
         MoreSheet(showsMore, { showsMore = false }, session, onShare = {
             session.finishTyping()
-            onShare(session.sketch)
+            onShare(session.shared)
         }, onDelete = {
             onDelete()
             close()
@@ -317,28 +327,7 @@ private const val MOST_TEXT = 2_000
 @Composable
 private fun MoreSheet(isOpen: Boolean, onClose: () -> Unit, session: SketchSession, onShare: () -> Unit, onDelete: () -> Unit) {
     PaperMenuSheet(isOpen, onClose) {
-        Text(stringResource(R.string.paper_look), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(Paper.Dots to R.string.paper_dots, Paper.Plain to R.string.paper_plain, Paper.Lines to R.string.paper_lines, Paper.Squares to R.string.paper_squares)
-                .forEach { (paper, name) -> PaperChip(stringResource(name), session.sketch.paper == paper, { session.usePaper(paper) }) }
-        }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.board_color), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            PaperChip(stringResource(R.string.board_color_paper), session.sketch.board == 0, { session.useBoard(0) })
-        }
-        Row(Modifier.padding(horizontal = 6.dp)) { InkRow(session, session.sketch.board, isDark = false, onDropper = onClose) { session.useBoard(it) } }
-        Text(stringResource(R.string.board_drawing), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        val options by FontStyleStore.boardOptions.collectAsStateWithLifecycle()
-        val context = LocalContext.current
-        BoardOption.entries.forEach { option ->
-            PaperSwitchRow(
-                title = stringResource(option.title),
-                about = stringResource(option.about),
-                checked = option.key in options,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                onCheckedChange = { isOn -> FontStyleStore.setBoardOptions(context, if (isOn) options + option.key else options - option.key) }
-            )
-        }
+        if (!session.isViewOnly) BoardLook(session, onClose)
         PaperMenuRow(stringResource(R.string.share_drawing), PaperIcons.MorphShare, enabled = !session.sketch.isEmpty, onClick = {
             onClose()
             onShare()
@@ -350,6 +339,32 @@ private fun MoreSheet(isOpen: Boolean, onClose: () -> Unit, session: SketchSessi
     }
 }
 
+@Composable
+private fun BoardLook(session: SketchSession, onClose: () -> Unit) {
+    Text(stringResource(R.string.paper_look), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(Paper.Dots to R.string.paper_dots, Paper.Plain to R.string.paper_plain, Paper.Lines to R.string.paper_lines, Paper.Squares to R.string.paper_squares)
+            .forEach { (paper, name) -> PaperChip(stringResource(name), session.sketch.paper == paper, { session.usePaper(paper) }) }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.board_color), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        PaperChip(stringResource(R.string.board_color_paper), session.sketch.board == 0, { session.useBoard(0) })
+    }
+    Row(Modifier.padding(horizontal = 6.dp)) { InkRow(session, session.sketch.board, isDark = false, onDropper = onClose) { session.useBoard(it) } }
+    Text(stringResource(R.string.board_drawing), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    val options by FontStyleStore.boardOptions.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    BoardOption.entries.forEach { option ->
+        PaperSwitchRow(
+            title = stringResource(option.title),
+            about = stringResource(option.about),
+            checked = option.key in options,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            onCheckedChange = { isOn -> FontStyleStore.setBoardOptions(context, if (isOn) options + option.key else options - option.key) }
+        )
+    }
+}
+
 private val SpotWidth = 56.dp
 private val SpotHeight = 72.dp
 
@@ -357,7 +372,7 @@ private val SpotHeight = 72.dp
 private fun SpotSheet(isOpen: Boolean, onClose: () -> Unit, session: SketchSession) {
     PaperMenuSheet(isOpen, onClose) {
         Text(stringResource(R.string.saved_spots), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        PaperMenuRow(stringResource(R.string.keep_spot), PaperIcons.MorphPlus, onClick = { session.keepSpot() })
+        if (!session.isViewOnly) PaperMenuRow(stringResource(R.string.keep_spot), PaperIcons.MorphPlus, onClick = { session.keepSpot() })
         session.sketch.spots.forEach { spot ->
             val name = stringResource(R.string.spot_name, spot.number)
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -376,7 +391,7 @@ private fun SpotSheet(isOpen: Boolean, onClose: () -> Unit, session: SketchSessi
                         Text(name, modifier = Modifier.padding(start = 12.dp))
                     }
                 }
-                PaperRoundButton(PaperIcons.MorphTrashIdle, stringResource(R.string.delete_spot, spot.number), { session.forgetSpot(spot) }, tint = PaperPalette.DeleteIconTint)
+                if (!session.isViewOnly) PaperRoundButton(PaperIcons.MorphTrashIdle, stringResource(R.string.delete_spot, spot.number), { session.forgetSpot(spot) }, tint = PaperPalette.DeleteIconTint)
             }
         }
     }

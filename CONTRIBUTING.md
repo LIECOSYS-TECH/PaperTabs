@@ -1,10 +1,10 @@
 # Reporting Issues & Feedback
 
-PaperTabs does **not** accept pull requests or code contributions (see [LICENSE.md](LICENSE.md), Section 6). Bug reports and feature requests are welcome through GitHub Issues. The [code of conduct](CODE_OF_CONDUCT.md) applies there.
+PaperTabs does **not** accept pull requests or code contributions (see [LICENSE.md](LICENSE.md), Section 6). Bug reports and feature requests are welcome through GitHub Issues. Without a GitHub account, email [support@liecosys.xyz](mailto:support@liecosys.xyz?subject=PaperTabs%20help) with "PaperTabs" in the subject. The [code of conduct](CODE_OF_CONDUCT.md) applies there.
 
 ## Security vulnerabilities
 
-Do **not** open a public issue. Use GitHub's private reporting: open the repository's **Security** tab and choose **Report a vulnerability**. See [SECURITY.md](SECURITY.md).
+Do **not** open a public issue. Email [security@liecosys.xyz](mailto:security@liecosys.xyz?subject=PaperTabs%20security%20report), or open the repository's **Security** tab and choose **Report a vulnerability**. See [SECURITY.md](SECURITY.md).
 
 ## Bug reports
 
@@ -22,7 +22,7 @@ Open an issue with the **Feature request** form. Describe the problem you want s
 
 ## Permission requests
 
-For anything the license says needs prior written permission (redistribution, commercial use), open an issue titled "Permission request" with who you are, what you want to do, and for how long.
+For anything the license says needs prior written permission (redistribution, commercial use), email [legal@liecosys.xyz](mailto:legal@liecosys.xyz?subject=PaperTabs%20license), or open an issue titled "Permission request", with who you are, what you want to do, and for how long.
 
 ## Maintainer note
 

@@ -37,11 +37,12 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.repository.NoteRepository
 import xyz.liecosys.papertabs.data.repository.NoteRepository.QuickCaptureLineInput
+import xyz.liecosys.papertabs.data.security.NewerBackupException
 import xyz.liecosys.papertabs.data.security.WrongPassphraseException
 import xyz.liecosys.papertabs.data.sketch.NewerDrawing
-import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchPicture
 import xyz.liecosys.papertabs.data.sketch.SketchShare
+import xyz.liecosys.papertabs.data.sketch.StoredSketch
 import xyz.liecosys.papertabs.ui.board.BusyBar
 import xyz.liecosys.papertabs.ui.board.PassphraseField
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
@@ -55,7 +56,16 @@ internal fun isDrawingFile(context: Context, uri: Uri): Boolean = runCatching {
     context.contentResolver.openInputStream(uri)?.use { SketchShare.startsLikeDrawing(it.readNBytes(SketchShare.HEAD_BYTES)) }
 }.getOrNull() == true
 
-internal suspend fun noteFromDrawing(repository: NoteRepository, sketch: Sketch): Long {
+internal fun drawingProblem(problem: Throwable, otherwise: Int): Int {
+    val causes = generateSequence(problem) { it.cause }.take(8).toList()
+    return when {
+        causes.any { it is OutOfMemoryError } -> R.string.drawing_low_memory
+        causes.any { it is NewerDrawing || it is NewerBackupException } -> R.string.drawing_newer
+        else -> otherwise
+    }
+}
+
+internal suspend fun noteFromDrawing(repository: NoteRepository, sketch: StoredSketch): Long {
     repository.saves.begin()
     try {
         val written = withContext(Dispatchers.IO) { repository.pictures.add(sketch).write() }
@@ -66,7 +76,7 @@ internal suspend fun noteFromDrawing(repository: NoteRepository, sketch: Sketch)
     }
 }
 
-private class Opened(val sketch: Sketch, val picture: Bitmap)
+private class Opened(val stored: StoredSketch, val picture: Bitmap)
 
 private const val PREVIEW_SIDE = 900
 
@@ -88,14 +98,14 @@ internal fun ReceivedDrawing(uri: Uri, repository: NoteRepository, onDismiss: ()
         error = null
         try {
             opened = withContext(Dispatchers.Default) {
-                val sketch = SketchShare.read(bytes, with)
-                Opened(sketch, SketchPicture.drawn(context, sketch, PREVIEW_SIDE, isDark))
+                val stored = SketchShare.read(bytes, with)
+                Opened(stored, SketchPicture.drawn(context, stored.sketch, PREVIEW_SIDE, isDark))
             }
             passphrase = ""
         } catch (problem: CancellationException) {
             throw problem
         } catch (problem: Throwable) {
-            error = resources.getString(if (problem is WrongPassphraseException) R.string.drawing_wrong_passphrase else R.string.drawing_damaged)
+            error = resources.getString(if (problem is WrongPassphraseException) R.string.drawing_wrong_passphrase else drawingProblem(problem, R.string.drawing_damaged))
         }
         isBusy = false
     }
@@ -107,13 +117,7 @@ internal fun ReceivedDrawing(uri: Uri, repository: NoteRepository, onDismiss: ()
         } catch (problem: CancellationException) {
             throw problem
         } catch (problem: Throwable) {
-            error = resources.getString(
-                when (problem) {
-                    is NewerDrawing -> R.string.drawing_newer
-                    is DamagedDrawing -> R.string.drawing_damaged
-                    else -> R.string.not_our_file
-                }
-            )
+            error = resources.getString(drawingProblem(problem, if (problem is DamagedDrawing) R.string.drawing_damaged else R.string.not_our_file))
             isBusy = false
         }
     }
@@ -135,7 +139,7 @@ internal fun ReceivedDrawing(uri: Uri, repository: NoteRepository, onDismiss: ()
                         known.picture.asImageBitmap(), stringResource(R.string.drawing_board),
                         Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(PaperTokens.CornerMedium)), contentScale = ContentScale.Fit
                     )
-                    Text(stringResource(R.string.drawing_received_about), style = MaterialTheme.typography.bodySmall, color = PaperPalette.MutedOliveTaupe)
+                    Text(stringResource(if (known.stored.isPartial) R.string.drawing_newer_parts else R.string.drawing_received_about), style = MaterialTheme.typography.bodySmall, color = PaperPalette.MutedOliveTaupe)
                 }
                 if (asks) {
                     Text(stringResource(R.string.drawing_locked_about), style = MaterialTheme.typography.bodyMedium)
@@ -167,7 +171,7 @@ internal fun ReceivedDrawing(uri: Uri, repository: NoteRepository, onDismiss: ()
                     if (isBusy) return@add
                     isBusy = true
                     scope.launch {
-                        runCatching { noteFromDrawing(repository, known.sketch) }.onSuccess(onAdded).onFailure {
+                        runCatching { noteFromDrawing(repository, known.stored) }.onSuccess(onAdded).onFailure {
                             if (it is CancellationException) throw it
                             error = resources.getString(R.string.board_save_failed)
                             isBusy = false

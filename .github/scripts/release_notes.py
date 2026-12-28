@@ -12,6 +12,7 @@ SUBJECT = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\([^)]+\))?(?P<bang>!)?: (?P<desc>
 LINE = re.compile(r"^(?:[-*] )?(?P<label>" + "|".join(LABELS) + r"): (?P<text>.+)$")
 RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 OVERRIDES = pathlib.Path(".github/release-notes")
+CORRECTIONS = OVERRIDES / "corrections.txt"
 HEADER = (
     "# Changelog\n\n"
     "What changed in each release of **PaperTabs**. This file is generated when a release is published, "
@@ -49,6 +50,15 @@ def sentence(text):
     return text if text.endswith((".", "!", "?")) else text + "."
 
 
+def corrected(text):
+    if CORRECTIONS.is_file():
+        for row in CORRECTIONS.read_text(encoding="utf-8").splitlines():
+            wrong, arrow, right = row.partition(" => ")
+            if arrow and wrong.strip():
+                text = text.replace(wrong.strip(), right.strip())
+    return text
+
+
 def build_sections(start, end="HEAD"):
     summaries = []
     buckets = {label: [] for label in LABELS}
@@ -78,7 +88,7 @@ def notes_for(version, start, end):
     override = OVERRIDES / f"{version}.md"
     if override.is_file():
         return override.read_text(encoding="utf-8").strip()
-    return build_sections(start, end) or NO_CHANGES
+    return corrected(build_sections(start, end)) or NO_CHANGES
 
 
 def rebuild_changelog(path, version, today):

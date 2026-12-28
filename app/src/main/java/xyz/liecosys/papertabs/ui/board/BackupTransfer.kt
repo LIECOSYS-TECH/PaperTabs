@@ -6,6 +6,7 @@ import kotlinx.coroutines.NonCancellable
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureStore
+import xyz.liecosys.papertabs.data.sketch.SketchFile
 import xyz.liecosys.papertabs.data.voice.VoiceFile
 import xyz.liecosys.papertabs.data.security.BackupBlob
 import xyz.liecosys.papertabs.ui.components.PlainProblem
@@ -111,7 +112,7 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
 
     private suspend fun encrypted(passphrase: String, withPictures: Boolean): Sealed {
         val notes = repository.getAllNotesOnce()
-        if (notes.any { it.hasDecryptError }) {
+        if (notes.any { it.hasLostText }) {
             throw PlainProblem(repository.text(if (notes.any { it.isSealed }) R.string.backup_locked_closed else R.string.backup_unreadable))
         }
         val folders = repository.getAllFoldersOnce()
@@ -128,10 +129,13 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
             throw PlainProblem(repository.text(R.string.backup_pictures_too_big))
         }
         return pictures.map { picture ->
-            val isReadable = if (picture.isVoice) VoiceFile.isFine(repository.pictures.file(picture.blob)) else repository.pictures.read(picture) != null
+            val plain = if (picture.isVoice) null else repository.pictures.read(picture)
+            val isReadable = if (picture.isVoice) VoiceFile.isFine(repository.pictures.file(picture.blob)) else plain != null
+            val isNewSketch = picture.isSketch && plain != null && SketchFile.isNew(plain)
+            plain?.fill(0)
             if (!isReadable) throw PlainProblem(repository.text(R.string.backup_picture_unreadable))
             val file = repository.pictures.file(picture.blob)
-            BackupBlob(picture.blob, file.length(), PictureStore.hex(file.inputStream().use(::sha256)))
+            BackupBlob(picture.blob, file.length(), PictureStore.hex(file.inputStream().use(::sha256)), isNewSketch)
         }
     }
 

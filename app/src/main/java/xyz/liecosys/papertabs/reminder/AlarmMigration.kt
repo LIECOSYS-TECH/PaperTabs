@@ -9,6 +9,7 @@ import android.content.Intent
 import androidx.core.content.edit
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.local.NoteDao
+import xyz.liecosys.papertabs.data.local.DamagedNoteException
 import xyz.liecosys.papertabs.data.repository.NoteRepository
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 
@@ -35,8 +36,12 @@ internal object AlarmMigration {
         }
         snoozes.forEach { (id, until) ->
             val note = dao.getNote(id) ?: return@forEach
-            if (note.reminderAt == null) dao.setReminderMoment(id, until)
-            dao.setSnooze(id, until, System.currentTimeMillis())
+            try {
+                if (note.reminderAt == null) dao.setReminderMoment(id, until)
+                dao.setSnooze(id, until, System.currentTimeMillis())
+            } catch (_: DamagedNoteException) {
+                return@forEach
+            }
         }
         repository.getNotesWithTimer()
             .filter { oldId(it.id) + WARN_NOTICE in shown }

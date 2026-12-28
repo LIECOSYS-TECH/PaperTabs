@@ -161,7 +161,7 @@ internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: ()
                     session.morphing = null
                     if (session.typing != null && session.tool != SketchTool.Type) session.finishTyping()
                     val touch = SketchTouch.of(session, density, { snapped() }, { full() })
-                    var isDrawing = touch.begin(down.position.x, down.position.y, down.uptimeMillis)
+                    var isDrawing = !session.isViewOnly && touch.begin(down.position.x, down.position.y, down.uptimeMillis)
                     var isZooming = false
                     val before = session.view
                     var most = 1
@@ -177,7 +177,7 @@ internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: ()
                             touch.hold()
                             continue
                         }
-                        if (event.changes.count { it.pressed } > 1) {
+                        if (event.changes.count { it.pressed } > if (session.isViewOnly) 0 else 1) {
                             if (isDrawing) touch.cancel()
                             isDrawing = false
                             isZooming = true

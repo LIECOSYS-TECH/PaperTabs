@@ -9,6 +9,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Build
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -21,7 +22,7 @@ object ExternalLinks {
     const val LIECOSYS_URL = "https://liecosys.xyz"
     const val GITHUB_URL = "https://github.com/LIECOSYS-TECH"
     const val REPO_URL = "https://github.com/LIECOSYS-TECH/PaperTabs"
-    const val PROBLEM_URL = "$REPO_URL/issues"
+    const val SUPPORT_ADDRESS = "support@liecosys.xyz"
     const val TERMS_URL = "$SITE_URL/legal/#terms"
     const val PRIVACY_URL = "$SITE_URL/legal/#privacy"
     const val AUP_URL = "$SITE_URL/legal/#aup"
@@ -37,6 +38,31 @@ object ExternalLinks {
     }
 
     fun open(context: Context, url: String) = leaveAppOnce { openNow(context, url) }
+
+    fun problemMail(context: Context): Intent {
+        val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+        val body = listOf(
+            "Version: ${info?.versionName.orEmpty()}",
+            "Android version: ${Build.VERSION.RELEASE}",
+            "Phone model: ${Build.MANUFACTURER} ${Build.MODEL}",
+            "What happened:",
+            "What you expected:",
+            ""
+        ).joinToString("\n")
+        val query = "subject=${Uri.encode("PaperTabs help")}&body=${Uri.encode(body)}"
+        return Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$SUPPORT_ADDRESS?$query"))
+    }
+
+    fun reportProblem(context: Context) = leaveAppOnce {
+        val intent = problemMail(context)
+        if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            copy(context, context.getString(R.string.app_name), SUPPORT_ADDRESS)
+            Toast.makeText(context, context.getString(R.string.no_mail_app), Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun openNow(context: Context, url: String) {
         if (!url.startsWith("https://")) {

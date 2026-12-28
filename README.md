@@ -292,4 +292,11 @@ A build you make yourself calls itself version 0.1.0 (1). Only the release workf
 
 ## Contact
 
-Open a [GitHub Issue](https://github.com/LIECOSYS-TECH/PaperTabs/issues) for bugs and feature requests (see [CONTRIBUTING.md](CONTRIBUTING.md) for what to include). Report security vulnerabilities privately through the repository's **Security** tab, not as a public issue.
+Put "PaperTabs" in the subject of an email.
+
+- **Help, bugs and ideas:** [support@liecosys.xyz](mailto:support@liecosys.xyz?subject=PaperTabs%20help), or open a [GitHub Issue](https://github.com/LIECOSYS-TECH/PaperTabs/issues) (see [CONTRIBUTING.md](CONTRIBUTING.md) for what to include).
+- **Security vulnerabilities:** [security@liecosys.xyz](mailto:security@liecosys.xyz?subject=PaperTabs%20security%20report), or privately through the repository's **Security** tab. Never as a public issue.
+- **Privacy:** [privacy@liecosys.xyz](mailto:privacy@liecosys.xyz?subject=PaperTabs%20privacy)
+- **Licence and permission requests:** [legal@liecosys.xyz](mailto:legal@liecosys.xyz?subject=PaperTabs%20license)
+
+Email is not end-to-end encrypted. Never send real note contents or backup files.

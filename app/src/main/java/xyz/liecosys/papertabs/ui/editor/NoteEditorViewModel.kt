@@ -164,6 +164,7 @@ data class NoteEditorUiState(
     val isLoaded: Boolean = false,
     val requiresUnlock: Boolean = false,
     val decryptionError: Boolean = false,
+    val isDamaged: Boolean = false,
     val notFoundError: Boolean = false,
     val closed: NoteClosed? = null,
     val saveError: String? = null,
@@ -413,7 +414,7 @@ class NoteEditorViewModel(
                 requiresUnlock = true
             )
         } else if (loaded != null) {
-            val sorted = loaded.sortedLines()
+            val sorted = if (loaded.isDamaged) emptyList() else loaded.sortedLines()
             val editableLines = if (sorted.isEmpty()) {
                 listOf(EditableLine(clientKey = allocateKey()))
             } else {
@@ -422,7 +423,7 @@ class NoteEditorViewModel(
             if (openedAt == 0L) openedAt = loaded.note.updatedAt
             _uiState.value = NoteEditorUiState(
                 noteId = loaded.note.id,
-                title = loaded.note.title,
+                title = if (loaded.isDamaged) "" else loaded.note.title,
                 colorHex = loaded.note.colorHex,
                 folderId = loaded.note.folderId,
                 isPinned = loaded.note.isPinned,
@@ -437,7 +438,8 @@ class NoteEditorViewModel(
                 updatedAt = loaded.note.updatedAt,
                 lines = editableLines,
                 isLoaded = true,
-                decryptionError = loaded.hasDecryptError
+                decryptionError = loaded.hasDecryptError,
+                isDamaged = loaded.isDamaged
             )
             loads++
             savedRow = row
@@ -1064,7 +1066,7 @@ class NoteEditorViewModel(
     internal var sketching by mutableStateOf<SketchSession?>(null)
         private set
 
-    internal fun openSketch(clientKey: Long?, at: Long? = null, onProblem: () -> Unit = {}) {
+    internal fun openSketch(clientKey: Long?, at: Long? = null, onProblem: (Throwable) -> Unit = {}) {
         if (!canEdit || sketching != null) return
         if (clientKey == null) {
             sketching = SketchSession(null, StoredSketch(Sketch(), false, null), null, at)
@@ -1072,8 +1074,9 @@ class NoteEditorViewModel(
         }
         val written = line(clientKey)?.picture ?: return
         viewModelScope.launch {
-            val stored = withContext(Dispatchers.Default) { Picture.read(written)?.let(repository.pictures::sketch) }
-            if (stored == null) onProblem() else if (canEdit && sketching == null) sketching = SketchSession(clientKey, stored, written)
+            withContext(Dispatchers.Default) { runCatching { repository.pictures.sketch(checkNotNull(Picture.read(written))) } }
+                .onSuccess { if (canEdit && sketching == null) sketching = SketchSession(clientKey, it, written) }
+                .onFailure(onProblem)
         }
     }
 
@@ -1127,14 +1130,14 @@ class NoteEditorViewModel(
     }
 
     internal fun discardSketch(session: SketchSession) {
-        if (session.drafted == null || !canEdit) return
+        if (session.isViewOnly || session.drafted == null || !canEdit) return
         val key = session.key?.takeIf { line(it) != null } ?: return
         if (session.isNew) {
             deleteLine(key)
             return
         }
         val before = session.origin?.takeIf { written ->
-            Picture.read(written)?.let { repository.pictures.file(it.blob).exists() } == true && repository.pictures.sketch(checkNotNull(Picture.read(written)))?.isDraft == false
+            runCatching { repository.pictures.sketch(checkNotNull(Picture.read(written))).isDraft }.getOrDefault(true).not()
         } ?: runCatching { repository.pictures.add(checkNotNull(session.saved)).write() }.getOrNull() ?: return
         replacePicture(key, before)
     }
@@ -1433,7 +1436,7 @@ class NoteEditorViewModel(
         if (isOver) return null
         val state = _uiState.value
         val isUntouched = canEdit && isBlank && !hadText && state.reminderAt == null && state.destructAt == null
-        return if (isUntouched) remove() else trash(bringTextBack = canEdit && isBlank)
+        return if (isUntouched || state.isDamaged) remove() else trash(bringTextBack = canEdit && isBlank)
     }
 
     private fun remove(): NoteLeft {

@@ -215,7 +215,7 @@ class LockTest {
         assertTrue(session.isChanged)
         again.discardSketch(session)
         val back = Picture.read(again.uiState.value.lines.first { it.isSketch }.picture!!)!!
-        assertEquals(1, repo.pictures.sketch(back)!!.sketch.items.size)
+        assertEquals(1, repo.pictures.sketch(back).sketch.items.size)
     }
 
     @Test

@@ -11,7 +11,7 @@ Permission is hereby granted to any individual to:
   (b) install and use, for personal non-commercial purposes, the official release builds published by the Owner on this repository's Releases page or at https://papertabs.liecosys.xyz.
 
 3. Prohibited Uses
-Without prior written permission from the Owner (request it by opening an issue in this repository), you may NOT:
+Without prior written permission from the Owner (request it by emailing legal@liecosys.xyz or by opening an issue in this repository), you may NOT:
   (a) Distribute, publish, or redistribute compiled APKs, AABs, or modified/unmodified builds of PaperTabs;
   (b) Publish clones, forks, or derivative applications to Google Play, F-Droid, or any other app store or distribution platform;
   (c) Use the source code, UI design, or original assets, in whole or in part, for any commercial purpose.

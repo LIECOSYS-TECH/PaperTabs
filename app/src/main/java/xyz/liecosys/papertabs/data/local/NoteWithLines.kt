@@ -9,6 +9,10 @@ data class NoteWithLines(
 
     var isSealed: Boolean = false
 
+    var isDamaged: Boolean = false
+
+    var hasLostText: Boolean = false
+
     var isPreview: Boolean = false
 
     var goneFolder: String? = null

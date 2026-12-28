@@ -18,10 +18,13 @@ import xyz.liecosys.papertabs.ui.voice.VoiceStart
 import xyz.liecosys.papertabs.ui.voice.rememberMicrophone
 import xyz.liecosys.papertabs.ui.voice.RecorderBar
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.ui.security.ignoreCoveredTouches
 import xyz.liecosys.papertabs.ui.sketch.SketchScreen
 import xyz.liecosys.papertabs.ui.pictures.ShareDrawing
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
-import xyz.liecosys.papertabs.data.sketch.Sketch
+import xyz.liecosys.papertabs.data.sketch.NewerDrawing
+import xyz.liecosys.papertabs.data.sketch.StoredSketch
+import xyz.liecosys.papertabs.ui.sketch.drawingProblem
 import androidx.activity.result.PickVisualMediaRequest
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.withContext
@@ -590,8 +593,9 @@ fun NoteEditorScreen(
         linesController.showKeyboard = { softKeyboard?.show() }
         linesController.clearTyping = { typing.clearFocus() }
     }
-    SideEffect { linesController.onUnreadable = { didNotWork(R.string.board_unreadable) } }
-    var sharedSketch by remember { mutableStateOf<Sketch?>(null) }
+    SideEffect { linesController.onUnreadable = { didNotWork(drawingProblem(it, R.string.board_unreadable)) } }
+    var asksDeleteForever by remember { mutableStateOf(false) }
+    var sharedSketch by remember { mutableStateOf<StoredSketch?>(null) }
     val sketchPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.importSketchPhoto(context, uri)
     }
@@ -767,7 +771,7 @@ fun NoteEditorScreen(
                         PaperButton(
                             destructive = true,
                             onClick = {
-                                finish(viewModel.deleteNote())
+                                if (uiState.isDamaged) asksDeleteForever = true else finish(viewModel.deleteNote())
                             }
                         ) { Text(stringResource(R.string.delete_note)) }
                         PaperButton(
@@ -1157,7 +1161,7 @@ fun NoteEditorScreen(
                         val lineKey = sketching.key
                         if (lineKey != null) linesController.deleteDropped(lineKey)
                     },
-                    onShare = { sketch -> guardLockedExport { sharedSketch = sketch } },
+                    onShare = { stored -> guardLockedExport { sharedSketch = stored } },
                     onAddPhoto = {
                         leaveAppOnce {
                             AppLockSession.beginBriefExit()
@@ -1269,17 +1273,38 @@ fun NoteEditorScreen(
         }
     }
 
-    sharedSketch?.let { sketch ->
+    if (asksDeleteForever) {
+        PaperAlertDialog(
+            titleContentColor = PaperPalette.PrimaryInk,
+            textContentColor = PaperPalette.PrimaryInk,
+            onDismissRequest = { asksDeleteForever = false },
+            title = { Text(stringResource(R.string.delete_unreadable_title)) },
+            text = { Text(stringResource(R.string.delete_unreadable_about)) },
+            dismissButton = { PaperButton(onClick = { asksDeleteForever = false }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = {
+                PaperButton(destructive = true, modifier = Modifier.ignoreCoveredTouches(), onClick = {
+                    asksDeleteForever = false
+                    finish(viewModel.deleteNote())
+                }) { Text(stringResource(R.string.delete_forever)) }
+            }
+        )
+    }
+
+    sharedSketch?.let { stored ->
         ShareDrawing(onDismiss = { sharedSketch = null }, onShareFile = { passphrase ->
             sharedSketch = null
             scope.launch {
-                runCatching { NotePngShareHelper.shareDrawingFile(context, sketch, passphrase) }
-                    .onFailure { if (it !is CancellationException) didNotWork(if (it is DrawingTooBig) R.string.drawing_too_big else R.string.share_failed) }
+                runCatching { NotePngShareHelper.shareDrawingFile(context, stored, passphrase) }
+                    .onFailure { if (it !is CancellationException) didNotWork(when (it) {
+                        is DrawingTooBig -> R.string.drawing_too_big
+                        is NewerDrawing -> R.string.drawing_newer_share
+                        else -> R.string.share_failed
+                    }) }
             }
         }) { format ->
             sharedSketch = null
             scope.launch {
-                runCatching { NotePngShareHelper.shareSketch(context, viewModel.pictures, sketch, format) }
+                runCatching { NotePngShareHelper.shareSketch(context, viewModel.pictures, stored.sketch, format) }
                     .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
             }
         }

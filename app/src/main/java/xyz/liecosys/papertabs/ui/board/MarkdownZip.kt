@@ -46,7 +46,7 @@ internal suspend fun writeMarkdownZip(
                 locked++
                 return@forEachIndexed
             }
-            if (item.hasDecryptError) {
+            if (item.hasLostText) {
                 unreadable++
                 return@forEachIndexed
             }

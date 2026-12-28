@@ -11,6 +11,7 @@ import xyz.liecosys.papertabs.data.pictures.PictureImport
 import xyz.liecosys.papertabs.data.pictures.PictureStore
 import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
+import xyz.liecosys.papertabs.data.sketch.StoredSketch
 import xyz.liecosys.papertabs.ui.components.leaveAppOnce
 import xyz.liecosys.papertabs.ui.components.brandDrawn
 import android.content.ClipData
@@ -146,11 +147,11 @@ object NotePngShareHelper {
         shareFile(context, file, format.type, context.getString(R.string.app_name))
     }
 
-    internal suspend fun shareDrawingFile(context: Context, sketch: Sketch, passphrase: String?) {
+    internal suspend fun shareDrawingFile(context: Context, stored: StoredSketch, passphrase: String?) {
         val file = withContext(Dispatchers.Default) {
             cleanupTempFiles(context)
             val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
-            File(dir, "PaperTabs-drawing.${SketchShare.EXTENSION}").also { it.writeBytes(SketchShare.write(sketch, passphrase)) }
+            File(dir, "PaperTabs-drawing.${SketchShare.EXTENSION}").also { it.writeBytes(SketchShare.write(stored, passphrase)) }
         }
         shareFile(context, file, SketchShare.TYPE, file.name)
     }

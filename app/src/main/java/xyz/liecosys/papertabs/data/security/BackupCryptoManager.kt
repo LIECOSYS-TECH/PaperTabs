@@ -37,7 +37,7 @@ data class BackupLineDto(
     val picture: String? = null
 )
 
-data class BackupBlob(val blob: String, val size: Long, val sha256: String)
+data class BackupBlob(val blob: String, val size: Long, val sha256: String, val isNewSketch: Boolean = false)
 
 data class BackupFolderDto(
     val id: Long,
@@ -76,7 +76,8 @@ data class BackupPayload(
     val notes: List<BackupNoteDto> = emptyList(),
     val settings: BackupSettingsDto? = null,
     val exportedAt: Long? = null,
-    val pictures: List<BackupBlob> = emptyList()
+    val pictures: List<BackupBlob> = emptyList(),
+    val version: Int = 0
 )
 
 data class BackupNoteDto(
@@ -122,7 +123,8 @@ object BackupCryptoManager {
     private const val TAG_BITS = 128
 
     private const val EXPECTED_FORMAT = "papertabs-offline-backup"
-    private const val CURRENT_VERSION = 7
+    internal const val CURRENT_VERSION = 8
+    private const val VERSION_WITHOUT_NEW_DRAWINGS = 7
     private const val VERSION_WITHOUT_VOICE = 6
     private const val VERSION_WITHOUT_DRAWINGS = 5
     private const val VERSION_WITHOUT_PICTURES = 4
@@ -236,12 +238,14 @@ object BackupCryptoManager {
         val included = blobs.mapTo(HashSet()) { it.blob }
         val jsonRoot = JSONObject().apply {
             put("format", EXPECTED_FORMAT)
-            val hasDrawings = blobs.isNotEmpty() && notes.any { item -> item.lines.any { line -> line.picture?.let(Picture::read)?.isSketch == true } }
-            val hasVoice = blobs.isNotEmpty() && notes.any { item -> item.lines.any { line -> line.picture?.let(Picture::read)?.let { it.isVoice && it.blob in included } == true } }
+            val pictures = if (blobs.isEmpty()) emptyList() else {
+                notes.flatMap { item -> item.lines.mapNotNull { line -> line.picture?.let(Picture::read) } }.filter { it.blob in included }
+            }
             val version = when {
                 blobs.isEmpty() -> VERSION_WITHOUT_PICTURES
-                hasVoice -> CURRENT_VERSION
-                hasDrawings -> VERSION_WITHOUT_VOICE
+                blobs.any { it.isNewSketch } || pictures.any { it.isNewSketch } -> CURRENT_VERSION
+                pictures.any { it.isVoice } -> VERSION_WITHOUT_NEW_DRAWINGS
+                pictures.any { it.isSketch } -> VERSION_WITHOUT_VOICE
                 else -> VERSION_WITHOUT_DRAWINGS
             }
             put("version", version)
@@ -569,6 +573,7 @@ object BackupCryptoManager {
                 "Invalid or corrupted backup file."
             }
             BackupPayload(
+                version = version,
                 pictures = pictures,
                 folders = normalizeFolders(folders),
                 notes = result,

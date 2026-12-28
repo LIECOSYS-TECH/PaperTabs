@@ -13,6 +13,7 @@ captures/
 *.p12
 *.ptabs
 !app/src/test/resources/*.ptabs
+!app/src/test/resources/formats/*.ptabs
 *.apk
 *.aab
 *.db

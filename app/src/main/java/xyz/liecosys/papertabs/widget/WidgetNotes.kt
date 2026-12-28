@@ -54,6 +54,7 @@ internal fun pinnedView(stored: NoteWithLines?, decrypt: Decrypt): WidgetView = 
     stored == null || stored.note.hasExpired() -> WidgetView.Gone
     stored.note.deletedAt != null -> WidgetView.InTrash
     stored.note.isLocked -> WidgetView.NoteLocked
+    stored.isDamaged -> WidgetView.Unreadable
     else -> readNote(stored, decrypt)
 }
 

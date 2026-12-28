@@ -80,6 +80,7 @@ internal class BoardChanges {
                 else -> item.copy(note = patches.fold(item.note) { note, patch -> patch.on(note) }).also {
                     it.hasDecryptError = item.hasDecryptError
                     it.isSealed = item.isSealed
+                    it.isDamaged = item.isDamaged
                     it.isPreview = item.isPreview
                 }
             }

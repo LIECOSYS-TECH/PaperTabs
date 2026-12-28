@@ -29,6 +29,7 @@ import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.sketch.BLACK_INK
 import xyz.liecosys.papertabs.data.sketch.Ink
 import xyz.liecosys.papertabs.data.sketch.Sketch
+import xyz.liecosys.papertabs.data.sketch.StoredSketch
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -73,7 +74,7 @@ class DrawingArrivesTest {
 
     private fun sentOut(): ByteArray {
         val sketch = Sketch(listOf(Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))))
-        offMain { runCatching { NotePngShareHelper.shareDrawingFile(app, sketch, null) } }
+        offMain { runCatching { NotePngShareHelper.shareDrawingFile(app, StoredSketch(sketch, false, null), null) } }
         return File(app.cacheDir, "shared_notes").listFiles()!!.single().also { assertEquals("PaperTabs-drawing.ptdraw", it.name) }.readBytes()
     }
 

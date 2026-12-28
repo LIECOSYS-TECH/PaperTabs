@@ -29,7 +29,7 @@ class SketchShareTest {
         listOf(Spot(1.0, 2.0, 3.0, 1)), Paper.Squares, 0xFFFBE9A0.toInt()
     )
 
-    private fun open(file: ByteArray, passphrase: String? = null) = SketchShare.read(SketchShare.load(file.inputStream()), passphrase)
+    private fun open(file: ByteArray, passphrase: String? = null) = SketchShare.read(SketchShare.load(file.inputStream()), passphrase).sketch
 
     private fun assertSame(got: Sketch) {
         assertEquals(sketch.items.map { it.id to it::class }, got.items.map { it.id to it::class })
@@ -103,7 +103,7 @@ class SketchShareTest {
     fun drawingsWithoutTheNewThingsStayReadableForOlderVersions() {
         val old = SketchFile.write(Sketch(listOf(sketch.items[1])))
         assertEquals("PTB1", String(old.copyOf(4)))
-        assertEquals("PTB2", String(SketchFile.write(sketch).copyOf(4)))
+        assertEquals("PTB3", String(SketchFile.write(sketch).copyOf(4)))
     }
 
     @Test

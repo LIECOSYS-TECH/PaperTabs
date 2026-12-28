@@ -16,6 +16,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,7 +91,7 @@ class SketchTest {
     fun aBoardComesBackFromItsFile() {
         val before = everything()
         val saved = Sketch(before.items.take(2) + before.items[13])
-        val read = SketchFile.read(SketchFile.write(before, isDraft = true, saved = saved))!!
+        val read = SketchFile.read(SketchFile.write(before, isDraft = true, saved = saved))
         assertTrue(read.isDraft)
         assertEquals(3, read.saved!!.items.size)
         assertSame("one picture is stored once", (read.sketch.items[13] as Photo).image, (read.saved.items[2] as Photo).image)
@@ -100,24 +101,25 @@ class SketchTest {
         val one = SketchPicture.drawn(app, before, 700, false)
         val two = SketchPicture.drawn(app, read.sketch, 700, false)
         assertTrue(one.sameAs(two))
-        assertNull(SketchFile.read(SketchFile.write(saved))!!.saved)
+        assertNull(SketchFile.read(SketchFile.write(saved)).saved)
     }
 
     @Test
     fun aDamagedOrHostileFileIsRefusedWithoutACrash() {
         val good = SketchFile.write(everything())
         assertNotNull(SketchFile.read(good))
-        assertNull(SketchFile.read(ByteArray(0)))
-        assertNull(SketchFile.read(good.copyOf(good.size / 2)))
+        assertThrows(DamagedDrawing::class.java) { SketchFile.read(ByteArray(0)) }
+        assertThrows(DamagedDrawing::class.java) { SketchFile.read(good.copyOf(good.size / 2)) }
         val random = java.util.Random(7)
         repeat(300) {
             val bad = good.clone()
             repeat(6) { bad[random.nextInt(bad.size)] = random.nextInt(256).toByte() }
-            SketchFile.read(bad)
+            val problem = runCatching { SketchFile.read(bad) }.exceptionOrNull()
+            assertTrue("$problem", problem == null || problem is DamagedDrawing || problem is NewerDrawing)
         }
         val huge = good.clone()
         java.nio.ByteBuffer.wrap(huge).putInt(4, Int.MAX_VALUE)
-        assertNull(SketchFile.read(huge))
+        assertThrows(DamagedDrawing::class.java) { SketchFile.read(huge) }
     }
 
     @Test

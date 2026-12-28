@@ -119,8 +119,8 @@ class SketchStressTest {
             if (hand.items.isEmpty()) continue
             val sketch = Sketch(hand.items, listOf(Spot(1.0, 2.0, 3.0, 1)), Paper.entries.random(hand.random), if (seed % 2 == 0) 0xFF203040.toInt() else 0)
             val file = SketchFile.write(sketch)
-            val back = checkNotNull(SketchFile.read(file)) { "seed $seed" }.sketch
-            assertArrayEquals("seed $seed", SketchFile.write(back), SketchFile.write(checkNotNull(SketchFile.read(SketchFile.write(back))).sketch))
+            val back = SketchFile.read(file).sketch
+            assertArrayEquals("seed $seed", SketchFile.write(back), SketchFile.write(SketchFile.read(SketchFile.write(back)).sketch))
             assertEquals("seed $seed", file.size, SketchFile.write(back).size)
             assertEquals("seed $seed", sketch.items.map { it::class to it.id }, back.items.map { it::class to it.id })
             assertTrue("seed $seed can be shared", SketchShare.isSafe(back))
@@ -160,7 +160,7 @@ class SketchStressTest {
             timed("pour inside") { SketchBucket.pour(items, 780.0, 900.0, Bounds(600.0, 600.0, 960.0, 1_380.0), 1.0, 1, 9_999) }
             timed("pour from very near") { SketchBucket.pour(items, 780.0, 900.0, Bounds(779.99, 899.99, 780.01, 900.03), 0.00005, 1, 9_999) }
             val file = timed("write") { SketchShare.write(sketch, null) }
-            assertEquals(items.size, timed("read") { SketchShare.read(file, null) }.items.size)
+            assertEquals(items.size, timed("read") { SketchShare.read(file, null).sketch }.items.size)
             val locked = timed("write locked") { SketchShare.write(sketch, "river lamp stone") }
             timed("read locked") { SketchShare.read(locked, "river lamp stone") }
             timed("erase") { SketchEdits.rubbed(items, DoubleArray(200) { i -> if (i % 2 == 0) i * 7.0 else i * 6.0 }, 10.0) }
@@ -178,7 +178,7 @@ class SketchStressTest {
                 val bad = good.copyOf(if (turn % 10 == 0) hand.random.nextInt(good.size) else good.size)
                 repeat(1 + hand.random.nextInt(4)) { if (bad.isNotEmpty()) bad[hand.random.nextInt(bad.size)] = hand.random.nextInt().toByte() }
                 val from = System.nanoTime()
-                val sketch = SketchFile.read(bad)?.sketch
+                val sketch = runCatching { SketchFile.read(bad).sketch }.getOrNull()
                 if (sketch != null && runCatching { SketchShare.isSafe(sketch) }.getOrDefault(false)) {
                     kept++
                     val used = sketch.used!!

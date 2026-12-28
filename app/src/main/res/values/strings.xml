@@ -621,6 +621,9 @@
     <string name="note_unpinned">Note unpinned</string>
     <string name="note_gone">This note no longer exists</string>
     <string name="note_gone_about">It was deleted or it self-destructed.</string>
+    <string name="note_damaged_kept">A note here can\'t be read, so nothing was changed. Open it if you want to delete it.</string>
+    <string name="delete_unreadable_title">Delete this note for good?</string>
+    <string name="delete_unreadable_about">It can\'t be read now, and it can\'t go to the trash. A backup you made earlier may still hold it.</string>
     <string name="note_unreadable_about">Your data is untouched. Try unlocking again.</string>
     <string name="export_locked_question">Export this locked note?</string>
     <string name="export_locked_about">Anyone who gets the copy can read it.</string>
@@ -718,6 +721,7 @@
     <string name="erase_about">Deletes every note, locked note and setting for good</string>
     <string name="link_missing">This link isn\'t set up yet.</string>
     <string name="no_browser">No browser found. The link was copied.</string>
+    <string name="no_mail_app">No mail app found. The address was copied.</string>
     <string name="app_icon_color">App icon color</string>
     <string name="app_icon_color_about">Changes when you leave the app. Your home-screen icon may move or disappear. Add it again from the app list.</string>
     <string name="app_font">Font</string>
@@ -817,7 +821,7 @@
     <string name="state_on">On</string>
     <string name="notifications_off">Off. Reminders can\'t show.</string>
     <string name="report_problem">Report a problem</string>
-    <string name="report_problem_about">Opens GitHub in your browser. Nothing from your notes is sent.</string>
+    <string name="report_problem_about">Opens a mail to support@liecosys.xyz with your version and phone filled in. Nothing from your notes is sent.</string>
     <string name="key_protection">Key protection: %s</string>
     <string name="key_strongbox">StrongBox</string>
     <string name="key_hardware">Secure hardware</string>
@@ -1061,6 +1065,9 @@
     <string name="drawing_damaged">This drawing is damaged and can\'t be opened.</string>
     <string name="drawing_too_big">This drawing is too big for a PaperTabs file. SVG, PDF or PNG may still work.</string>
     <string name="drawing_newer">This drawing was made with a newer PaperTabs. Update the app to open it.</string>
+    <string name="drawing_newer_parts">This drawing has parts from a newer PaperTabs. You can look at it and share it, but not change it.</string>
+    <string name="drawing_newer_share">Update the app to share this drawing as a PaperTabs file. SVG, PDF or PNG still work.</string>
+    <string name="drawing_low_memory">There isn\'t enough free memory for this drawing. Close other apps and try again.</string>
     <string name="drawing_opening">Opening the drawing</string>
     <string name="drawing_add">Add</string>
     <string name="board_speed">Speed changes thickness</string>

@@ -10,11 +10,11 @@ const val WHITE_INK = 0xFFFFFFFF.toInt()
 const val MARKER_ALPHA = 110
 const val LIGHT_FILL_ALPHA = 70
 
-enum class Paper { Dots, Plain, Lines, Squares }
+enum class Paper(val number: Int) { Dots(0), Plain(1), Lines(2), Squares(3) }
 
-enum class Dash { Solid, Dashed, Dotted }
+enum class Dash(val number: Int) { Solid(0), Dashed(1), Dotted(2) }
 
-enum class Form { Polygon, Oval, Bubble, Cloud, Cylinder }
+enum class Form(val number: Int) { Polygon(0), Oval(1), Bubble(2), Cloud(3), Cylinder(4) }
 
 class Bounds(val left: Double, val top: Double, val right: Double, val bottom: Double) {
     val width get() = right - left

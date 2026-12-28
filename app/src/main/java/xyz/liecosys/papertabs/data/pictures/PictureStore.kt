@@ -15,6 +15,7 @@ import javax.crypto.spec.SecretKeySpec
 import org.bouncycastle.crypto.modes.ChaCha20Poly1305
 import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.KeyParameter
+import xyz.liecosys.papertabs.data.sketch.DamagedDrawing
 import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchFile
 import xyz.liecosys.papertabs.data.sketch.SketchPicture
@@ -52,23 +53,37 @@ class PictureStore(context: Context) {
         }
     }
 
-    fun read(picture: Picture): ByteArray? = runCatching {
+    fun read(picture: Picture): ByteArray? = runCatching { opened(picture) }.getOrNull()
+
+    private fun opened(picture: Picture): ByteArray {
         val key = Base64.decode(picture.key, Base64.NO_WRAP)
         try {
-            open(file(picture.blob).readBytes(), key, picture.blob)
+            return open(file(picture.blob).readBytes(), key, picture.blob)
         } finally {
             key.fill(0)
         }
-    }.getOrNull()
-
-    fun add(sketch: Sketch, isDraft: Boolean = false, saved: Sketch? = null): Picture {
-        val (width, height) = SketchPicture.sizeOf(sketch)
-        return add(SketchFile.write(sketch, isDraft, saved), width, height).copy(isSketch = true)
     }
 
-    fun sketch(picture: Picture): StoredSketch? {
-        val bytes = read(picture) ?: return null
-        return SketchFile.read(bytes).also { bytes.fill(0) }
+    fun add(sketch: Sketch, isDraft: Boolean = false, saved: Sketch? = null): Picture = addSketch(SketchFile.write(sketch, isDraft, saved), sketch)
+
+    fun add(stored: StoredSketch): Picture = if (stored.original != null) addSketch(stored.original, stored.sketch) else add(stored.sketch)
+
+    private fun addSketch(bytes: ByteArray, sketch: Sketch): Picture {
+        val (width, height) = SketchPicture.sizeOf(sketch)
+        return add(bytes, width, height).copy(isSketch = true, isNewSketch = SketchFile.isNew(bytes))
+    }
+
+    fun sketch(picture: Picture): StoredSketch {
+        val bytes = try {
+            opened(picture)
+        } catch (e: Exception) {
+            throw DamagedDrawing(e)
+        }
+        try {
+            return SketchFile.read(bytes)
+        } finally {
+            bytes.fill(0)
+        }
     }
 
     fun put(blob: String, from: InputStream, size: Long, sha256: String) {

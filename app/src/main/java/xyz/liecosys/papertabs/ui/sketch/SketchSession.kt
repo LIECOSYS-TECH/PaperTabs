@@ -104,7 +104,10 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     var hasSnapshot = false
     var drafted: Sketch? = if (start.isDraft) start.sketch else null
     var isSaving by mutableStateOf(false)
-    val isChanged get() = sketch !== saved
+    val isViewOnly = start.isPartial
+    val isChanged get() = !isViewOnly && sketch !== saved
+    private val opened = start
+    val shared get() = if (isViewOnly) opened else StoredSketch(sketch, false, null)
 
     private val past = ArrayDeque<Sketch>()
     private val future = ArrayDeque<Sketch>()
@@ -218,7 +221,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     }
 
     fun commit(next: Sketch) {
-        if (next === sketch) return
+        if (next === sketch || isViewOnly) return
         past.addLast(sketch)
         if (past.size > MOST_STEPS) past.removeFirst()
         future.clear()
@@ -227,7 +230,9 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
 
     fun commit(items: List<SketchItem>) = commit(sketch.with(items = items))
 
-    fun extend(items: List<SketchItem>) = show(sketch.with(items = items))
+    fun extend(items: List<SketchItem>) {
+        if (!isViewOnly) show(sketch.with(items = items))
+    }
 
     private fun show(next: Sketch) {
         sketch = next

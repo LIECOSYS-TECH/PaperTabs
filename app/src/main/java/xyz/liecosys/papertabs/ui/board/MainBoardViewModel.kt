@@ -21,6 +21,7 @@ import android.net.Uri
 import android.content.Context
 import xyz.liecosys.papertabs.data.repository.ReminderCheck
 import xyz.liecosys.papertabs.data.repository.NotesGo
+import xyz.liecosys.papertabs.data.local.DamagedNoteException
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.R
 import kotlinx.coroutines.sync.withLock
@@ -122,6 +123,8 @@ class MainBoardViewModel(
                 changes.awaitStored(made::isShownIn)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: DamagedNoteException) {
+                sayKept()
             } catch (_: Exception) {
                 PaperSonarController.show(
                     message = failure,
@@ -407,7 +410,16 @@ class MainBoardViewModel(
         deleted.add(movedToTrash(left.title, isLocked)) { bringBack(made, listOf(left.noteId)) }
     }
 
+    private fun sayKept() = PaperSonarController.show(text(R.string.note_damaged_kept), tone = SonarTone.WARNING, key = SAVE_FAILED)
+
+    fun canChange(noteIds: Set<Long>): Boolean {
+        if (uiState.value.notes.none { it.isDamaged && it.note.id in noteIds }) return true
+        sayKept()
+        return false
+    }
+
     fun trash(noteIds: Set<Long>) {
+        if (!canChange(noteIds)) return
         val note = notesOf(noteIds).singleOrNull()
         val message = if (note == null) {
             repository.quantityText(R.plurals.moved_to_trash_count, noteIds.size)
