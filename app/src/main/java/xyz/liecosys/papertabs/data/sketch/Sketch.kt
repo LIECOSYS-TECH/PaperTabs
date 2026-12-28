@@ -82,6 +82,24 @@ sealed class SketchItem {
     open val lineWidth: Double? get() = null
     open val lineDash: Dash? get() = null
     open fun lined(width: Double, dash: Dash): SketchItem = this
+    open val traces: List<Trace> get() = emptyList()
+    open val tracks: List<Track> get() = emptyList()
+    open val pointCount: Int get() = 8
+}
+
+private fun tracksOf(traces: List<Trace>): List<Track> = traces.map { trace ->
+    val box = trace.curves.bounds
+    Track(trace.curves.flat(max(max(box.width, box.height) / 2_000, trace.width / 8)), trace.width / 2)
+}
+
+class InkForm internal constructor(points: DoubleArray, weights: FloatArray?, width: Double, dash: Dash) {
+    val traces: List<Trace> by lazy { listOf(Trace(Curves.through(points, weights), width)).let { dashed(it, dash, width) } }
+    val tracks: List<Track> by lazy { tracksOf(traces) }
+    val bounds: Bounds by lazy { Bounds.of(points).grown(width * WIDEST / 2) }
+
+    private companion object {
+        const val WIDEST = 1.25
+    }
 }
 
 class Ink(
@@ -92,10 +110,14 @@ class Ink(
     val points: DoubleArray,
     val weights: FloatArray? = null,
     val dash: Dash = Dash.Solid,
-    override val rubs: List<Rub> = emptyList()
+    override val rubs: List<Rub> = emptyList(),
+    known: InkForm? = null
 ) : SketchItem() {
-    val traces: List<Trace> by lazy { listOf(Trace(Curves.through(points, weights), width)).let { dashed(it, dash, width) } }
-    override val bounds: Bounds by lazy { Bounds.of(points).grown(width * WIDEST / 2) }
+    private val form = known ?: InkForm(points, weights, width, dash)
+    override val traces get() = form.traces
+    override val tracks get() = form.tracks
+    override val bounds get() = form.bounds
+    override val pointCount get() = points.size / 2
     override val ink get() = color
     override val lineWidth get() = width
     override val lineDash get() = dash.takeUnless { isMarker }
@@ -103,17 +125,16 @@ class Ink(
     private fun copy(
         id: Long = this.id, color: Int = this.color, width: Double = this.width, points: DoubleArray = this.points,
         dash: Dash = this.dash, rubs: List<Rub> = this.rubs
-    ) = Ink(id, color, width, isMarker, points, weights, dash, rubs)
+    ) = Ink(
+        id, color, width, isMarker, points, weights, dash, rubs,
+        form.takeIf { points === this.points && width == this.width && dash == this.dash }
+    )
 
     override fun withId(id: Long) = copy(id = id)
     override fun rubbed(rubs: List<Rub>) = copy(rubs = rubs)
     override fun colored(color: Int) = copy(color = color)
     override fun lined(width: Double, dash: Dash) = copy(width = width, dash = if (isMarker) Dash.Solid else dash)
     override fun changed(by: Change) = copy(width = width * by.size, points = by.all(points), rubs = rubs.map { it.changed(by) })
-
-    private companion object {
-        const val WIDEST = 1.25
-    }
 }
 
 class Shape(
@@ -136,7 +157,8 @@ class Shape(
     override val rubs: List<Rub> = emptyList()
 ) : SketchItem() {
     val outlines: List<Curves> by lazy { outlinesOf(form, corners).map { it.placed(this) } }
-    val traces: List<Trace> by lazy { dashed(outlines.map { Trace(it, width) }, dash, width) }
+    override val traces: List<Trace> by lazy { dashed(outlines.map { Trace(it, width) }, dash, width) }
+    override val tracks: List<Track> by lazy { tracksOf(traces) }
     val body: DoubleArray by lazy { outlines[0].flat((hull.width + hull.height) / 2000) }
     private val hull: Bounds by lazy { outlines.map { it.bounds }.reduce(Bounds::joined) }
     override val bounds: Bounds by lazy { hull.grown(width / 2) }
@@ -200,7 +222,8 @@ class Arrow(
     val middleX get() = (x1 + x2) / 2 - (y2 - y1) * bend
     val middleY get() = (y1 + y2) / 2 + (x2 - x1) * bend
     val shaft: Curves by lazy { Curves.bent(x1, y1, controlX, controlY, x2, y2) }
-    val traces: List<Trace> by lazy {
+    override val tracks: List<Track> by lazy { tracksOf(traces) }
+    override val traces: List<Trace> by lazy {
         dashed(listOf(Trace(shaft, width)), dash, width) +
             listOfNotNull(
                 headOf(controlX, controlY, x1, y1).takeIf { hasStart },
@@ -290,6 +313,25 @@ class Words(
     override fun changed(by: Change) = copy(x = by.x(x), y = by.y(y), size = size * by.size, wide = wide * by.size, tall = tall * by.size)
 }
 
+class Fill(
+    override val id: Long,
+    val color: Int,
+    val contours: List<DoubleArray>,
+    override val rubs: List<Rub> = emptyList()
+) : SketchItem() {
+    override val bounds: Bounds by lazy { contours.map(Bounds::of).reduce(Bounds::joined) }
+    override val tracks: List<Track> by lazy { contours.map { Track(it + it.copyOf(2), 0.0) } }
+    override val pointCount get() = contours.sumOf { it.size / 2 }
+    override val ink get() = color
+
+    fun holds(x: Double, y: Double) = contours.count { SketchEdits.isInside(it, x, y) } % 2 == 1
+
+    override fun withId(id: Long) = Fill(id, color, contours, rubs)
+    override fun rubbed(rubs: List<Rub>) = Fill(id, color, contours, rubs)
+    override fun colored(color: Int) = Fill(id, color, contours, rubs)
+    override fun changed(by: Change) = Fill(id, color, contours.map(by::all), rubs.map { it.changed(by) })
+}
+
 class SketchImage(val bytes: ByteArray, val width: Int, val height: Int)
 
 class Photo(
@@ -310,11 +352,13 @@ class Spot(val x: Double, val y: Double, val scale: Double, val number: Int)
 class Sketch(
     val items: List<SketchItem> = emptyList(),
     val spots: List<Spot> = emptyList(),
-    val paper: Paper = Paper.Dots
+    val paper: Paper = Paper.Dots,
+    val board: Int = 0
 ) {
     val used: Bounds? by lazy { Bounds.of(items) }
     val isEmpty get() = items.isEmpty()
     val nextId: Long by lazy { (items.maxOfOrNull { it.id } ?: 0L) + 1 }
 
-    fun with(items: List<SketchItem> = this.items, spots: List<Spot> = this.spots, paper: Paper = this.paper) = Sketch(items, spots, paper)
+    fun with(items: List<SketchItem> = this.items, spots: List<Spot> = this.spots, paper: Paper = this.paper, board: Int = this.board) =
+        Sketch(items, spots, paper, board)
 }

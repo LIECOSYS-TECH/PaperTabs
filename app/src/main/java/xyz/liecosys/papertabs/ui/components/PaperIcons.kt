@@ -1462,6 +1462,24 @@ object PaperIcons {
         )
     }
 
+    val MorphDropper: MorphIconData by lazy {
+        strokes(
+            "Dropper",
+            listOf(12f to 9f, 3.6f to 17.4f, 3f to 18.8f, 3f to 20.2f, 2f to 22f, 3.8f to 21f, 5.2f to 21f, 6.6f to 20.4f, 15f to 12f),
+            soft(1.2f, 18f to 9f, 19.4f to 10.4f, 16.4f to 13.4f, 10.6f to 7.6f, 13.6f to 4.6f, 15f to 6f, 19f to 2f, 22f to 5f, 18f to 9f)
+        )
+    }
+
+    val MorphBucket: MorphIconData by lazy {
+        strokes(
+            "Bucket",
+            soft(2f, 19f to 11f, 11f to 3f, 1.4f to 12.6f, 9f to 20.6f, 19f to 11f),
+            listOf(5f to 2f, 10f to 7f),
+            listOf(2.2f to 13f, 17f to 13f),
+            listOf(20f to 16f, 19.5f to 17.2f, 18.6f to 18.4f, 18f to 20f, 18.6f to 21.4f, 20f to 22f, 21.4f to 21.4f, 22f to 20f, 21.4f to 18.4f, 20.5f to 17.2f, 20f to 16f)
+        )
+    }
+
     val MorphHighlighter: MorphIconData by lazy {
         strokes(
             "Highlighter",

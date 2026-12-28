@@ -54,6 +54,7 @@ class BackupCryptoManagerTest {
     )
 
     private val settings = BackupSettingsDto(
+        boardOptions = listOf("speed", "whole_lines"),
         fontStyle = "CAVEAT",
         themeMode = "DARK",
         appLockEnabled = true,
@@ -96,6 +97,7 @@ class BackupCryptoManagerTest {
         assertEquals(true, restored.appLockEnabled)
         assertEquals(30, restored.trashRetentionDays)
         assertEquals(true, restored.isListView)
+        assertEquals(listOf("speed", "whole_lines"), restored.boardOptions)
     }
 
     @Test

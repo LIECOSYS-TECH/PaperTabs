@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.theme
 
+import xyz.liecosys.papertabs.ui.sketch.BoardOption
 import xyz.liecosys.papertabs.widget.recordIntent
 import xyz.liecosys.papertabs.ui.components.observeReducedMotion
 import xyz.liecosys.papertabs.ui.components.LocalReducedMotion
@@ -95,6 +96,7 @@ object FontStyleStore {
     private val BOARD_SORTS = setOf("NEWEST", "CREATED", "OLDEST", SORT_MANUAL, "TITLE_AZ", "COLOR")
     private const val KEY_TELLS_AFTER_DESTRUCT = "tells_after_destruct"
     private const val KEY_LOCK_AGAIN = "lock_again"
+    private const val KEY_BOARD_OPTIONS = "board_options"
     private const val KEY_QUICK_FOLDER = "quick_capture_folder"
     val TRASH_RETENTION_CHOICES = listOf(7, 14, 30, 60, 90)
 
@@ -127,6 +129,9 @@ object FontStyleStore {
 
     private val _voiceOnCards = MutableStateFlow(true)
     val voiceOnCards: StateFlow<Boolean> = _voiceOnCards.asStateFlow()
+
+    private val _boardOptions = MutableStateFlow(BoardOption.AtFirst)
+    val boardOptions: StateFlow<Set<String>> = _boardOptions.asStateFlow()
 
     private val _iconColor = MutableStateFlow(AppIconColor.BLUE)
     val iconColor: StateFlow<AppIconColor> = _iconColor.asStateFlow()
@@ -184,6 +189,8 @@ object FontStyleStore {
         _highQualityVoice.value = prefs.getBoolean(KEY_HIGH_VOICE, false)
         _voiceJumpSeconds.value = prefs.getInt(KEY_VOICE_JUMP, 5).takeIf { it in VOICE_JUMPS } ?: 5
         _voiceOnCards.value = prefs.getBoolean(KEY_VOICE_ON_CARDS, true)
+        _ownColors.value = prefs.getString(KEY_OWN_COLORS, null).orEmpty().split(',').mapNotNull { it.toIntOrNull() }.take(MOST_OWN_COLORS)
+        _boardOptions.value = prefs.getStringSet(KEY_BOARD_OPTIONS, null)?.let(BoardOption::known) ?: BoardOption.AtFirst
         _iconColor.value = AppIconColor.fromKey(prefs.getString(KEY_ICON_COLOR, null))
         _flagSecureEnabled.value = prefs.getBoolean(KEY_FLAG_SECURE, true)
         _hapticsEnabled.value = prefs.getBoolean(KEY_HAPTICS, true)
@@ -270,6 +277,25 @@ object FontStyleStore {
         _voiceOnCards.value = enabled
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_VOICE_ON_CARDS, enabled).apply()
+    }
+
+    const val MOST_OWN_COLORS = 7
+    private const val KEY_OWN_COLORS = "own_colors"
+    private val _ownColors = MutableStateFlow<List<Int>>(emptyList())
+    val ownColors: StateFlow<List<Int>> = _ownColors.asStateFlow()
+
+    fun keepOwnColor(context: Context, color: Int) {
+        val next = (listOf(color) + _ownColors.value.filter { it != color }).take(MOST_OWN_COLORS)
+        _ownColors.value = next
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_OWN_COLORS, next.joinToString(",")).apply()
+    }
+
+    fun setBoardOptions(context: Context, keys: Collection<String>) {
+        val known = BoardOption.known(keys)
+        _boardOptions.value = known
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putStringSet(KEY_BOARD_OPTIONS, known).apply()
     }
 
     fun setFullPictures(context: Context, enabled: Boolean) {
@@ -394,7 +420,8 @@ object FontStyleStore {
         widgetPictures = _widgetPictures.value,
         highQualityVoice = _highQualityVoice.value,
         voiceJumpSeconds = _voiceJumpSeconds.value,
-        voiceOnCards = _voiceOnCards.value
+        voiceOnCards = _voiceOnCards.value,
+        boardOptions = _boardOptions.value.sorted()
     )
 
     fun hasCustomSettings(): Boolean =
@@ -417,6 +444,7 @@ object FontStyleStore {
             _highQualityVoice.value ||
             _voiceJumpSeconds.value != 5 ||
             !_voiceOnCards.value ||
+            _boardOptions.value != BoardOption.AtFirst ||
             _lockAgain.value != LockAgain.NOW
 
     fun applyBackupSettings(context: Context, settings: BackupSettingsDto) {
@@ -440,6 +468,7 @@ object FontStyleStore {
         settings.highQualityVoice?.let { setHighQualityVoice(context, it) }
         settings.voiceJumpSeconds?.let { setVoiceJumpSeconds(context, it) }
         settings.voiceOnCards?.let { setVoiceOnCards(context, it) }
+        settings.boardOptions?.let { setBoardOptions(context, it) }
     }
 
     fun syncShortcutIfIconChanged(context: Context) {

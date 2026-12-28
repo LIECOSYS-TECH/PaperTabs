@@ -4,6 +4,7 @@ package xyz.liecosys.papertabs.data.voice
 import android.content.Context
 import android.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -60,6 +61,10 @@ internal object VoiceInbox {
         app.appScope.launch {
             try {
                 deliverNow(app, saysWaiting)
+            } catch (problem: CancellationException) {
+                throw problem
+            } catch (problem: Exception) {
+                if (saysWaiting) PaperSonarController.show(app.getString(R.string.voice_waits_for_unlock), key = "voice-waits")
             } finally {
                 app.repository.saves.end()
             }
@@ -70,7 +75,7 @@ internal object VoiceInbox {
         if (app.awaitVault() != VaultInitState.Ready) return
         turn.withLock {
             val vault = NoteCryptoVault.getInstance(app)
-            prefs(app).all.forEach { (blob, value) ->
+            prefs(app).all.entries.sortedBy { app.repository.pictures.file(it.key).lastModified() }.forEach { (blob, value) ->
                 if (blob == VoiceRecorder.live.value?.blob) return@forEach
                 val text = value as? String ?: return@forEach
                 val noteId = noteOf(text) ?: return@forEach
@@ -85,10 +90,10 @@ internal object VoiceInbox {
                     runCatching { app.repository.addVoice(noteId, whole, replaces) }.getOrDefault(false)
                 }
                 if (isTaken && holder != null) {
-                    app.appScope.launch { dropWhenSaved(app, blob, holder) }
+                    app.appScope.launch { runCatching { dropWhenSaved(app, blob, holder) } }
                 } else if (isTaken) {
                     drop(app, blob)
-                } else if (saysWaiting) PaperSonarController.show(app.getString(R.string.voice_waits_for_unlock), key = "voice-waits")
+                } else if (saysWaiting) PaperSonarController.show(app.getString(if (picture.voice == null) R.string.picture_waits_for_unlock else R.string.voice_waits_for_unlock), key = "voice-waits")
             }
         }
     }
@@ -104,7 +109,7 @@ internal object VoiceInbox {
 
     private fun recovered(app: PaperTabsApp, written: String): Picture? {
         val picture = Picture.read(written) ?: return null
-        val info = picture.voice ?: return null
+        val info = picture.voice ?: return picture.takeIf { app.repository.pictures.file(it.blob).exists() }
         val key = Base64.decode(picture.key, Base64.NO_WRAP)
         val file = VoiceFile(app.repository.pictures, picture.blob, key)
         val frames = runCatching { file.frameCount() }.getOrDefault(0L)

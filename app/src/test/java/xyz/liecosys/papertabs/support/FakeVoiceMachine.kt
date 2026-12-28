@@ -20,6 +20,12 @@ class FakeVoiceMachine : VoiceMachine {
 
     @Volatile
     var isSpeakerHeld = false
+
+    @Volatile
+    var isFileHeld = false
+
+    @Volatile
+    var isMicTaken = false
     private var heard = 0L
     val micsOpen = AtomicInteger()
     val played = AtomicInteger()
@@ -32,6 +38,8 @@ class FakeVoiceMachine : VoiceMachine {
         if (isMicBusy) throw java.io.IOException("busy")
         micsOpen.incrementAndGet()
         return object : VoiceInput {
+            override val isSilenced get() = isMicTaken
+
             override fun read(into: ShortArray): Int = synchronized(this@FakeVoiceMachine) {
                 val count = minOf(into.size, toHear)
                 toHear -= count
@@ -89,6 +97,7 @@ class FakeVoiceMachine : VoiceMachine {
 
     override fun readFile(context: Context, uri: Uri, onSound: (ShortArray, Int) -> Unit) {
         if (uri.toString().contains("broken")) throw java.io.IOException("no sound")
+        while (isFileHeld) Thread.sleep(5)
         repeat(100) { onSound(ShortArray(FRAME_SAMPLES) { 5_000 }, FRAME_SAMPLES) }
     }
 

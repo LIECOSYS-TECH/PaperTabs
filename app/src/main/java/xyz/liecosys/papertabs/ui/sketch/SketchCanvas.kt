@@ -1,13 +1,15 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.sketch
 
+import androidx.compose.runtime.SideEffect
+import xyz.liecosys.papertabs.data.sketch.SketchBucket
+import xyz.liecosys.papertabs.data.sketch.Fill
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -55,7 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.data.sketch.Bounds
+import xyz.liecosys.papertabs.data.sketch.MARKER_ALPHA
 import xyz.liecosys.papertabs.data.sketch.Paper
 import xyz.liecosys.papertabs.data.sketch.Shape
 import xyz.liecosys.papertabs.data.sketch.SketchPainter
@@ -66,9 +69,13 @@ import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 private const val MORPH_MS = 260
+private const val SPREAD_MS = 320
 
 @Composable
-internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: () -> Unit, modifier: Modifier = Modifier) {
+internal fun boardIsDark(session: SketchSession) = PaperPalette.isDarkMode && session.sketch.board == 0
+
+@Composable
+internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: () -> Unit, onNothing: () -> Unit, modifier: Modifier = Modifier) {
     val density = LocalDensity.current.density
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -102,26 +109,41 @@ internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: ()
         }
         session.flight = null
     }
+    val nothing by rememberUpdatedState(onNothing)
+    LaunchedEffect(session.pouring) {
+        val (x, y) = session.pouring ?: return@LaunchedEffect
+        val from = session.sketch
+        val view = session.view
+        if (view != null) {
+            val shown = view.shown(session.width, session.height)
+            val done = withContext(Dispatchers.Default) { SketchBucket.pour(from.items, x, y, shown, density / view.scale, SketchTools.bucket, from.nextId) }
+            if (done == null) nothing() else session.poured(from, done, x, y)
+        }
+        session.pouring = null
+    }
+    val spread = remember { Animatable(1f) }
+    LaunchedEffect(session.spreading) {
+        if (session.spreading == null) return@LaunchedEffect
+        if (!isReduced) {
+            spread.snapTo(0f)
+            spread.animateTo(1f, tween(SPREAD_MS))
+        }
+        session.spreading = null
+    }
     val snapped by rememberUpdatedState(onSnap)
     val full by rememberUpdatedState(onFull)
-    val isDark = PaperPalette.isDarkMode
+    val isDark = boardIsDark(session)
+    val board = session.sketch.board
     val accent = PaperPalette.AccentTint
-    val grid = PaperPalette.PrimaryInk
-    val paperColor = PaperPalette.BoardCanvas
+    val grid = if (board == 0) PaperPalette.PrimaryInk else tickOn(Color(board))
+    val paperColor = if (board == 0) PaperPalette.BoardCanvas else Color(board)
     val description = pluralStringResource(R.plurals.drawing_holds, session.sketch.items.size, session.sketch.items.size)
 
-    val hidden by remember(session) {
-        derivedStateOf {
-            buildSet {
-                session.carried?.let { carried ->
-                    addAll(carried.ids)
-                    carried.arrows.forEach { add(it.id) }
-                }
-                session.morphing?.let { add(it.hidden) }
-                session.typing?.id?.let { add(it) }
-            }
-        }
-    }
+    val films = remember(session, context) { SketchFilms(context, session) }
+    val darkNow by rememberUpdatedState(isDark)
+    SideEffect { session.colorAt = { x, y -> films.colorAt(x, y, paperColor.toArgb()) } }
+    LaunchedEffect(films) { films.run { darkNow } }
+    LaunchedEffect(films) { snapshotFlow { films.shown?.revision }.collect { if (it != null) session.filmed(it) } }
 
     Box(
         modifier
@@ -138,6 +160,10 @@ internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: ()
                     val touch = SketchTouch.of(session, density, { snapped() }, { full() })
                     var isDrawing = touch.begin(down.position.x, down.position.y, down.uptimeMillis)
                     var isZooming = false
+                    val before = session.view
+                    var most = 1
+                    var strayed = 0f
+                    var swelled = 1f
                     var last = down.position
                     var time = down.uptimeMillis
                     down.consume()
@@ -152,12 +178,17 @@ internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: ()
                             if (isDrawing) touch.cancel()
                             isDrawing = false
                             isZooming = true
+                            most = maxOf(most, event.changes.count { it.pressed })
                             val middle = event.calculateCentroid(useCurrent = false)
                             val now = session.view
                             if (middle.isSpecified && now != null) {
                                 val pan = event.calculatePan()
+                                val zoom = event.calculateZoom()
+                                strayed += pan.getDistance()
+                                swelled *= zoom
+                                session.isZooming = true
                                 session.view = now
-                                    .zoomed(event.calculateZoom().toDouble(), middle.x.toDouble(), middle.y.toDouble(), session.width, session.height)
+                                    .zoomed(zoom.toDouble(), middle.x.toDouble(), middle.y.toDouble(), session.width, session.height)
                                     .moved(pan.x.toDouble(), pan.y.toDouble())
                             }
                         } else if (!isZooming && isDrawing) {
@@ -172,46 +203,136 @@ internal fun SketchCanvas(session: SketchSession, onSnap: () -> Unit, onFull: ()
                             }
                         }
                         event.changes.forEach { it.consume() }
+                        time = event.changes.maxOf { it.uptimeMillis }
                         if (event.changes.none { it.pressed }) break
+                    }
+                    session.isZooming = false
+                    val isStill = strayed < TAP_STRAY * density && swelled in 0.94f..1.06f && time - down.uptimeMillis < TAP_MS
+                    if (isZooming && isStill && BoardOption.TapUndo.isOn) {
+                        session.view = before
+                        if (most == 2) session.undo() else session.redo()
                     }
                     if (isDrawing) touch.end(last.x, last.y, time)
                 }
             }
     ) {
-        Canvas(Modifier.matchParentSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
-            decoded
+        Canvas(Modifier.matchParentSize()) {
             val view = session.view ?: return@Canvas
             drawRect(paperColor)
             drawPaper(session.sketch.paper, view, grid, density)
-            val items = session.items
-            drawIntoCanvas { canvas ->
-                painter.draw(canvas.nativeCanvas, if (hidden.isEmpty()) items else items.filter { it.id !in hidden }, view, size.width, size.height, isDark)
-            }
         }
-        Canvas(Modifier.matchParentSize()) { drawMoving(session, painter, isDark, accent, paperColor, morph.value) }
+        Canvas(Modifier.matchParentSize()) {
+            decoded
+            drawInk(session, films, painter, isDark, spread.value)
+        }
+        Canvas(Modifier.matchParentSize()) { drawMoving(session, films, painter, isDark, accent, paperColor, morph.value) }
+        Magnifier(session, Modifier.matchParentSize())
     }
 }
 
+private const val TAP_MS = 260L
+private const val TAP_STRAY = 10f
+
+private val Wipe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+    xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+}
+private val Under = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER) }
+
+private fun DrawScope.drawInk(session: SketchSession, films: SketchFilms, painter: SketchPainter, isDark: Boolean, spread: Float) = drawIntoCanvas { canvas ->
+    val native = canvas.nativeCanvas
+    val view = session.view ?: return@drawIntoCanvas
+    val items = session.sketch.items
+    val now = films.shown
+    val hidden = session.morphing?.hidden
+    val live = session.trail
+    val trails = if (live == null) session.trails else session.trails + live
+    val pending = if (now == null) trails.filter { it === live } else trails.filter { it.revision > now.revision }
+    if (live != null) session.trailSteps
+    val spreading = session.spreading
+    fun spread() {
+        val fill = spreading?.fill ?: return
+        val x = view.screenX(spreading.x, size.width.toDouble()).toFloat()
+        val y = view.screenY(spreading.y, size.height.toDouble()).toFloat()
+        val far = listOf(fill.bounds.left, fill.bounds.right).maxOf { abs(it - spreading.x) } + listOf(fill.bounds.top, fill.bounds.bottom).maxOf { abs(it - spreading.y) }
+        native.save()
+        native.clipPath(android.graphics.Path().apply {
+            addCircle(x, y, (far * view.scale).coerceAtMost((size.width + size.height) * 2.0).toFloat() * PaperMotion.soft(spread), android.graphics.Path.Direction.CW)
+        })
+        painter.draw(native, listOf(fill), view, size.width, size.height, isDark)
+        native.restore()
+    }
+    if (spreading?.isOver == false) spread()
+    val under = if (now == null) emptyList() else films.missing(items, now).filter { it is Fill && it.id != spreading?.fill?.id && it.id !in session.liftedIds && !session.isOver(items, it) }
+    if (under.isNotEmpty()) painter.draw(native, under, view, size.width, size.height, isDark)
+    if (pending.isNotEmpty()) native.saveLayer(null, null)
+    if (now == null) {
+        val lifted = session.liftedIds
+        painter.draw(native, items.filter { it.id !in lifted && it.id != hidden }, view, size.width, size.height, isDark)
+    } else {
+        films.draw(native, now, view, size.width.toDouble(), size.height.toDouble())
+    }
+    if (pending.isNotEmpty()) {
+        pending.forEach { wipe(native, it, view, size.width, size.height) }
+        native.saveLayer(null, Under)
+        painter.drawKept(native, items, view, size.width, size.height, isDark)
+        native.restore()
+        native.restore()
+    }
+    if (spreading?.isOver == true) spread()
+    if (now == null) return@drawIntoCanvas
+    val lifted = session.liftedIds
+    val dropped = session.dropped?.takeIf { it.revision > now.revision }?.carried?.ids.takeIf { now.lift != null }.orEmpty()
+    val missing = films.missing(items, now).filter { it.id !in lifted && it.id != hidden && it.id !in dropped && it !in under }
+    if (missing.isNotEmpty()) painter.draw(native, missing, view, size.width, size.height, isDark)
+}
+
+private fun wipe(canvas: android.graphics.Canvas, trail: Trail, view: SketchView, width: Float, height: Float) {
+    val points = trail.points
+    val path = android.graphics.Path()
+    for (i in 0 until points.size) {
+        val x = view.screenX(points.x(i), width.toDouble()).toFloat()
+        val y = view.screenY(points.y(i), height.toDouble()).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    Wipe.strokeWidth = (trail.radius * 2 * view.scale).toFloat()
+    canvas.drawPath(path, Wipe)
+}
+
 private fun DrawScope.drawMoving(
-    session: SketchSession, painter: SketchPainter, isDark: Boolean, accent: Color, paperColor: Color, morphed: Float
+    session: SketchSession, films: SketchFilms, painter: SketchPainter, isDark: Boolean, accent: Color, paperColor: Color, morphed: Float
 ) {
     val view = session.view ?: return
     val typing = session.typing
-    val carried = session.carried
     val morphing = session.morphing
-    val items = session.items
+    val now = films.shown
+    val drawn = now?.drawn.orEmpty()
+    val held = session.carried ?: session.dropped?.takeIf { now != null && it.revision > now.revision }?.carried
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
-        if (carried != null) {
-            val by = carried.change
+        if (held != null && held.ids.none { it in drawn }) {
+            val by = held.change
             val moved = SketchView(
                 by.fromX + (view.x - by.toX) / by.scaleX, by.fromY + (view.y - by.toY) / by.scaleY, view.scale * by.scaleX
             )
-            painter.draw(native, items.filter { it.id in carried.ids }, moved, size.width, size.height, isDark)
-            painter.draw(native, carried.arrows, view, size.width, size.height, isDark)
+            val lift = now?.lift?.takeIf { now.held == held.ids }
+            if (lift != null) films.drawLift(native, lift, moved, size.width.toDouble(), size.height.toDouble())
+            else if (session.carried != null) painter.draw(native, session.sketch.items.filter { it.id in held.ids }, moved, size.width, size.height, isDark)
+            if (session.carried != null) painter.draw(native, held.arrows, view, size.width, size.height, isDark)
         }
-        session.typedItem?.let { painter.draw(native, listOf(it), view, size.width, size.height, isDark) }
-        session.live?.let { painter.draw(native, listOf(it), view, size.width, size.height, isDark) }
+        session.draft?.let { next ->
+            val lifted = session.liftedIds
+            painter.draw(native, next.filter { it.id in lifted && it.id !in drawn }, view, size.width, size.height, isDark)
+        }
+        session.typedItem?.takeIf { it.id !in drawn }?.let { painter.draw(native, listOf(it), view, size.width, size.height, isDark) }
+        session.live?.let { pen ->
+            session.liveSteps
+            if (pen.isMarker) native.saveLayerAlpha(null, MARKER_ALPHA)
+            painter.draw(native, pen.inks(), view, size.width, size.height, isDark)
+            if (pen.isMarker) native.restore()
+        }
     }
     fun at(x: Double, y: Double) = Offset(view.screenX(x, size.width.toDouble()).toFloat(), view.screenY(y, size.height.toDouble()).toFloat())
     if (morphing != null) {
@@ -256,9 +377,10 @@ private fun DrawScope.drawChosen(session: SketchSession, view: SketchView, accen
         view.screenX(by?.x(x) ?: x, size.width.toDouble()).toFloat().coerceIn(-1e6f, 1e6f),
         view.screenY(by?.y(y) ?: y, size.height.toDouble()).toFloat().coerceIn(-1e6f, 1e6f)
     )
-    val handles = handlesOf(picked)
+    val least = PICK_ROOM.dp.toPx() / view.scale
+    val handles = handlesOf(picked, least)
     if (handles.size == 4) {
-        val box = Bounds.of(picked) ?: return
+        val box = pickBox(picked, least) ?: return
         val from = at(box.left, box.top)
         val to = at(box.right, box.bottom)
         drawRoundRect(

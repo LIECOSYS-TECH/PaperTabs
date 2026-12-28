@@ -23,15 +23,17 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.reminder.NOTICE_BLUE
 import xyz.liecosys.papertabs.widget.openAppIntent
 
-private data class Shown(val isRecording: Boolean, val isPaused: Boolean, val seconds: Long)
+private data class Shown(val isRecording: Boolean, val isPaused: Boolean, val seconds: Long, val isWaiting: Boolean = false)
 
 class VoiceService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watching: Job? = null
+    private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         when (intent?.action) {
             PAUSE -> if (VoiceRecorder.live.value != null) VoiceRecorder.pause() else VoicePlayer.pause()
             RESUME -> if (VoiceRecorder.live.value != null) VoiceRecorder.resume() else VoicePlayer.play()
@@ -43,14 +45,14 @@ class VoiceService : Service() {
         val shown = current()
         if (shown == null) {
             show(Shown(false, true, 0L))
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         show(shown)
         if (watching == null) {
             watching = scope.launch {
                 combine(VoiceRecorder.live, VoicePlayer.now) { _, _ -> current() }.distinctUntilChanged().collect {
-                    if (it == null) stopSelf() else show(it)
+                    if (it == null) stopSelf(lastStart) else show(it)
                 }
             }
         }
@@ -58,7 +60,7 @@ class VoiceService : Service() {
     }
 
     private fun current(): Shown? {
-        VoiceRecorder.live.value?.let { return Shown(true, it.isPaused, it.elapsedMs / 1000L) }
+        VoiceRecorder.live.value?.let { return Shown(true, it.isPaused, it.elapsedMs / 1000L, it.isWaiting) }
         val playing = VoicePlayer.now.value ?: return null
         if (!playing.isPlaying && playing.positionMs >= playing.durationMs) return null
         return if (playing.isPlaying || watching != null) Shown(false, !playing.isPlaying, 0L) else null
@@ -74,7 +76,7 @@ class VoiceService : Service() {
         val title = if (!shown.isRecording) {
             getString(R.string.voice_note)
         } else {
-            getString(if (shown.isPaused) R.string.voice_paused_at else R.string.voice_recording_at, lengthText(shown.seconds * 1000L))
+            getString(if (shown.isPaused) R.string.voice_paused_at else if (shown.isWaiting) R.string.voice_waiting_at else R.string.voice_recording_at, lengthText(shown.seconds * 1000L))
         }
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_note)
@@ -89,6 +91,7 @@ class VoiceService : Service() {
             .build()
         val type = if (shown.isRecording) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         runCatching { startForeground(NOTIFICATION_ID, notification, type) }
+            .recoverCatching { startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
     }
 
     override fun onDestroy() {

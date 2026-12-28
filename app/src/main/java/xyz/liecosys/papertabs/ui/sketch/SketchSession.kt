@@ -1,9 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.sketch
 
+import xyz.liecosys.papertabs.data.sketch.Poured
+import xyz.liecosys.papertabs.data.sketch.Fill
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.max
@@ -28,7 +32,7 @@ import xyz.liecosys.papertabs.data.sketch.Spot
 import xyz.liecosys.papertabs.data.sketch.StoredSketch
 import xyz.liecosys.papertabs.data.sketch.Words
 
-internal enum class SketchTool { Pen, Highlighter, Rubber, Pick, Type }
+internal enum class SketchTool { Pen, Highlighter, Bucket, Rubber, Pick, Type }
 
 internal object SketchTools {
     const val THINNEST = 1f
@@ -40,6 +44,7 @@ internal object SketchTools {
 
     var color by mutableIntStateOf(BLACK_INK)
     var markerColor by mutableIntStateOf(0xFFFBBC04.toInt())
+    var bucket by mutableIntStateOf(0xFFD93025.toInt())
     var pen by mutableFloatStateOf(3.5f)
     var marker by mutableFloatStateOf(16f)
     var rubber by mutableFloatStateOf(14f)
@@ -52,6 +57,42 @@ internal class Typing(val id: Long?, val isLabel: Boolean, val x: Double, val y:
 }
 
 internal class Carried(val ids: Set<Long>, val change: Change, val arrows: List<SketchItem>)
+
+internal class Trail(val radius: Double) {
+    val points = Points()
+    var revision by mutableLongStateOf(Long.MAX_VALUE)
+}
+
+internal class Spreading(val fill: Fill, val x: Double, val y: Double, val isOver: Boolean)
+
+internal class Dropped(val carried: Carried, val revision: Long)
+
+internal class Points {
+    private var store = DoubleArray(256)
+    var size = 0
+        private set
+
+    fun add(x: Double, y: Double) {
+        if (size * 2 == store.size) store = store.copyOf(store.size * 2)
+        store[size * 2] = x
+        store[size * 2 + 1] = y
+        size++
+    }
+
+    fun clear() {
+        size = 0
+    }
+
+    fun x(i: Int) = store[i * 2]
+    fun y(i: Int) = store[i * 2 + 1]
+    fun part(from: Int, to: Int): DoubleArray = store.copyOfRange(from * 2, to * 2)
+    fun all(): DoubleArray = part(0, size)
+}
+
+internal interface LivePen {
+    val isMarker: Boolean
+    fun inks(): List<SketchItem>
+}
 
 internal class Morphing(val from: DoubleArray, val to: DoubleArray, val isClosed: Boolean, val hidden: Long, val color: Int, val width: Double)
 
@@ -84,7 +125,21 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     var coveredTop = 0.0
     var coveredBottom = 0.0
 
-    var live by mutableStateOf<SketchItem?>(null)
+    var live by mutableStateOf<LivePen?>(null)
+    var liveSteps by mutableIntStateOf(0)
+    var trail by mutableStateOf<Trail?>(null)
+    var trails by mutableStateOf<List<Trail>>(emptyList())
+    var trailSteps by mutableIntStateOf(0)
+    var wiped by mutableStateOf<Set<Long>>(emptySet())
+    var isZooming by mutableStateOf(false)
+    var dropped by mutableStateOf<Dropped?>(null)
+    var pouring by mutableStateOf<Pair<Double, Double>?>(null)
+    var spreading by mutableStateOf<Spreading?>(null)
+    var dropper by mutableStateOf<Dropper?>(null)
+    var colorAt: (Float, Float) -> Int = { _, _ -> BLACK_INK }
+    var revision by mutableLongStateOf(0L)
+        private set
+    val isMoving get() = isZooming || flight != null
     var draft by mutableStateOf<List<SketchItem>?>(null)
     var carried by mutableStateOf<Carried?>(null)
     var lasso by mutableStateOf<DoubleArray?>(null)
@@ -93,7 +148,22 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     var typing by mutableStateOf<Typing?>(null)
 
     val items: List<SketchItem> get() = draft ?: sketch.items
-    val picked: List<SketchItem> get() = chosen.let { ids -> if (ids.isEmpty()) emptyList() else items.filter { it.id in ids } }
+    val picked: List<SketchItem> by derivedStateOf { chosen.let { ids -> if (ids.isEmpty()) emptyList() else items.filter { it.id in ids } } }
+    val liftedIds: Set<Long> by derivedStateOf {
+        buildSet {
+            carried?.let { held ->
+                addAll(held.ids)
+                held.arrows.forEach { add(it.id) }
+            }
+            draft?.let { next ->
+                val known = sketch.items
+                next.forEachIndexed { index, item -> if (known.getOrNull(index) !== item) add(item.id) }
+            }
+            typing?.id?.let { add(it) }
+            spreading?.let { add(it.fill.id) }
+            addAll(wiped)
+        }
+    }
 
     fun resize(width: Double, height: Double, density: Float) {
         if (width <= 0.0 || height <= 0.0) return
@@ -114,6 +184,21 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
         flight = wholeView(density)
     }
 
+    fun showNormal(density: Float) {
+        val now = view ?: return
+        flight = SketchView(now.x, now.y, density.toDouble())
+    }
+
+    fun poured(from: Sketch, done: Poured, x: Double, y: Double) {
+        if (from !== sketch) return
+        val made = done.made
+        if (made != null) spreading = Spreading(made, x, y, isOver(done.items, made))
+        commit(done.items)
+    }
+
+    fun isOver(items: List<SketchItem>, fill: SketchItem): Boolean = items.takeWhile { it.id != fill.id }
+        .any { (it is Fill || it is Photo || (it is Shape && it.fill != 0)) && it.bounds.touches(fill.bounds) }
+
     fun lookAtTyping(density: Float) {
         val now = typing ?: return
         val from = view ?: return
@@ -128,6 +213,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
 
     fun use(next: SketchTool) {
         finishTyping()
+        dropper = null
         tool = next
         if (next != SketchTool.Pick) chosen = emptySet()
     }
@@ -144,6 +230,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
 
     private fun show(next: Sketch) {
         sketch = next
+        revision++
         canUndo = past.isNotEmpty()
         canRedo = future.isNotEmpty()
         if (chosen.isNotEmpty()) {
@@ -174,6 +261,9 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
         lasso = null
         rubbing = null
         morphing = null
+        trail = null
+        wiped = emptySet()
+        spreading = null
     }
 
     val isFull: Boolean get() = pointsOf(sketch.items) >= SketchFile.MOST_POINTS
@@ -184,7 +274,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     private fun pointsOf(items: List<SketchItem>): Int {
         if (counted === items) return count
         counted = items
-        count = items.sumOf { item -> (if (item is Ink) item.points.size / 2 else 8) + item.rubs.sumOf { it.points.size / 2 } }
+        count = items.sumOf { item -> item.pointCount + item.rubs.sumOf { it.points.size / 2 } }
         return count
     }
 
@@ -223,7 +313,7 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
     private fun hasRoom(added: List<SketchItem>): Boolean {
         val images = (sketch.items + added).filterIsInstance<Photo>().map { it.image }.distinct()
         return images.sumOf { it.bytes.size.toLong() } <= SketchFile.MOST_IMAGE_BYTES &&
-            pointsOf(sketch.items) + added.sumOf { if (it is Ink) it.points.size / 2 else 8 } <= SketchFile.MOST_POINTS
+            pointsOf(sketch.items) + added.sumOf { it.pointCount } <= SketchFile.MOST_POINTS
     }
 
     fun addPhoto(image: SketchImage): Boolean {
@@ -261,8 +351,13 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
         if (paper != sketch.paper) commit(sketch.with(paper = paper))
     }
 
+    fun useBoard(color: Int) {
+        if (color != sketch.board) commit(sketch.with(board = color))
+    }
+
     fun keepSpot() {
         val now = view ?: return
+        if (sketch.spots.size >= SketchFile.MOST_SPOTS) return
         val number = (sketch.spots.maxOfOrNull { it.number } ?: 0) + 1
         commit(sketch.with(spots = sketch.spots + Spot(now.x, now.y, now.scale, number)))
     }
@@ -328,10 +423,26 @@ internal class SketchSession(var key: Long?, start: StoredSketch, val origin: St
         carried = Carried(ids, change, arrows)
     }
 
+    fun endTrail() {
+        val done = trail ?: return
+        trail = null
+        val next = SketchEdits.rubbed(sketch.items, done.points.all(), done.radius)
+        if (next === sketch.items) return
+        commit(next)
+        done.revision = revision
+        trails = trails + done
+    }
+
+    fun filmed(upTo: Long) {
+        if (trails.any { it.revision <= upTo }) trails = trails.filter { it.revision > upTo }
+        if ((dropped?.revision ?: Long.MAX_VALUE) <= upTo) dropped = null
+    }
+
     fun dropCarried() {
         val done = carried ?: return
-        carried = null
         commit(SketchEdits.changed(sketch.items, done.ids, done.change))
+        dropped = Dropped(done, revision)
+        carried = null
     }
 
     companion object {

@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.voice
 
+import android.media.AudioManager
+import android.media.AudioFocusRequest
+import android.media.AudioAttributes
 import android.content.Context
 import android.util.Base64
 import java.util.concurrent.ConcurrentHashMap
@@ -28,8 +31,24 @@ data class Recording(
     val levels: List<Int> = emptyList(),
     val isPaused: Boolean = false,
     val isStopping: Boolean = false,
+    val isWaiting: Boolean = false,
     val continues: String? = null
 )
+
+private class Quiet(context: Context) {
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .build()
+
+    fun ask() {
+        runCatching { audio?.requestAudioFocus(request) }
+    }
+
+    fun letGo() {
+        runCatching { audio?.abandonAudioFocusRequest(request) }
+    }
+}
 
 object VoiceRecorder {
     private val state = MutableStateFlow<Recording?>(null)
@@ -114,6 +133,7 @@ object VoiceRecorder {
         var frames = 0L
         var failed = false
         val waiting = ArrayList<ByteArray>()
+        val quiet = Quiet(app)
 
         fun written(): String {
             val before = current.before?.voice
@@ -148,19 +168,35 @@ object VoiceRecorder {
             val buffer = ShortArray(SAMPLES_A_LEVEL)
             while (!current.isStopping && frames < LONGEST_FRAMES) {
                 if (current.isPaused) {
-                    input?.release()
-                    input = null
+                    if (input != null) {
+                        input.release()
+                        input = null
+                        quiet.letGo()
+                        state.update { it?.copy(isWaiting = false) }
+                    }
                     flush()
                     Thread.sleep(40)
                     continue
                 }
-                val mic = input ?: machine.input().also { input = it }
+                val mic = input ?: machine.input().also {
+                    input = it
+                    quiet.ask()
+                }
                 val count = mic.read(buffer)
                 if (count < 0) throw java.io.IOException("The microphone stopped.")
                 if (count == 0) {
                     Thread.sleep(5)
                     continue
                 }
+                if (mic.isSilenced != (state.value?.isWaiting == true)) {
+                    val isWaiting = !(state.value?.isWaiting ?: false)
+                    state.update { it?.copy(isWaiting = isWaiting) }
+                    if (isWaiting) {
+                        flush()
+                        PaperSonarController.show(app.getString(R.string.voice_mic_taken), key = "voice-mic")
+                    }
+                }
+                if (mic.isSilenced) continue
                 val level = loudness(buffer, count)
                 levels += level
                 for (frame in encoder.encode(buffer, count)) {
@@ -182,6 +218,7 @@ object VoiceRecorder {
             runCatching { flush() }
         } finally {
             input?.release()
+            quiet.letGo()
             encoder?.release()
         }
         if (current.isThrownAway || frames == startFrames) {

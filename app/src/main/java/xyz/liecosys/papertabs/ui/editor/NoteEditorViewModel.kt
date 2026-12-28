@@ -200,6 +200,9 @@ class NoteEditorViewModel(
 
     @Volatile
     private var isLeaving = false
+
+    @Volatile
+    private var isCleared = false
     private var hadText = false
     private var textAtOpening: EditorSnapshot? = null
     private var openedAt = 0L
@@ -1129,69 +1132,82 @@ class NoteEditorViewModel(
         replacePicture(key, before)
     }
 
-    internal fun importSketchPhoto(context: Context, uri: Uri) {
-        val resolver = context.applicationContext.contentResolver
+    private fun bringIn(context: Context, work: suspend () -> Unit) {
         repository.saves.begin()
-        viewModelScope.launch {
+        (context.applicationContext as PaperTabsApp).appScope.launch(Dispatchers.Main) {
             try {
-                val ready = withContext(Dispatchers.Default) { runCatching { PictureImport.read(resolver, uri, false) }.getOrNull() }
-                if (ready == null) {
-                    PaperSonarController.show(repository.text(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
-                    return@launch
-                }
-                val session = sketching
-                if (session != null) {
-                    if (!session.addPhoto(SketchImage(ready.bytes, ready.width, ready.height))) PaperSonarController.show(repository.text(R.string.board_photos_full))
-                    return@launch
-                }
-                val written = withContext(Dispatchers.IO) { repository.pictures.add(ready.bytes, ready.width, ready.height).write() }
-                whenReadable { readable -> if (readable) addPictures(listOf(written), null) }
+                work()
             } finally {
                 repository.saves.end()
+            }
+        }
+    }
+
+    private fun arrived(context: Context, added: List<String>, atKey: Long?) {
+        if (added.isEmpty()) return
+        val app = context.applicationContext as PaperTabsApp
+        fun leave() {
+            if (isDeleted) return
+            repository.saves.begin()
+            app.appScope.launch {
+                try {
+                    added.forEach { VoiceInbox.keep(app, noteId, it) }
+                    VoiceInbox.deliver(app, saysWaiting = true)
+                } finally {
+                    repository.saves.end()
+                }
+            }
+        }
+        if (isCleared) return leave()
+        whenReadable { readable -> if (readable && !isCleared) addPictures(added, atKey) else leave() }
+    }
+
+    internal fun importSketchPhoto(context: Context, uri: Uri) {
+        val resolver = context.applicationContext.contentResolver
+        bringIn(context) {
+            val ready = withContext(Dispatchers.Default) { runCatching { PictureImport.read(resolver, uri, false) }.getOrNull() }
+            val session = sketching.takeUnless { isCleared }
+            if (ready == null) {
+                PaperSonarController.show(repository.text(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
+            } else if (session != null) {
+                if (!session.addPhoto(SketchImage(ready.bytes, ready.width, ready.height))) PaperSonarController.show(repository.text(R.string.board_photos_full))
+            } else {
+                arrived(context, listOf(withContext(Dispatchers.IO) { repository.pictures.add(ready.bytes, ready.width, ready.height).write() }), null)
             }
         }
     }
 
     fun importPictures(context: Context, uris: List<Uri>, isFull: Boolean, leftover: File?, atKey: Long?) {
         val resolver = context.applicationContext.contentResolver
-        repository.saves.begin()
-        viewModelScope.launch {
-            try {
-                val added = withContext(Dispatchers.Default) {
-                    uris.mapNotNull { uri ->
-                        runCatching {
-                            val ready = PictureImport.read(resolver, uri, isFull)
-                            repository.pictures.add(ready.bytes, ready.width, ready.height).write()
-                        }.getOrNull()
-                    }
+        bringIn(context) {
+            var isTooBig = false
+            val added = withContext(Dispatchers.Default) {
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        val ready = PictureImport.read(resolver, uri, isFull)
+                        repository.pictures.add(ready.bytes, ready.width, ready.height).write()
+                    }.onFailure { if (it is OutOfMemoryError) isTooBig = true }.getOrNull()
                 }
-                leftover?.delete()
-                whenReadable { readable -> if (readable) addPictures(added, atKey) }
-                if (added.size < uris.size) {
-                    PaperSonarController.show(repository.text(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
-                }
-            } finally {
-                repository.saves.end()
+            }
+            leftover?.delete()
+            arrived(context, added, atKey)
+            if (added.size < uris.size) {
+                PaperSonarController.show(repository.text(if (isTooBig) R.string.picture_too_big else R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
             }
         }
     }
 
     fun importAudio(context: Context, uris: List<Uri>, atKey: Long?) {
         val app = context.applicationContext
-        repository.saves.begin()
         PaperSonarController.show(repository.text(R.string.voice_adding), key = "voice-adding")
-        viewModelScope.launch {
-            try {
-                val rate = if (FontStyleStore.highQualityVoice.value) HIGH_BIT_RATE else CLEAR_BIT_RATE
-                val added = withContext(Dispatchers.Default) {
-                    uris.mapNotNull { uri -> runCatching { VoiceImport.read(app, repository.pictures, uri, rate) }.getOrNull() }
-                }
-                whenReadable { readable -> if (readable) addPictures(added, atKey) }
-                if (added.size < uris.size) {
-                    PaperSonarController.show(repository.text(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
-                }
-            } finally {
-                repository.saves.end()
+        bringIn(context) {
+            val rate = if (FontStyleStore.highQualityVoice.value) HIGH_BIT_RATE else CLEAR_BIT_RATE
+            val added = withContext(Dispatchers.Default) {
+                uris.mapNotNull { uri -> runCatching { VoiceImport.read(app, repository.pictures, uri, rate) }.getOrNull() }
+            }
+            arrived(context, added, atKey)
+            if (added.size < uris.size) {
+                PaperSonarController.show(repository.text(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
             }
         }
     }
@@ -1536,6 +1552,7 @@ class NoteEditorViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        isCleared = true
         leaveVoice?.invoke()
         AppLockSession.removeNoteHolder(noteHolder)
         runWaiting(false)

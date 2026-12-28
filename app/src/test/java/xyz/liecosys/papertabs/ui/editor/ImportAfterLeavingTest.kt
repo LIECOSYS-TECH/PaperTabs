@@ -1,0 +1,124 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+package xyz.liecosys.papertabs.ui.editor
+
+import android.app.KeyguardManager
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.ViewModelStore
+import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
+import xyz.liecosys.papertabs.support.FakeVoiceMachine
+import xyz.liecosys.papertabs.support.forgetDatabase
+import xyz.liecosys.papertabs.support.forgetVault
+import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.waitForVault
+import xyz.liecosys.papertabs.support.waitUntil
+import xyz.liecosys.papertabs.ui.security.AppLockSession
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ImportAfterLeavingTest {
+    private val app get() = ApplicationProvider.getApplicationContext<PaperTabsApp>()
+    private lateinit var machine: FakeVoiceMachine
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun keyStore() = FakeAndroidKeyStore.install()
+    }
+
+    @Before
+    fun setUp() {
+        waitForVault(app)
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)
+        AppLockSession.unlock()
+        machine = FakeVoiceMachine.install()
+    }
+
+    @After
+    fun forget() {
+        LockedNoteVault.wipe(app)
+        forgetVault()
+        forgetDatabase()
+        FakeAndroidKeyStore.keys.clear()
+    }
+
+    private fun note() = offMain {
+        app.repository.createNewNote().also { id -> app.repository.saveNote(id, "Trip", "#CBE1F5", listOf(NoteLineEntity(noteId = id, text = "before", lineOrder = 0))) }
+    }
+
+    private fun png(width: Int): Uri = Uri.fromFile(File(app.cacheDir, "$width.png").also { file ->
+        file.outputStream().use { Bitmap.createBitmap(width, 10, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+    })
+
+    private fun lines(id: Long) = offMain { app.repository.getNoteWithLines(id) }!!.sortedLines()
+
+    private fun pictures(id: Long) = lines(id).mapNotNull { it.picture?.let(Picture::read) }
+
+    private fun opened(id: Long, store: ViewModelStore) = NoteEditorViewModel(id, app.repository).also { model ->
+        store.put("note", model)
+        waitUntil("loaded") { model.uiState.value.isLoaded }
+    }
+
+    @Test
+    fun aLongAudioFileArrivesInTheClosedNote() {
+        val id = note()
+        val store = ViewModelStore()
+        val model = opened(id, store)
+        machine.isFileHeld = true
+        model.importAudio(app, listOf(Uri.parse("content://media/one"), Uri.parse("content://media/two")), null)
+        store.clear()
+        machine.isFileHeld = false
+        waitUntil("both arrived", timeoutMs = 10_000, runTimers = true) { pictures(id).size == 2 }
+        pictures(id).forEach { assertNotNull(it.voice) }
+        assertEquals("before", lines(id).first().text)
+    }
+
+    @Test
+    fun picturesArriveInTheClosedNoteInTheirOrder() {
+        val id = note()
+        val store = ViewModelStore()
+        val model = opened(id, store)
+        val uris = (1..3).map { png(10 * it) }
+        model.importPictures(app, uris, false, null, null)
+        store.clear()
+        waitUntil("all arrived", timeoutMs = 10_000, runTimers = true) { pictures(id).size == 3 }
+        assertEquals(listOf(10, 20, 30), pictures(id).map { it.width })
+    }
+
+    @Test
+    fun aLockedNoteGetsItsPicturesAfterTheNextUnlock() {
+        LockedNoteVault.unseal(app)
+        val id = note()
+        offMain { app.repository.setLocked(id, true) }
+        LockedNoteVault.seal()
+        val held = ViewModelStore()
+        val model = NoteEditorViewModel(id, app.repository).also { held.put("note", it) }
+        waitUntil("asks") { model.uiState.value.requiresUnlock }
+        model.importPictures(app, listOf(png(10)), false, null, null)
+        held.clear()
+        waitUntil("kept", timeoutMs = 10_000, runTimers = true) { xyz.liecosys.papertabs.data.voice.VoiceInbox.isWaitingFor(app, id) }
+        val kept = app.getSharedPreferences("papertabs_voice_waiting", 0).all.values.single().toString()
+        assertEquals("nothing readable is kept", false, kept.contains("\"key\"") || kept.contains("width"))
+        LockedNoteVault.unseal(app)
+        xyz.liecosys.papertabs.data.voice.VoiceInbox.deliver(app)
+        waitUntil("arrived", timeoutMs = 10_000, runTimers = true) { pictures(id).size == 1 }
+    }
+}

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import xyz.liecosys.papertabs.data.sketch.DrawingTooBig
 import xyz.liecosys.papertabs.ui.components.TopPillRoom
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.add
@@ -1020,12 +1021,14 @@ fun NoteEditorScreen(
                         guardLockedExport {
                             askPictures(true) { withPictures ->
                                 val text = viewModel.written(NoteText.Message)
-                                if (withPictures) {
+                                if (text.isEmpty() && !withPictures) {
+                                    PaperSonarController.show(resources.getString(R.string.nothing_to_share))
+                                } else if (withPictures) {
                                     scope.launch {
                                         runCatching { NotePngShareHelper.shareWithPictures(context, viewModel.pictures, text, viewModel.shownPictures(), drawingsAs) }
                                             .onFailure { if (it !is CancellationException) didNotWork(R.string.share_failed) }
                                     }
-                                } else if (text.isNotEmpty()) {
+                                } else {
                                     runCatching { NotePngShareHelper.shareText(context, text, viewModel.suggestedExportBaseName()) }
                                         .onFailure { didNotWork(R.string.share_failed) }
                                 }
@@ -1035,7 +1038,7 @@ fun NoteEditorScreen(
                     onCopy = choose {
                         guardLockedExport {
                             val text = viewModel.written(NoteText.Message)
-                            scope.launch { noteClipboard.setClipEntry(ClipEntry(ClipData.newPlainText(resources.getString(R.string.app_name), text))) }
+                            if (text.isEmpty()) PaperSonarController.show(resources.getString(R.string.nothing_to_copy)) else scope.launch { noteClipboard.setClipEntry(ClipEntry(ClipData.newPlainText(resources.getString(R.string.app_name), text))) }
                         }
                     },
                     onPicture = choose {
@@ -1271,7 +1274,13 @@ fun NoteEditorScreen(
     }
 
     sharedSketch?.let { sketch ->
-        ShareDrawing(onDismiss = { sharedSketch = null }) { format ->
+        ShareDrawing(onDismiss = { sharedSketch = null }, onShareFile = { passphrase ->
+            sharedSketch = null
+            scope.launch {
+                runCatching { NotePngShareHelper.shareDrawingFile(context, sketch, passphrase) }
+                    .onFailure { if (it !is CancellationException) didNotWork(if (it is DrawingTooBig) R.string.drawing_too_big else R.string.share_failed) }
+            }
+        }) { format ->
             sharedSketch = null
             scope.launch {
                 runCatching { NotePngShareHelper.shareSketch(context, viewModel.pictures, sketch, format) }

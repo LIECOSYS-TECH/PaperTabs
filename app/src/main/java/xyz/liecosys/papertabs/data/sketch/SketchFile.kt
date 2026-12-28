@@ -12,8 +12,10 @@ class StoredSketch(val sketch: Sketch, val isDraft: Boolean, val saved: Sketch?)
 
 object SketchFile {
     private const val MAGIC = 0x50544231
+    private const val MAGIC_2 = 0x50544232
+    private const val MOST_CONTOURS = 100_000
     private const val MOST_ITEMS = 200_000
-    private const val MOST_SPOTS = 1_000
+    const val MOST_SPOTS = 1_000
     private const val MOST_CORNERS = 256
     const val MOST_POINTS = 400_000
     const val MOST_IMAGE_BYTES = 24L * 1024 * 1024
@@ -21,7 +23,8 @@ object SketchFile {
     fun write(sketch: Sketch, isDraft: Boolean = false, saved: Sketch? = null): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeInt(MAGIC)
+            val isNew = needsNew(sketch) || (saved != null && needsNew(saved))
+            out.writeInt(if (isNew) MAGIC_2 else MAGIC)
             val images = IdentityHashMap<SketchImage, Int>()
             (sketch.items + saved?.items.orEmpty()).forEach { if (it is Photo && it.image !in images) images[it.image] = images.size }
             out.writeInt(images.size)
@@ -31,15 +34,18 @@ object SketchFile {
                 out.writeInt(image.bytes.size)
                 out.write(image.bytes)
             }
-            write(out, sketch, images)
+            write(out, sketch, images, isNew)
             out.writeByte(if (!isDraft) 0 else if (saved == null) 1 else 2)
-            if (isDraft && saved != null) write(out, saved, images)
+            if (isDraft && saved != null) write(out, saved, images, isNew)
         }
         return bytes.toByteArray()
     }
 
-    private fun write(out: DataOutputStream, sketch: Sketch, images: Map<SketchImage, Int>) {
+    private fun needsNew(sketch: Sketch) = sketch.board != 0 || sketch.items.any { it is Fill }
+
+    private fun write(out: DataOutputStream, sketch: Sketch, images: Map<SketchImage, Int>, isNew: Boolean) {
         out.writeByte(sketch.paper.ordinal)
+        if (isNew) out.writeInt(sketch.board)
         out.writeInt(sketch.spots.size)
         sketch.spots.forEach {
             out.writeDouble(it.x)
@@ -94,6 +100,12 @@ object SketchFile {
                     doubleArrayOf(item.x, item.y, item.wide, item.tall).forEach(out::writeDouble)
                     out.writeInt(images.getValue(item.image))
                 }
+                is Fill -> {
+                    out.writeByte(6)
+                    out.writeInt(item.color)
+                    out.writeInt(item.contours.size)
+                    item.contours.forEach { points(out, it) }
+                }
             }
             out.writeInt(item.rubs.size)
             item.rubs.forEach {
@@ -118,16 +130,18 @@ object SketchFile {
 
     fun read(bytes: ByteArray): StoredSketch? = runCatching {
         val input = DataInputStream(ByteArrayInputStream(bytes))
-        require(input.readInt() == MAGIC)
+        val magic = input.readInt()
+        require(magic == MAGIC || magic == MAGIC_2)
+        val isNew = magic == MAGIC_2
         val images = List(count(input, input.readInt(), 12)) {
             val width = input.readInt()
             val height = input.readInt()
             require(width > 0 && height > 0)
             SketchImage(ByteArray(count(input, input.readInt(), 1)).also(input::readFully), width, height)
         }
-        val sketch = readSketch(input, images)
+        val sketch = readSketch(input, images, isNew)
         val kind = input.readByte().toInt()
-        StoredSketch(sketch, kind != 0, if (kind == 2) readSketch(input, images) else null)
+        StoredSketch(sketch, kind != 0, if (kind == 2) readSketch(input, images, isNew) else null)
     }.getOrNull()
 
     private fun count(input: DataInputStream, count: Int, each: Int): Int {
@@ -139,13 +153,14 @@ object SketchFile {
 
     private fun size(input: DataInputStream) = real(input).also { require(it >= 0) }
 
-    private fun readSketch(input: DataInputStream, images: List<SketchImage>): Sketch {
+    private fun readSketch(input: DataInputStream, images: List<SketchImage>, isNew: Boolean): Sketch {
         val paper = Paper.entries[input.readByte().toInt()]
+        val board = if (isNew) input.readInt() else 0
         val spots = List(count(input, input.readInt(), 28).also { require(it <= MOST_SPOTS) }) {
             Spot(real(input), real(input), real(input).also { require(it > 0) }, input.readInt())
         }
         val items = List(count(input, input.readInt(), 13).also { require(it <= MOST_ITEMS) }) { readItem(input, images) }
-        return Sketch(items, spots, paper)
+        return Sketch(items, spots, paper, board)
     }
 
     private fun readItem(input: DataInputStream, images: List<SketchImage>): SketchItem {
@@ -185,6 +200,11 @@ object SketchFile {
             5 -> {
                 val n = DoubleArray(4) { real(input) }
                 Photo(id, n[0], n[1], n[2], n[3], images[input.readInt()])
+            }
+            6 -> {
+                val color = input.readInt()
+                val contours = List(count(input, input.readInt(), 28).also { require(it in 1..MOST_CONTOURS) }) { readPoints(input).also { p -> require(p.size >= 6) } }
+                Fill(id, color, contours)
             }
             else -> throw IOException("damaged")
         }

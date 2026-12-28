@@ -4,9 +4,11 @@ package xyz.liecosys.papertabs.data.sketch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 object SketchEdits {
     private const val LASSO_SHARE = 0.6
+    private const val LASSO_POINTS = 96
     private const val ARROW_GAP = 1.5
 
     fun distance(x: Double, y: Double, x1: Double, y1: Double, x2: Double, y2: Double): Double {
@@ -39,23 +41,78 @@ object SketchEdits {
         return least
     }
 
-    private fun roughness(item: SketchItem) = max(item.bounds.width, item.bounds.height) / 400
+    internal fun isRubbedAt(item: SketchItem, x: Double, y: Double) =
+        item.rubs.any { it.bounds.holds(x, y) && lineDistance(it.points, x, y) <= it.width / 2 }
 
-    private fun isOnLine(item: SketchItem, x: Double, y: Double, reach: Double) = SketchPainter.tracesOf(item).any { trace ->
-        trace.curves.bounds.grown(reach + trace.width).holds(x, y) &&
-            lineDistance(trace.curves.flat(max(roughness(item), reach / 8)), x, y) <= reach + trace.width / 2
+    private fun away(item: SketchItem, x: Double, y: Double, reach: Double): Double {
+        if (!item.bounds.grown(reach).holds(x, y) || isRubbedAt(item, x, y)) return Double.MAX_VALUE
+        return when (item) {
+            is Fill if item.holds(x, y) -> 0.0
+            is Words, is Photo -> if (item.bounds.holds(x, y)) 0.0 else Double.MAX_VALUE
+            is Shape if (item.fill != 0 || item.label.isNotBlank()) && isInside(item.body, x, y) -> 0.0
+            else -> item.tracks.minOfOrNull { max(it.distance(x, y) - it.half, 0.0) }?.takeIf { it <= reach } ?: Double.MAX_VALUE
+        }
     }
 
     fun itemAt(items: List<SketchItem>, x: Double, y: Double, reach: Double): SketchItem? {
-        val near = items.filter { it.bounds.grown(reach).holds(x, y) }
-        near.lastOrNull { item ->
-            when (item) {
-                is Ink, is Arrow -> isOnLine(item, x, y, reach)
-                is Shape -> isOnLine(item, x, y, reach) || ((item.fill != 0 || item.label.isNotBlank()) && isInside(item.body, x, y))
-                is Words, is Photo -> true
+        var nearest: SketchItem? = null
+        var least = Double.MAX_VALUE
+        for (item in items.asReversed()) {
+            val away = away(item, x, y, reach)
+            if (away == 0.0) return nearest?.takeIf { least <= reach / 2 } ?: item
+            if (away < least) {
+                least = away
+                nearest = item
             }
-        }?.let { return it }
-        return near.filter { it is Shape && isInside(it.body, x, y) }.minByOrNull { it.bounds.width * it.bounds.height }
+        }
+        return nearest ?: shapeAt(items, x, y)
+    }
+
+    fun wholeThing(items: List<SketchItem>, start: SketchItem): Set<Long> {
+        if (start !is Ink) return setOf(start.id)
+        val left = items.filterTo(ArrayList()) { it is Ink && it.id != start.id && it.color == start.color && it.isMarker == start.isMarker }
+        val found = arrayListOf<SketchItem>(start)
+        var at = 0
+        while (at < found.size) {
+            val one = found[at++]
+            left.removeAll { other -> isMeeting(one, other).also { if (it) found += other } }
+        }
+        return found.mapTo(HashSet()) { it.id }
+    }
+
+    private fun isMeeting(one: SketchItem, other: SketchItem): Boolean {
+        if (!one.bounds.touches(other.bounds)) return false
+        return one.tracks.any { mine -> other.tracks.any { mine.meets(it) { x, y -> !isRubbedAt(one, x, y) && !isRubbedAt(other, x, y) } } }
+    }
+
+    fun canBeRubbed(item: SketchItem) = item is Ink || item is Shape || item is Arrow || item is Fill
+
+    fun rubbed(items: List<SketchItem>, path: DoubleArray, radius: Double): List<SketchItem> {
+        val whole = Bounds.of(path).grown(radius)
+        val sides = path.size / 2 - 1
+        var isChanged = false
+        val next = items.mapNotNull { item ->
+            if (!canBeRubbed(item) || !item.bounds.touches(whole)) return@mapNotNull item
+            val box = item.bounds.grown(radius)
+            val runs = ArrayList<DoubleArray>()
+            var from = -1
+            var isHit = false
+            for (i in 0..sides) {
+                val a = i * 2
+                val isBeside = i < sides && min(path[a], path[a + 2]) <= box.right && max(path[a], path[a + 2]) >= box.left &&
+                    min(path[a + 1], path[a + 3]) <= box.bottom && max(path[a + 1], path[a + 3]) >= box.top
+                if (isBeside && from == -1) from = i
+                if (!isBeside && from != -1) {
+                    runs += path.copyOfRange(from * 2, i * 2 + 2)
+                    from = -1
+                }
+                if (isBeside && !isHit) isHit = isTouched(item, path[a], path[a + 1], path[a + 2], path[a + 3], radius)
+            }
+            if (!isHit) return@mapNotNull item
+            isChanged = true
+            item.rubbed(item.rubs + runs.map { Rub(it, radius * 2) }).takeUnless(::isRubbedOut)
+        }
+        return if (isChanged) settled(next) else items
     }
 
     fun shapeAt(items: List<SketchItem>, x: Double, y: Double): Shape? =
@@ -66,10 +123,18 @@ object SketchEdits {
         return items.filter { item ->
             if (!item.bounds.touches(box)) return@filter false
             val b = item.bounds
-            val points = SketchPainter.tracesOf(item).map { it.curves.flat(roughness(item)) }.reduceOrNull(DoubleArray::plus)
-                ?: DoubleArray(18) { i -> if (i % 2 == 0) b.left + b.width * (i / 2 % 3) / 2 else b.top + b.height * (i / 6) / 2 }
-            val count = points.size / 2
-            (0 until count).count { isInside(lasso, points[it * 2], points[it * 2 + 1]) } >= count * LASSO_SHARE
+            val points = if (item.tracks.isEmpty()) DoubleArray(18) { i -> if (i % 2 == 0) b.left + b.width * (i / 2 % 3) / 2 else b.top + b.height * (i / 6) / 2 }
+            else item.tracks.map { it.evenly(max(LASSO_POINTS / item.tracks.size, 2)) }.reduce(DoubleArray::plus)
+            var seen = 0
+            var inside = 0
+            for (i in 0 until points.size / 2) {
+                val x = points[i * 2]
+                val y = points[i * 2 + 1]
+                if (isRubbedAt(item, x, y)) continue
+                seen++
+                if (isInside(lasso, x, y)) inside++
+            }
+            seen > 0 && inside >= seen * LASSO_SHARE
         }.mapTo(HashSet()) { it.id }
     }
 
@@ -169,19 +234,17 @@ object SketchEdits {
     }
 
     fun isTouched(item: SketchItem, x1: Double, y1: Double, x2: Double, y2: Double, radius: Double): Boolean {
-        if (item is Words || item is Photo) return false
-        val box = Bounds(minOf(x1, x2), minOf(y1, y2), max(x1, x2), max(y1, y2)).grown(radius)
-        if (!item.bounds.touches(box)) return false
-        val steps = (hypot(x2 - x1, y2 - y1) / max(radius / 2, 1e-300)).coerceAtMost(200.0).toInt() + 1
-        return (0..steps).any {
-            val x = x1 + (x2 - x1) * it / steps
-            val y = y1 + (y2 - y1) * it / steps
-            isOnLine(item, x, y, radius) || (item is Shape && item.fill != 0 && isInside(item.body, x, y))
-        }
+        if (!canBeRubbed(item)) return false
+        if (item.tracks.any { it.isNear(x1, y1, x2, y2, radius + it.half) { x, y -> !isRubbedAt(item, x, y) } }) return true
+        if (item is Fill) return (item.holds(x1, y1) && !isRubbedAt(item, x1, y1)) || (item.holds(x2, y2) && !isRubbedAt(item, x2, y2))
+        return item is Shape && item.fill != 0 && (isInside(item.body, x1, y1) || isInside(item.body, x2, y2))
     }
 
     fun isRubbedOut(item: SketchItem): Boolean {
         if (item.rubs.isEmpty() || item is Words || item is Photo || (item is Shape && item.label.isNotBlank())) return false
+        val reached = item.rubs.map { it.bounds }.reduce(Bounds::joined)
+        if (item is Fill && !reached.holds(item.bounds)) return false
+        if (item.traces.any { !reached.holds(it.curves.bounds) }) return false
         val rubs = item.rubs.map { it to it.points }
         fun isGone(x: Double, y: Double, half: Double) = rubs.any { (rub, points) ->
             rub.bounds.holds(x, y) && lineDistance(points, x, y) + half * 0.9 <= rub.width / 2 * 1.02
@@ -191,15 +254,15 @@ object SketchEdits {
             val py = y + half * 0.95 * kotlin.math.sin(angle)
             rubs.any { (rub, points) -> rub.bounds.holds(px, py) && lineDistance(points, px, py) <= rub.width / 2 }
         })
-        if (item is Shape && item.fill != 0) {
+        if (item is Fill || (item is Shape && item.fill != 0)) {
             val b = item.bounds
             for (i in 1..15) for (j in 1..15) {
                 val x = b.left + b.width * i / 16
                 val y = b.top + b.height * j / 16
-                if (isInside(item.body, x, y) && !isGone(x, y, 0.0)) return false
+                if ((if (item is Shape) isInside(item.body, x, y) else (item as Fill).holds(x, y)) && !isGone(x, y, 0.0)) return false
             }
         }
-        return SketchPainter.tracesOf(item).all { trace ->
+        return item.traces.all { trace ->
             val flat = trace.curves.flatten(trace.width / 8, null)
             val half = trace.width / 2
             (0 until flat.size).all { i ->

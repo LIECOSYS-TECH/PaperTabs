@@ -98,7 +98,7 @@ internal object SketchExport {
         val height = number(frame.height * scale)
         val out = StringBuilder()
         out.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $width $height\" width=\"$width\" height=\"$height\">\n")
-        out.append("<rect width=\"$width\" height=\"$height\" fill=\"${hex(SketchPicture.LIGHT_PAPER)}\"/>\n")
+        out.append("<rect width=\"$width\" height=\"$height\" fill=\"${hex(if (sketch.board != 0) sketch.board else SketchPicture.LIGHT_PAPER)}\"/>\n")
         sketch.items.forEachIndexed { index, item ->
             val local = localOf(item.bounds)
             out.append("<g transform=\"translate(${(local.x - frame.left) * scale} ${(local.y - frame.top) * scale}) scale(${scale / local.grow})\"")
@@ -118,9 +118,20 @@ internal object SketchExport {
                         out.append("/>\n")
                     }
                     lines(
-                        out, linesOf(SketchPainter.tracesOf(item)), local,
+                        out, linesOf(item.traces), local,
                         "fill=\"none\" stroke=\"${hex(item.ink ?: BLACK_INK)}\" stroke-linecap=\"round\" stroke-linejoin=\"round\""
                     )
+                }
+                is Fill -> {
+                    out.append("<path d=\"")
+                    item.contours.forEach { points ->
+                        for (i in points.indices step 2) {
+                            out.append(if (i == 0) 'M' else 'L')
+                            out.append(number((points[i] - local.x) * local.grow)).append(' ').append(number((points[i + 1] - local.y) * local.grow))
+                        }
+                        out.append('Z')
+                    }
+                    out.append("\" fill=\"${hex(item.color)}\" fill-rule=\"evenodd\"/>\n")
                 }
                 is Words -> words(context, out, item, local)
                 is Photo -> {
@@ -220,6 +231,7 @@ internal object SketchExport {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
+        if (sketch.board != 0) canvas.drawColor(sketch.board)
         sketch.items.forEach { item ->
             when (item) {
                 is Words -> words(item)
@@ -240,6 +252,20 @@ internal object SketchExport {
                             stroke.getFillPath(pathOf(listOf(Curves.through(rub.points, null).points), local), rubbed)
                             canvas.clipOutPath(rubbed)
                         }
+                        if (item is Fill) {
+                            val area = Path().apply {
+                                fillType = Path.FillType.EVEN_ODD
+                                item.contours.forEach { p ->
+                                    for (i in p.indices step 2) {
+                                        val x = ((p[i] - local.x) * local.grow).toFloat()
+                                        val y = ((p[i + 1] - local.y) * local.grow).toFloat()
+                                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                                    }
+                                    close()
+                                }
+                            }
+                            canvas.drawPath(area, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = item.color })
+                        }
                         if (item is Shape && item.fill != 0) {
                             val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = item.fill }
                             if (!item.isSolid) fill.alpha = LIGHT_FILL_ALPHA
@@ -247,7 +273,7 @@ internal object SketchExport {
                         }
                         stroke.color = item.ink ?: BLACK_INK
                         if (item is Ink && item.isMarker) stroke.alpha = MARKER_ALPHA
-                        linesOf(SketchPainter.tracesOf(item)).forEach { line ->
+                        linesOf(item.traces).forEach { line ->
                             stroke.strokeWidth = (line.width * local.grow).toFloat()
                             canvas.drawPath(pathOf(line.curves, local), stroke)
                         }

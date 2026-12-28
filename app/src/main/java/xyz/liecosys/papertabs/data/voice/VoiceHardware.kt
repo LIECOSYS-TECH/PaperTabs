@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.voice
 
+import android.media.AudioRecordingConfiguration
+import android.media.AudioManager
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
@@ -25,6 +27,7 @@ internal fun millisOf(frames: Long): Long = frames * FRAME_SAMPLES * 1000L / SAM
 internal fun framesAt(ms: Long): Long = ms * SAMPLE_RATE / 1000L / FRAME_SAMPLES
 
 interface VoiceInput {
+    val isSilenced: Boolean get() = false
     fun read(into: ShortArray): Int
     fun release()
 }
@@ -73,11 +76,23 @@ private object AndroidVoiceMachine : VoiceMachine {
             record.release()
             throw IOException("The microphone is busy.")
         }
+        val watcher = object : AudioManager.AudioRecordingCallback() {
+            @Volatile
+            var isSilenced = false
+
+            override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                isSilenced = configs.any { it.clientAudioSessionId == record.audioSessionId && it.isClientSilenced }
+            }
+        }
+        record.registerAudioRecordingCallback(Runnable::run, watcher)
         record.startRecording()
         return object : VoiceInput {
+            override val isSilenced get() = watcher.isSilenced
+
             override fun read(into: ShortArray): Int = record.read(into, 0, into.size)
 
             override fun release() {
+                runCatching { record.unregisterAudioRecordingCallback(watcher) }
                 runCatching { record.stop() }
                 record.release()
             }

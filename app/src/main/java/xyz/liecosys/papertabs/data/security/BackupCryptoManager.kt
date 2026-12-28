@@ -67,7 +67,8 @@ data class BackupSettingsDto(
     val widgetPictures: Boolean? = null,
     val highQualityVoice: Boolean? = null,
     val voiceJumpSeconds: Int? = null,
-    val voiceOnCards: Boolean? = null
+    val voiceOnCards: Boolean? = null,
+    val boardOptions: List<String>? = null
 )
 
 data class BackupPayload(
@@ -322,6 +323,7 @@ object BackupCryptoManager {
                         settings.highQualityVoice?.let { put("highQualityVoice", it) }
                         settings.voiceJumpSeconds?.let { put("voiceJumpSeconds", it) }
                         settings.voiceOnCards?.let { put("voiceOnCards", it) }
+                        settings.boardOptions?.let { put("boardOptions", it.joinToString(",")) }
                     }
                 )
             }
@@ -363,6 +365,52 @@ object BackupCryptoManager {
             layer1?.fill(0)
             xchachaKey.fill(0)
             aesKey.fill(0)
+        }
+    }
+
+    internal fun lock(head: ByteArray, plain: ByteArray, passphrase: String): ByteArray {
+        val normalized = normalizePassphrase(passphrase)
+        require(normalized.isNotEmpty())
+        val rng = SecureRandom()
+        val salt = ByteArray(SALT_LEN).also { rng.nextBytes(it) }
+        val nonce1 = ByteArray(XCHACHA_NONCE_LEN).also { rng.nextBytes(it) }
+        val nonce2 = ByteArray(AES_GCM_NONCE_LEN).also { rng.nextBytes(it) }
+        val whole = head + ByteBuffer.allocate(SETTINGS_LEN)
+            .put(FORMAT_2).putInt(OwnKeySettings.memoryKib).put(OwnKeySettings.rounds.toByte()).put(OwnKeySettings.lanes.toByte())
+            .array() + salt + nonce1 + nonce2
+        val derived = deriveKeys(normalized, salt, OwnKeySettings)
+        val first = derived.copyOfRange(0, 32)
+        val second = derived.copyOfRange(32, 64)
+        derived.fill(0)
+        try {
+            return whole + aesGcmEncrypt(second, nonce2, xchacha20Poly1305Encrypt(first, nonce1, plain, whole), whole)
+        } finally {
+            first.fill(0)
+            second.fill(0)
+        }
+    }
+
+    internal fun unlock(file: ByteArray, headSize: Int, passphrase: String): ByteArray {
+        val size = headSize + SETTINGS_LEN + SALT_LEN + XCHACHA_NONCE_LEN + AES_GCM_NONCE_LEN
+        require(file.size > size + 32) { "Invalid or corrupted file." }
+        val keys = readKeySettings(ByteBuffer.wrap(file, headSize, SETTINGS_LEN))
+        val whole = file.copyOf(size)
+        val salt = whole.copyOfRange(headSize + SETTINGS_LEN, headSize + SETTINGS_LEN + SALT_LEN)
+        val nonce1 = whole.copyOfRange(headSize + SETTINGS_LEN + SALT_LEN, size - AES_GCM_NONCE_LEN)
+        val nonce2 = whole.copyOfRange(size - AES_GCM_NONCE_LEN, size)
+        val derived = deriveKeys(normalizePassphrase(passphrase), salt, keys)
+        val first = derived.copyOfRange(0, 32)
+        val second = derived.copyOfRange(32, 64)
+        derived.fill(0)
+        try {
+            return xchacha20Poly1305Decrypt(first, nonce1, aesGcmDecrypt(second, nonce2, file.copyOfRange(size, file.size), whole), whole)
+        } catch (e: java.security.GeneralSecurityException) {
+            throw WrongPassphraseException(e)
+        } catch (e: org.bouncycastle.crypto.InvalidCipherTextException) {
+            throw WrongPassphraseException(e)
+        } finally {
+            first.fill(0)
+            second.fill(0)
         }
     }
 
@@ -507,7 +555,8 @@ object BackupCryptoManager {
                     widgetPictures = if (s.has("widgetPictures")) s.optBoolean("widgetPictures") else null,
                     highQualityVoice = if (s.has("highQualityVoice")) s.optBoolean("highQualityVoice") else null,
                     voiceJumpSeconds = if (s.has("voiceJumpSeconds")) s.optInt("voiceJumpSeconds") else null,
-                    voiceOnCards = if (s.has("voiceOnCards")) s.optBoolean("voiceOnCards") else null
+                    voiceOnCards = if (s.has("voiceOnCards")) s.optBoolean("voiceOnCards") else null,
+                    boardOptions = if (s.has("boardOptions")) s.optString("boardOptions").split(",") else null
                 )
             }
             val pictureArr = json.optJSONArray("pictures") ?: JSONArray()

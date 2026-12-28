@@ -183,6 +183,44 @@ class VoiceTest {
     }
 
     @Test
+    fun recordingAsksOtherSoundsToPauseAndLetsThemGoOn() {
+        val audio = org.robolectric.Shadows.shadowOf(app.getSystemService(android.media.AudioManager::class.java))
+        val id = note("one")
+        assertTrue(VoiceRecorder.start(app, id))
+        waitUntil("asked") { audio.lastAudioFocusRequest?.durationHint == android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE }
+        val first = audio.lastAudioFocusRequest.audioFocusRequest
+        machine.hear(20)
+        waitUntil("heard") { machine.toHear == 0 }
+        VoiceRecorder.pause()
+        waitUntil("let go") { audio.lastAbandonedAudioFocusRequest === first }
+        VoiceRecorder.resume()
+        waitUntil("open again") { machine.micsOpen.get() == 1 }
+        VoiceRecorder.stop()
+        waitUntil("ended") { VoiceRecorder.live.value == null }
+        offMain { repo.saves.awaitIdle(10_000) }
+        assertEquals(1, voices(id).size)
+    }
+
+    @Test
+    fun aTakenMicrophoneAddsNoSilenceAndTheRecordingGoesOnAfterwards() {
+        val id = note("one")
+        assertTrue(VoiceRecorder.start(app, id))
+        machine.hear(40)
+        waitUntil("heard") { machine.toHear == 0 }
+        machine.isMicTaken = true
+        machine.hear(60)
+        waitUntil("waits") { machine.toHear == 0 && VoiceRecorder.live.value?.isWaiting == true }
+        val before = VoiceRecorder.live.value!!.elapsedMs
+        machine.isMicTaken = false
+        machine.hear(20)
+        waitUntil("goes on") { machine.toHear == 0 && VoiceRecorder.live.value?.isWaiting == false && VoiceRecorder.live.value!!.elapsedMs > before }
+        VoiceRecorder.stop()
+        waitUntil("ended") { VoiceRecorder.live.value == null }
+        offMain { repo.saves.awaitIdle(10_000) }
+        assertTrue("${voices(id).single().voice!!.durationMs}", voices(id).single().voice!!.durationMs in millisOf(50)..millisOf(66))
+    }
+
+    @Test
     fun aDiscardedRecordingLeavesNothing() {
         val id = note("")
         VoiceRecorder.start(app, id)
@@ -326,5 +364,12 @@ class VoiceTest {
         }
         assertEquals(90, frames)
         assertEquals(bytes.size, at)
+    }
+
+    @Test
+    fun theServiceStopsOnlyForTheLastStart() {
+        val control = org.robolectric.Robolectric.buildService(VoiceService::class.java).create()
+        control.get().onStartCommand(null, 0, 7)
+        assertEquals(7, shadowOf(control.get()).stopSelfId)
     }
 }

@@ -31,13 +31,11 @@ internal class SketchPainter(
     private val context: Context,
     private val decode: ((() -> Unit) -> Unit)? = null
 ) {
-    private class Drawn(
-        val fill: Path?, val line: Path?, val rubs: List<Path>, val x: Double, val y: Double, val scale: Double, val near: Bounds?, val cost: Int
-    )
+    private class Drawn(val path: Path?, val x: Double, val y: Double, val scale: Double, val near: Bounds?, val cost: Int)
 
     private class Written(val layout: StaticLayout, val color: Int, val contours: List<DoubleArray>?)
 
-    private val drawn = LinkedHashMap<SketchItem, Drawn>(256, 0.75f, true)
+    private val drawn = LinkedHashMap<Any, Drawn>(256, 0.75f, true)
     private var cost = 0
     private val written = LruCache<Words, Written>(MOST_WRITTEN)
     private val photos = object : LruCache<Pair<SketchImage, Int>, Bitmap>(PHOTO_BYTES) {
@@ -59,11 +57,10 @@ internal class SketchPainter(
         if (size < SMALLEST) return
         if (item is Photo) return draw(canvas, item, view, shown, width, height)
         if (item is Words) return draw(canvas, item, view, shown, width, height, isDark)
-        val made = drawnOf(item, view, shown)
-        if (made.fill == null && made.line == null) return
         val inkColor = shownColor(item.ink ?: BLACK_INK, isDark)
+        val rubs = item.rubs.filter { it.bounds.touches(shown) }
         canvas.save()
-        if (item.rubs.isNotEmpty()) {
+        if (rubs.isNotEmpty()) {
             box.set(
                 view.screenX(max(item.bounds.left, shown.left), width.toDouble()).toFloat() - 1f,
                 view.screenY(max(item.bounds.top, shown.top), height.toDouble()).toFloat() - 1f,
@@ -72,22 +69,42 @@ internal class SketchPainter(
             )
             canvas.saveLayer(box, null)
         }
-        place(canvas, made.x, made.y, view.scale / made.scale, view, width, height)
-        made.fill?.let {
-            val shape = item as Shape
-            paint.color = shownColor(shape.fill, isDark)
-            if (!shape.isSolid) paint.alpha = LIGHT_FILL_ALPHA
-            canvas.drawPath(it, paint)
+        fun paint(key: Any, bounds: Bounds, with: Paint, fill: (Outline) -> Unit) {
+            val made = drawnOf(key, bounds, view, shown, fill)
+            val path = made.path ?: return
+            canvas.save()
+            place(canvas, made.x, made.y, view.scale / made.scale, view, width, height)
+            canvas.drawPath(path, with)
+            canvas.restore()
         }
-        made.line?.let {
+        if (item is Shape && item.fill != 0) {
+            paint.color = shownColor(item.fill, isDark)
+            if (!item.isSolid) paint.alpha = LIGHT_FILL_ALPHA
+            paint(item.outlines, item.bounds, paint) { it.fill(item.outlines[0]) }
+        }
+        if (item is Fill) {
             paint.color = inkColor
-            if (item is Ink && item.isMarker) paint.alpha = MARKER_ALPHA
-            canvas.drawPath(it, paint)
+            paint(item.contours, item.bounds, paint) { outline -> item.contours.forEach(outline::fill) }
         }
-        made.rubs.forEach { canvas.drawPath(it, clear) }
-        if (item.rubs.isNotEmpty()) canvas.restore()
+        paint.color = inkColor
+        if (item is Ink && item.isMarker) paint.alpha = MARKER_ALPHA
+        if (item.traces.isNotEmpty()) paint(item.traces, item.bounds, paint) { outline -> item.traces.forEach(outline::stroke) }
+        rubs.forEach { rub -> paint(rub, rub.bounds, clear) { it.stroke(Trace(Curves.through(rub.points, null), rub.width)) } }
+        if (rubs.isNotEmpty()) canvas.restore()
         canvas.restore()
         if (item is Shape) item.words?.let { draw(canvas, it, view, shown, width, height, isDark) }
+    }
+
+    fun drawKept(canvas: Canvas, items: List<SketchItem>, view: SketchView, width: Float, height: Float, isDark: Boolean) {
+        val shown = view.shown(width.toDouble(), height.toDouble())
+        items.forEach { item ->
+            if (!item.bounds.touches(shown)) return@forEach
+            when (item) {
+                is Words, is Photo -> draw(canvas, item, view, shown, width, height, isDark)
+                is Shape -> item.words?.let { draw(canvas, it, view, shown, width, height, isDark) }
+                else -> Unit
+            }
+        }
     }
 
     private fun place(canvas: Canvas, x: Double, y: Double, scale: Double, view: SketchView, width: Float, height: Float) {
@@ -95,35 +112,23 @@ internal class SketchPainter(
         canvas.scale(scale.toFloat(), scale.toFloat())
     }
 
-    private fun drawnOf(item: SketchItem, view: SketchView, shown: Bounds): Drawn {
+    private fun drawnOf(key: Any, bounds: Bounds, view: SketchView, shown: Bounds, fill: (Outline) -> Unit): Drawn {
         val scale = 2.0.pow(log2(view.scale).roundToInt())
-        val known = drawn[item]
+        val known = drawn[key]
         if (known != null && known.scale == scale && (known.near == null || known.near.holds(shown))) return known
-        val isSmall = max(item.bounds.width, item.bounds.height) * scale <= WHOLE_UP_TO
+        val isSmall = max(bounds.width, bounds.height) * scale <= WHOLE_UP_TO
         val near = if (isSmall) null else shown.grown(max(shown.width, shown.height) / 2)
-        val x = if (isSmall) item.bounds.centerX else view.x
-        val y = if (isSmall) item.bounds.centerY else view.y
-        val tolerance = TOLERANCE / scale
-        var points = 0
-        fun path(fill: (Outline) -> Unit): Path? {
-            val outline = Outline(tolerance, near).also(fill)
-            if (outline.contours.isEmpty()) return null
-            points += outline.contours.sumOf { it.size / 2 }
-            return pathOf(outline.contours, x, y, scale)
-        }
-        val made = Drawn(
-            fill = if (item is Shape && item.fill != 0) path { it.fill(item.outlines[0]) } else null,
-            line = path { outline -> tracesOf(item).forEach(outline::stroke) },
-            rubs = item.rubs.filter { near == null || it.bounds.touches(near) }
-                .mapNotNull { rub -> path { it.stroke(Trace(Curves.through(rub.points, null), rub.width)) } },
-            x = x, y = y, scale = scale, near = near, cost = points
-        )
-        drawn.put(item, made)?.let { cost -= it.cost }
+        val x = if (isSmall) bounds.centerX else view.x
+        val y = if (isSmall) bounds.centerY else view.y
+        val outline = Outline(TOLERANCE / scale, near).also(fill)
+        val path = if (outline.contours.isEmpty()) null else pathOf(outline.contours, x, y, scale)
+        val made = Drawn(path, x, y, scale, near, outline.contours.sumOf { it.size / 2 })
+        drawn.put(key, made)?.let { cost -= it.cost }
         cost += made.cost
         val oldest = drawn.entries.iterator()
         while (cost > MOST_POINTS && drawn.size > 1 && oldest.hasNext()) {
             val entry = oldest.next()
-            if (entry.key === item) break
+            if (entry.key === key) break
             cost -= entry.value.cost
             oldest.remove()
         }
@@ -197,8 +202,10 @@ internal class SketchPainter(
         val later = decode
         if (later == null) return decoded(image, sample)?.also { photos.put(key, it) }
         if (waiting.add(key)) later {
-            decoded(image, sample)?.let { photos.put(key, it) }
-            waiting.remove(key)
+            decoded(image, sample)?.let {
+                photos.put(key, it)
+                waiting.remove(key)
+            }
         }
         return photos.snapshot().entries.firstOrNull { it.key.first === image }?.value
     }
@@ -217,13 +224,6 @@ internal class SketchPainter(
         private const val MOST_PIXELS = 20_000.0
         private const val PHOTO_BYTES = 64 * 1024 * 1024
         private const val PHOTO_WAITING = 0x33888888
-
-        fun tracesOf(item: SketchItem): List<Trace> = when (item) {
-            is Ink -> item.traces
-            is Shape -> item.traces
-            is Arrow -> item.traces
-            else -> emptyList()
-        }
 
         private fun pathOf(contours: List<DoubleArray>, x: Double, y: Double, scale: Double) = Path().apply {
             contours.forEach { points ->

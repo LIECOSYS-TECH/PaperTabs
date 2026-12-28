@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.sketch
 
+import xyz.liecosys.papertabs.data.sketch.Fill
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -24,6 +25,9 @@ private const val HOLD_SLOP = 6f
 private const val TAP_SLOP = 8f
 private const val ATTACH_REACH = 22f
 private const val SMOOTHING = 0.5f
+private const val STEADY = 0.16f
+private const val LIVE_PART = 48
+internal const val PICK_ROOM = 72
 private const val WEIGHT_EASING = 0.2f
 private const val HEAVIEST = 1.25f
 private const val LIGHTEST = 0.6f
@@ -44,21 +48,29 @@ internal abstract class SketchTouch(protected val session: SketchSession, protec
     open fun cancel() = session.dropLive()
 
     companion object {
-        fun of(session: SketchSession, density: Float, onSnap: () -> Unit, onFull: () -> Unit): SketchTouch = when (session.tool) {
+        fun of(session: SketchSession, density: Float, onSnap: () -> Unit, onFull: () -> Unit): SketchTouch = session.dropper?.let { DropTouch(session, density, it, onSnap) } ?: when (session.tool) {
             SketchTool.Pen -> PenTouch(session, density, false, onSnap, onFull)
             SketchTool.Highlighter -> PenTouch(session, density, true, onSnap, onFull)
-            SketchTool.Rubber -> RubTouch(session, density, onFull)
+            SketchTool.Rubber -> if (BoardOption.WholeLines.isOn) WholeTouch(session, density) else RubTouch(session, density, onFull)
             SketchTool.Pick -> PickTouch(session, density)
             SketchTool.Type -> TypeTouch(session, density)
+            SketchTool.Bucket -> BucketTouch(session, density, onFull)
         }
     }
 }
 
 private class PenTouch(
-    session: SketchSession, density: Float, private val isMarker: Boolean, private val onSnap: () -> Unit, private val onFull: () -> Unit
-) : SketchTouch(session, density) {
-    private val points = ArrayList<Double>()
-    private val weights = ArrayList<Float>()
+    session: SketchSession, density: Float, override val isMarker: Boolean, private val onSnap: () -> Unit, private val onFull: () -> Unit
+) : SketchTouch(session, density), LivePen {
+    private val points = Points()
+    private var weights = FloatArray(256)
+    private val varies = !isMarker && BoardOption.Speed.isOn
+    private val snaps = !isMarker && BoardOption.Snap.isOn
+    private val ease = if (BoardOption.Steady.isOn) STEADY else SMOOTHING
+    private val parts = ArrayList<Ink>()
+    private var tail: Ink? = null
+    private var tailSize = 0
+    private var parted = 0
     private var smoothX = 0f
     private var smoothY = 0f
     private var lastX = 0f
@@ -74,14 +86,32 @@ private class PenTouch(
     private var now = 0L
     private var isTried = false
 
-    override val holdLeft get() = if (isMarker || isDone || isTried || far <= 24f * density) null else (HOLD_MS - (now - restTime)).coerceAtLeast(1L)
+    override val holdLeft get() = if (!snaps || isDone || isTried || far <= 24f * density) null else (HOLD_MS - (now - restTime)).coerceAtLeast(1L)
 
     private val width get() = (if (isMarker) SketchTools.marker else SketchTools.pen) * density / view.scale
 
     private fun ink(id: Long) = Ink(
-        id, if (isMarker) SketchTools.markerColor else SketchTools.color, width, isMarker, points.toDoubleArray(), if (isMarker) null else weights.toFloatArray(),
+        id, if (isMarker) SketchTools.markerColor else SketchTools.color, width, isMarker, points.all(), if (varies) weights.copyOf(points.size) else null,
         if (isMarker) Dash.Solid else SketchTools.dash
     )
+
+    private fun part(from: Int, to: Int) = Ink(
+        LIVE_ID, if (isMarker) SketchTools.markerColor else SketchTools.color, width, false, points.part(from, to),
+        if (varies) weights.copyOfRange(from, to) else null, if (isMarker) Dash.Solid else SketchTools.dash
+    )
+
+    override fun inks(): List<SketchItem> {
+        if (points.size == 0) return emptyList()
+        if (tail != null && tailSize == points.size) return parts + listOfNotNull(tail)
+        if (isMarker || SketchTools.dash == Dash.Solid) {
+            while (points.size - parted > LIVE_PART * 2) {
+                parts += part((parted - 2).coerceAtLeast(0), parted + LIVE_PART + 2)
+                parted += LIVE_PART
+            }
+        }
+        tailSize = points.size
+        return parts + part((parted - 2).coerceAtLeast(0), points.size).also { tail = it }
+    }
 
     override fun begin(x: Float, y: Float, time: Long): Boolean {
         if (session.isFull) {
@@ -96,19 +126,19 @@ private class PenTouch(
         now = time
         lastTime = time
         add(x, y)
-        session.live = ink(LIVE_ID)
+        session.live = this
         return true
     }
 
     private fun add(x: Float, y: Float) {
-        points += worldX(x)
-        points += worldY(y)
-        weights += weight
+        if (points.size == weights.size) weights = weights.copyOf(points.size * 2)
+        weights[points.size] = weight
+        points.add(worldX(x), worldY(y))
         lastX = x
         lastY = y
     }
 
-    override fun move(x: Float, y: Float, time: Long) = move(x, y, time, SMOOTHING)
+    override fun move(x: Float, y: Float, time: Long) = move(x, y, time, ease)
 
     private fun move(x: Float, y: Float, time: Long, ease: Float) {
         if (isDone) return
@@ -128,18 +158,20 @@ private class PenTouch(
         weight += ((HEAVIEST - speed * SPEED_THINNING).coerceIn(LIGHTEST, HEAVIEST) - weight) * WEIGHT_EASING
         lastTime = time
         add(smoothX, smoothY)
-        if (points.size / 2 >= MOST_IN_ONE) {
+        if (points.size >= MOST_IN_ONE) {
             session.commit(session.sketch.items + ink(session.sketch.nextId))
             points.clear()
-            weights.clear()
+            parts.clear()
+            tail = null
+            parted = 0
             add(smoothX, smoothY)
         }
-        session.live = ink(LIVE_ID)
+        session.liveSteps++
     }
 
     override fun hold() {
         isTried = true
-        val rough = points.toDoubleArray()
+        val rough = points.all()
         val guess = ShapeGuess.of(rough) ?: return
         val items = session.sketch.items
         val id = session.sketch.nextId
@@ -177,6 +209,7 @@ private class PenTouch(
 
     override fun end(x: Float, y: Float, time: Long) {
         if (isDone) return
+        if (ease == STEADY) repeat(8) { move(x, y, time + it, 0.35f) }
         move(x, y, time, 1f)
         val done = ink(session.sketch.nextId)
         session.live = null
@@ -231,83 +264,91 @@ private fun evenly(points: DoubleArray, count: Int): DoubleArray {
 }
 
 private class RubTouch(session: SketchSession, density: Float, private val onFull: () -> Unit) : SketchTouch(session, density) {
-    private class Mark(val points: ArrayList<Double>, var lastStep: Int)
-
-    private val marks = HashMap<Long, ArrayList<Mark>>()
-    private val touched = HashSet<Long>()
-    private var base = session.sketch.items
     private var lastX = 0f
     private var lastY = 0f
-    private var step = 0
 
     override fun begin(x: Float, y: Float, time: Long): Boolean {
         if (session.isFull) {
             onFull()
             return false
         }
+        val trail = Trail(SketchTools.rubber * density / view.scale)
+        trail.points.add(worldX(x), worldY(y))
+        trail.points.add(worldX(x), worldY(y))
+        session.trail = trail
         lastX = x
         lastY = y
-        rub(x, y)
         session.rubbing = x to y
         return true
     }
 
     override fun move(x: Float, y: Float, time: Long) {
-        if (hypot(x - lastX, y - lastY) >= 2f) rub(x, y)
+        if (hypot(x - lastX, y - lastY) >= 2f) {
+            session.trail?.points?.add(worldX(x), worldY(y))
+            session.trailSteps++
+            lastX = x
+            lastY = y
+        }
         session.rubbing = x to y
-    }
-
-    private fun rub(x: Float, y: Float) {
-        val radius = SketchTools.rubber * density / view.scale
-        val x1 = worldX(lastX)
-        val y1 = worldY(lastY)
-        val x2 = worldX(x)
-        val y2 = worldY(y)
-        val box = Bounds(minOf(x1, x2), minOf(y1, y2), max(x1, x2), max(y1, y2)).grown(radius)
-        step++
-        val changed = HashSet<Long>()
-        base.forEach { item ->
-            if (item !is Ink && item !is Shape && item !is Arrow) return@forEach
-            if (!item.bounds.touches(box)) return@forEach
-            val list = marks.getOrPut(item.id) { ArrayList() }
-            val last = list.lastOrNull()
-            if (last != null && last.lastStep == step - 1) {
-                last.points += x2
-                last.points += y2
-                last.lastStep = step
-            } else {
-                list += Mark(arrayListOf(x1, y1, x2, y2), step)
-            }
-            if (item.id in touched || SketchEdits.isTouched(item, x1, y1, x2, y2, radius)) {
-                touched += item.id
-                changed += item.id
-            }
-        }
-        lastX = x
-        lastY = y
-        if (changed.isEmpty()) return
-        val before = session.draft ?: base
-        session.draft = before.mapIndexed { index, item ->
-            if (item.id !in changed) item else base[index].rubbed(base[index].rubs + marks.getValue(item.id).map { Rub(it.points.toDoubleArray(), radius * 2) })
-        }
     }
 
     override fun end(x: Float, y: Float, time: Long) {
         move(x, y, time)
         session.rubbing = null
-        val now = session.draft ?: return
-        session.draft = null
-        val gone = now.filter { it.id in touched && SketchEdits.isRubbedOut(it) }.mapTo(HashSet()) { it.id }
-        session.commit(if (gone.isEmpty()) now else SketchEdits.without(now, gone))
+        session.endTrail()
+    }
+}
+
+private class WholeTouch(session: SketchSession, density: Float) : SketchTouch(session, density) {
+    private var lastX = 0f
+    private var lastY = 0f
+
+    override fun begin(x: Float, y: Float, time: Long): Boolean {
+        lastX = x
+        lastY = y
+        take(x, y)
+        session.rubbing = x to y
+        return true
+    }
+
+    private fun take(x: Float, y: Float) {
+        val radius = SketchTools.rubber * density / view.scale
+        val known = session.wiped
+        val more = session.sketch.items.filter { it !is Fill && it.id !in known && SketchEdits.isTouched(it, worldX(lastX), worldY(lastY), worldX(x), worldY(y), radius) }
+        if (more.isNotEmpty()) session.wiped = known + more.map { it.id }
+        lastX = x
+        lastY = y
+    }
+
+    override fun move(x: Float, y: Float, time: Long) {
+        if (hypot(x - lastX, y - lastY) >= 2f) take(x, y)
+        session.rubbing = x to y
+    }
+
+    override fun end(x: Float, y: Float, time: Long) {
+        move(x, y, time)
+        session.rubbing = null
+        val gone = session.wiped.ifEmpty {
+            setOfNotNull(session.sketch.items.lastOrNull { it is Fill && it.holds(worldX(x), worldY(y)) && !SketchEdits.isRubbedAt(it, worldX(x), worldY(y)) }?.id)
+        }
+        if (gone.isNotEmpty()) session.commit(SketchEdits.without(session.sketch.items, gone))
+        session.wiped = emptySet()
     }
 }
 
 internal enum class Handle { TopLeft, TopRight, BottomLeft, BottomRight, Start, End, Bend }
 
-internal fun handlesOf(items: List<SketchItem>): List<Pair<Handle, Pair<Double, Double>>> {
+internal fun pickBox(items: List<SketchItem>, least: Double): Bounds? {
+    val box = Bounds.of(items) ?: return null
+    val x = max((least - box.width) / 2, 0.0)
+    val y = max((least - box.height) / 2, 0.0)
+    return Bounds(box.left - x, box.top - y, box.right + x, box.bottom + y)
+}
+
+internal fun handlesOf(items: List<SketchItem>, least: Double): List<Pair<Handle, Pair<Double, Double>>> {
     val only = items.singleOrNull()
     if (only is Arrow) return listOf(Handle.Start to (only.x1 to only.y1), Handle.End to (only.x2 to only.y2), Handle.Bend to (only.middleX to only.middleY))
-    val box = Bounds.of(items) ?: return emptyList()
+    val box = pickBox(items, least) ?: return emptyList()
     return listOf(
         Handle.TopLeft to (box.left to box.top), Handle.TopRight to (box.right to box.top),
         Handle.BottomLeft to (box.left to box.bottom), Handle.BottomRight to (box.right to box.bottom)
@@ -321,45 +362,42 @@ private object LastTap {
 
 private class PickTouch(session: SketchSession, density: Float) : SketchTouch(session, density) {
     private var handle: Handle? = null
-    private var hit: SketchItem? = null
+    private var isOnPicked = false
     private var startX = 0f
     private var startY = 0f
     private var isMoving = false
-    private val loop = ArrayList<Double>()
+    private val loop = Points()
 
     override fun begin(x: Float, y: Float, time: Long): Boolean {
         startX = x
         startY = y
         val picked = session.picked
-        if (picked.isNotEmpty()) {
-            handle = handlesOf(picked).map { (handle, at) ->
-                handle to hypot(view.screenX(at.first, session.width) - x, view.screenY(at.second, session.height) - y)
-            }.minBy { it.second }.takeIf { it.second < HANDLE_REACH * density }?.first
-        }
-        if (handle == null) {
-            val reach = 12 * density / view.scale
-            hit = SketchEdits.itemAt(picked, worldX(x), worldY(y), reach) ?: SketchEdits.itemAt(session.items, worldX(x), worldY(y), reach)
-            if (hit == null && picked.size > 1 && Bounds.of(picked)?.holds(worldX(x), worldY(y)) == true) hit = picked.first()
-        }
+        if (picked.isEmpty()) return true
+        handle = handlesOf(picked, room).map { (handle, at) ->
+            handle to hypot(view.screenX(at.first, session.width) - x, view.screenY(at.second, session.height) - y)
+        }.minBy { it.second }.takeIf { it.second < HANDLE_REACH * density }?.first
+        if (handle != null) return true
+        isOnPicked = SketchEdits.itemAt(picked, worldX(x), worldY(y), reach) != null ||
+            (picked.singleOrNull() !is Arrow && pickBox(picked, room)?.holds(worldX(x), worldY(y)) == true)
         return true
     }
+
+    private val room get() = PICK_ROOM * density / view.scale
+    private val reach get() = 12 * density / view.scale
 
     override fun move(x: Float, y: Float, time: Long) {
         if (!isMoving) {
             if (hypot(x - startX, y - startY) < TAP_SLOP * density) return
             isMoving = true
-            val item = hit
-            if (item != null && item.id !in session.chosen) session.chosen = setOf(item.id)
-            if (item == null && handle == null) loop += listOf(worldX(startX), worldY(startY))
+            if (handle == null && !isOnPicked) loop.add(worldX(startX), worldY(startY))
         }
         val now = handle
         when {
             now != null -> pull(now, x, y)
-            hit != null -> session.carry(Change.move(worldX(x) - worldX(startX), worldY(y) - worldY(startY)))
+            isOnPicked -> session.carry(Change.move(worldX(x) - worldX(startX), worldY(y) - worldY(startY)))
             else -> {
-                loop += worldX(x)
-                loop += worldY(y)
-                session.lasso = loop.toDoubleArray()
+                loop.add(worldX(x), worldY(y))
+                session.lasso = loop.all()
             }
         }
     }
@@ -382,7 +420,7 @@ private class PickTouch(session: SketchSession, density: Float) : SketchTouch(se
             session.draft = SketchEdits.settled(session.sketch.items.map { if (it.id == only.id) next else it })
             return
         }
-        val box = Bounds.of(picked) ?: return
+        val box = pickBox(picked, room) ?: return
         val isLeft = handle == Handle.TopLeft || handle == Handle.BottomLeft
         val isTop = handle == Handle.TopLeft || handle == Handle.TopRight
         val fixX = if (isLeft) box.right else box.left
@@ -421,7 +459,7 @@ private class PickTouch(session: SketchSession, density: Float) : SketchTouch(se
     }
 
     private fun tapped(time: Long) {
-        val item = hit
+        val item = SketchEdits.itemAt(session.items, worldX(startX), worldY(startY), reach)
         if (item == null) {
             if (handle == null) session.chosen = emptySet()
             return
@@ -429,7 +467,9 @@ private class PickTouch(session: SketchSession, density: Float) : SketchTouch(se
         val isDouble = LastTap.id == item.id && time - LastTap.time < DOUBLE_MS
         LastTap.id = item.id
         LastTap.time = time
-        if (isDouble && (item is Words || item is Shape)) session.edit(item) else session.chosen = setOf(item.id)
+        if (isDouble && (item is Words || item is Shape)) return session.edit(item)
+        val whole = SketchEdits.wholeThing(session.items, item)
+        session.chosen = if (session.chosen == whole) setOf(item.id) else whole
     }
 
     private companion object {
@@ -438,12 +478,14 @@ private class PickTouch(session: SketchSession, density: Float) : SketchTouch(se
     }
 }
 
-private class TypeTouch(session: SketchSession, density: Float) : SketchTouch(session, density) {
+private abstract class TapTouch(session: SketchSession, density: Float) : SketchTouch(session, density) {
     private var startX = 0f
     private var startY = 0f
     private var lastX = 0f
     private var lastY = 0f
     private var isMoving = false
+
+    abstract fun tapped(x: Double, y: Double)
 
     override fun begin(x: Float, y: Float, time: Long): Boolean {
         startX = x
@@ -462,12 +504,21 @@ private class TypeTouch(session: SketchSession, density: Float) : SketchTouch(se
     }
 
     override fun end(x: Float, y: Float, time: Long) {
-        if (isMoving) return
+        if (!isMoving) tapped(worldX(x), worldY(y))
+    }
+}
+
+private class TypeTouch(session: SketchSession, density: Float) : TapTouch(session, density) {
+    override fun tapped(x: Double, y: Double) {
         if (session.typing != null) return session.finishTyping()
-        val wx = worldX(x)
-        val wy = worldY(y)
-        val words = session.items.lastOrNull { it is Words && it.bounds.holds(wx, wy) }
-        val item = words ?: SketchEdits.shapeAt(session.items, wx, wy)
-        if (item != null) session.edit(item) else session.typeAt(wx, wy, density)
+        val words = session.items.lastOrNull { it is Words && it.bounds.holds(x, y) }
+        val item = words ?: SketchEdits.shapeAt(session.items, x, y)
+        if (item != null) session.edit(item) else session.typeAt(x, y, density)
+    }
+}
+
+private class BucketTouch(session: SketchSession, density: Float, private val onFull: () -> Unit) : TapTouch(session, density) {
+    override fun tapped(x: Double, y: Double) {
+        if (session.isFull) onFull() else if (session.pouring == null) session.pouring = x to y
     }
 }

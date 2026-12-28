@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.data.sketch.SketchShare
 import xyz.liecosys.papertabs.data.voice.lengthText
 import android.graphics.Path
 import androidx.core.graphics.withClip
@@ -143,6 +144,15 @@ object NotePngShareHelper {
             File(dir, "papertabs_drawing.${format.extension}").also { it.writeBytes(exportedOf(store, sketch, format).bytes) }
         }
         shareFile(context, file, format.type, context.getString(R.string.app_name))
+    }
+
+    internal suspend fun shareDrawingFile(context: Context, sketch: Sketch, passphrase: String?) {
+        val file = withContext(Dispatchers.Default) {
+            cleanupTempFiles(context)
+            val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
+            File(dir, "PaperTabs-drawing.${SketchShare.EXTENSION}").also { it.writeBytes(SketchShare.write(sketch, passphrase)) }
+        }
+        shareFile(context, file, SketchShare.TYPE, file.name)
     }
 
     internal class PictureColors(colorHex: String) {

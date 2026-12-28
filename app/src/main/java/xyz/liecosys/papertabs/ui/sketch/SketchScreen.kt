@@ -1,6 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.sketch
 
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -148,7 +151,7 @@ internal fun SketchScreen(
         }
     }
     val leave: () -> Unit = {
-        if (session.typing != null) session.finishTyping() else if (session.isChanged) isAsking = true else save()
+        if (session.dropper != null) session.dropper = null else if (session.typing != null) session.finishTyping() else if (session.isChanged) isAsking = true else save()
     }
     val sayFull = { PaperSonarController.show(resources.getString(R.string.board_full)) }
     BackHandler(onBack = leave)
@@ -189,7 +192,7 @@ internal fun SketchScreen(
                 }
                 .background(PaperPalette.BoardCanvas)
         ) {
-            SketchCanvas(session, { feel(HapticFeedbackType.Confirm) }, { sayFull() }, Modifier.fillMaxSize())
+            SketchCanvas(session, { feel(HapticFeedbackType.Confirm) }, { sayFull() }, { PaperSonarController.show(resources.getString(R.string.bucket_nothing), key = "bucket") }, Modifier.fillMaxSize())
             Row(
                 Modifier.fillMaxWidth().windowInsetsPadding(screenInsets()).padding(8.dp)
                     .onSizeChanged { session.coveredTop = it.height.toDouble() + with(density) { 40.dp.toPx() } },
@@ -212,13 +215,20 @@ internal fun SketchScreen(
                     .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Row(Modifier.align(Alignment.End).padding(bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                AnimatedVisibility(
+                    session.typing == null,
+                    enter = scaleIn(PaperMotion.menu()) + fadeIn(PaperMotion.fade()),
+                    exit = scaleOut(PaperMotion.menuBack()) + fadeOut(PaperMotion.fade())
+                ) { ZoomPill(session) }
                 AnimatedVisibility(
                     session.sketch.items.isNotEmpty() && session.typing == null,
-                    modifier = Modifier.align(Alignment.End).padding(bottom = 8.dp, end = 4.dp),
+                    modifier = Modifier.padding(start = 8.dp),
                     enter = scaleIn(PaperMotion.menu()) + fadeIn(PaperMotion.fade()),
                     exit = scaleOut(PaperMotion.menuBack()) + fadeOut(PaperMotion.fade())
                 ) {
                     PaperRoundButton(PaperIcons.MorphShowAll, stringResource(R.string.show_all), { session.showAll(density.density) }, Modifier.paperBarSurface(RoundedCornerShape(50)))
+                }
                 }
                 AnimatedVisibility(
                     session.typing != null,
@@ -240,6 +250,7 @@ internal fun SketchScreen(
                             fun tool(next: SketchTool): () -> Unit = { session.use(next) }
                             SketchButton(PaperIcons.MorphEdit, stringResource(R.string.pen), session.tool == SketchTool.Pen, isTool = true, onClick = tool(SketchTool.Pen))
                             SketchButton(PaperIcons.MorphHighlighter, stringResource(R.string.highlighter), session.tool == SketchTool.Highlighter, isTool = true, onClick = tool(SketchTool.Highlighter))
+                            SketchButton(PaperIcons.MorphBucket, stringResource(R.string.bucket), session.tool == SketchTool.Bucket, isTool = true, onClick = tool(SketchTool.Bucket))
                             SketchButton(PaperIcons.MorphEraser, stringResource(R.string.eraser), session.tool == SketchTool.Rubber, isTool = true, onClick = tool(SketchTool.Rubber))
                             SketchButton(PaperIcons.MorphPointer, stringResource(R.string.choose_tool), session.tool == SketchTool.Pick, isTool = true, onClick = tool(SketchTool.Pick))
                             SketchButton(PaperIcons.MorphLetter, stringResource(R.string.type_tool), session.tool == SketchTool.Type, isTool = true, onClick = tool(SketchTool.Type))
@@ -310,6 +321,23 @@ private fun MoreSheet(isOpen: Boolean, onClose: () -> Unit, session: SketchSessi
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(Paper.Dots to R.string.paper_dots, Paper.Plain to R.string.paper_plain, Paper.Lines to R.string.paper_lines, Paper.Squares to R.string.paper_squares)
                 .forEach { (paper, name) -> PaperChip(stringResource(name), session.sketch.paper == paper, { session.usePaper(paper) }) }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.board_color), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            PaperChip(stringResource(R.string.board_color_paper), session.sketch.board == 0, { session.useBoard(0) })
+        }
+        Row(Modifier.padding(horizontal = 6.dp)) { InkRow(session, session.sketch.board, isDark = false, onDropper = onClose) { session.useBoard(it) } }
+        Text(stringResource(R.string.board_drawing), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        val options by FontStyleStore.boardOptions.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        BoardOption.entries.forEach { option ->
+            PaperSwitchRow(
+                title = stringResource(option.title),
+                about = stringResource(option.about),
+                checked = option.key in options,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                onCheckedChange = { isOn -> FontStyleStore.setBoardOptions(context, if (isOn) options + option.key else options - option.key) }
+            )
         }
         PaperMenuRow(stringResource(R.string.share_drawing), PaperIcons.MorphShare, enabled = !session.sketch.isEmpty, onClick = {
             onClose()

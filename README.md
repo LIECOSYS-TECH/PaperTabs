@@ -105,16 +105,19 @@ The moving pictures the app greets you with at its first start.
 - **Draw roughly and hold:** the line becomes a straight line, an arrow (single, double or curved), a circle, box, diamond, triangle, polygon, star, speech bubble, cloud or cylinder. One undo brings your own line back.
 - **Arrows stick to shapes** and follow them when you move them.
 - **Text anywhere,** and labels inside shapes that move along.
-- **Select** by tapping or drawing around things, then move, resize, color, fill, copy, paste, duplicate or delete them, also from one board to another.
+- **Select** a whole drawing with a tap, one line of it with a second tap, or several things by drawing around them. Then move, resize, color, fill, copy, paste, duplicate or delete them, also from one board to another.
 - **Pen, highlighter and eraser** with their own sizes, solid, dashed or dotted lines, and pictures on the board.
-- **Dots, lines, squares or plain paper,** in light and dark.
-- **Show everything** with one tap, and save spots to come back to.
-- **Share a drawing** as SVG, PDF or PNG.
+- **Your way of drawing:** lines that change with your speed, steadier lines, an eraser that takes whole lines, undo with a two-finger tap. Each is a switch in the board's options.
+- **Fill bucket:** tap inside a closed line and it fills under the line, also when several strokes form it or a small gap is left. Neat shapes take the color themselves.
+- **Any color:** six quick ones, a color wheel for the rest, and your last own colors within reach. Or take a color right from a picture on the board, with a magnifier that shows the exact spot.
+- **Dots, lines, squares or plain paper,** in light and dark, or a board in your own color.
+- **See how far you zoomed** and go back to 100% with a tap. Show everything with one tap, and save spots to come back to.
+- **Share a drawing** as SVG, PDF or PNG, or as a PaperTabs file (`.ptdraw`) that others open and change in their own PaperTabs. Leave it open or lock it with a passphrase. A drawing you get is shown first and kept only when you add it.
 - **Encrypted like your text,** and a second time in a locked note. If you leave the app while drawing, an encrypted draft is kept.
 
 ### Voice notes
 
-- **Record right in a note** and keep writing while you do. Recording goes on when you leave the app or turn the screen off, with the time, Pause and Stop in the notification.
+- **Record right in a note** and keep writing while you do. Recording goes on when you leave the app or turn the screen off, with the time, Pause and Stop in the notification. Other apps are asked to pause their sound, and when a call takes the microphone, the recording waits for it.
 - **Start from anywhere:** the + in a note's toolbar, the Quick Settings tile, the app icon's shortcut, Quick Capture or the board widget. With app lock on, you unlock first.
 - **Lines you write while recording remember their moment.** Tap the time beside a line to hear it.
 - **Record more** at the end of a voice note, or add audio files from your phone or another app.
@@ -205,7 +208,7 @@ See [SECURITY.md](SECURITY.md) for the cryptographic design, what is not protect
 
 - The interface is English only; strings are not yet translatable.
 - The number of notes, folders and lines, and roughly how long each text is, can be seen in the database without decrypting it. Everything else about a note is encrypted. See [SECURITY.md](SECURITY.md).
-- Exports and shares, pictures, drawings and voice notes included, are not encrypted; only .ptabs backups are.
+- Exports and shares, pictures, drawings and voice notes included, are not encrypted; only .ptabs backups and .ptdraw drawings with a passphrase are.
 - Search and Find in note do not look at text on a drawing board.
 - A shape is guessed from your line, and the guess can be wrong.
 - PDF and PNG do not keep the finest details of a drawing that was zoomed in very far. SVG keeps more, but not every app can show it.

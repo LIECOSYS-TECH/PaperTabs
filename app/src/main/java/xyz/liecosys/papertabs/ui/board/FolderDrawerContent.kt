@@ -94,6 +94,7 @@ fun FolderDrawerContent(
     onOpenReminders: () -> Unit,
     onOpenTrash: () -> Unit,
     onImportTextOrMarkdown: () -> Unit,
+    onOpenDrawing: () -> Unit,
     onExportMarkdownZip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -256,6 +257,29 @@ fun FolderDrawerContent(
             )
             Text(
                 text = stringResource(R.string.import_text_files),
+                style = MaterialTheme.typography.bodyMedium,
+                color = PaperPalette.PrimaryInk
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .paperPress(onClick = onOpenDrawing)
+                .clip(RoundedCornerShape(PaperTokens.CornerSmall))
+                .background(PaperPalette.CanvasWell)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(IconGap)
+        ) {
+            MorphIcon(
+                icon = PaperIcons.MorphEdit,
+                contentDescription = null,
+                tint = PaperPalette.PrimaryInk,
+                modifier = Modifier.size(PaperTokens.IconMedium)
+            )
+            Text(
+                text = stringResource(R.string.open_a_drawing),
                 style = MaterialTheme.typography.bodyMedium,
                 color = PaperPalette.PrimaryInk
             )

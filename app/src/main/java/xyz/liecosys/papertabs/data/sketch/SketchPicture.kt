@@ -38,8 +38,8 @@ internal object SketchPicture {
 
     fun drawn(context: Context, sketch: Sketch, view: SketchView, width: Int, height: Int, isDark: Boolean): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(if (isDark) DARK_PAPER else LIGHT_PAPER)
-        SketchPainter(context).draw(Canvas(bitmap), sketch.items, view, width.toFloat(), height.toFloat(), isDark)
+        bitmap.eraseColor(if (sketch.board != 0) sketch.board else if (isDark) DARK_PAPER else LIGHT_PAPER)
+        SketchPainter(context).draw(Canvas(bitmap), sketch.items, view, width.toFloat(), height.toFloat(), isDark && sketch.board == 0)
         return bitmap
     }
 }

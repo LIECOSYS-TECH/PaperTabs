@@ -1,6 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.sketch
 
+import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -108,17 +110,23 @@ internal fun RowScope.SketchButton(
 }
 
 @Composable
-private fun InkRow(chosen: Int?, onChoose: (Int) -> Unit) {
-    val isDark = PaperPalette.isDarkMode
+internal fun InkRow(session: SketchSession, chosen: Int?, isDark: Boolean, onDropper: () -> Unit = {}, onChoose: (Int) -> Unit) {
+    val context = LocalContext.current
+    fun take(seen: Int) {
+        val color = shownColor(seen, isDark)
+        if (InkColors.none { (known, _) -> known == color }) FontStyleStore.keepOwnColor(context, seen)
+        onChoose(color)
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         InkColors.forEach { (color, name) ->
-            val shown = shownColor(color, isDark)
-            val isPale = Color(shown).let { it.red * 0.3f + it.green * 0.6f + it.blue * 0.1f > 0.6f }
-            ColorDot(
-                Color(shown), chosen == color, Modifier.paperSelected(chosen == color, stringResource(name)),
-                tick = if (isPale) Color(0xFF1E1D1A) else Color.White
-            ) { onChoose(color) }
+            val shown = Color(shownColor(color, isDark))
+            ColorDot(shown, chosen == color, Modifier.paperSelected(chosen == color, stringResource(name)), tick = tickOn(shown)) { onChoose(color) }
         }
+        val known = chosen?.takeIf { it != 0 }
+        WheelDot(known?.let { shownColor(it, isDark) }, known != null && InkColors.none { (color, _) -> color == known }, {
+            onDropper()
+            session.dropper = Dropper(::take)
+        }.takeUnless { session.sketch.isEmpty }, ::take)
     }
 }
 
@@ -147,23 +155,23 @@ private fun SizeRow(value: Float, least: Float, most: Float, label: String, dot:
 
 @Composable
 internal fun SketchOptions(session: SketchSession, onFull: () -> Unit) {
-    val isDark = PaperPalette.isDarkMode
+    val isDark = boardIsDark(session)
     AnimatedContent(
-        targetState = session.tool,
+        targetState = session.tool.takeIf { session.dropper == null },
         transitionSpec = { (fadeIn(PaperMotion.fade()) togetherWith fadeOut(PaperMotion.fade())).using(SizeTransform { _, _ -> PaperMotion.move() }) },
         label = "sketchOptions"
     ) { tool ->
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             when (tool) {
                 SketchTool.Pen -> {
-                    InkRow(SketchTools.color) { SketchTools.color = it }
+                    InkRow(session, SketchTools.color, isDark) { SketchTools.color = it }
                     SizeRow(
                         SketchTools.pen, SketchTools.THINNEST, SketchTools.THICKEST, stringResource(R.string.pen_size), Color(shownColor(SketchTools.color, isDark)),
                         SketchTools.dash, { SketchTools.dash = after(SketchTools.dash) }
                     ) { SketchTools.pen = it }
                 }
                 SketchTool.Highlighter -> {
-                    InkRow(SketchTools.markerColor) { SketchTools.markerColor = it }
+                    InkRow(session, SketchTools.markerColor, isDark) { SketchTools.markerColor = it }
                     SizeRow(
                         SketchTools.marker, SketchTools.THINNEST, SketchTools.THICKEST, stringResource(R.string.pen_size),
                         Color(shownColor(SketchTools.markerColor, isDark)).copy(alpha = 0.43f)
@@ -173,7 +181,7 @@ internal fun SketchOptions(session: SketchSession, onFull: () -> Unit) {
                     SketchTools.rubber, SketchTools.SMALLEST_RUBBER, SketchTools.LARGEST_RUBBER, stringResource(R.string.eraser_size), null
                 ) { SketchTools.rubber = it }
                 SketchTool.Type -> {
-                    InkRow(SketchTools.color) { SketchTools.color = it }
+                    InkRow(session, SketchTools.color, isDark) { SketchTools.color = it }
                     SizeRow(
                         SketchTools.text, SketchTools.SMALLEST_TEXT, SketchTools.LARGEST_TEXT, stringResource(R.string.text_size),
                         Color(shownColor(SketchTools.color, isDark))
@@ -181,6 +189,17 @@ internal fun SketchOptions(session: SketchSession, onFull: () -> Unit) {
                     Hint(stringResource(R.string.type_hint))
                 }
                 SketchTool.Pick -> PickOptions(session, onFull)
+                null -> Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.dropper_hint), style = MaterialTheme.typography.bodySmall, color = PaperPalette.MutedOliveTaupe,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    PaperButton(onClick = { session.dropper = null }) { Text(stringResource(R.string.cancel)) }
+                }
+                SketchTool.Bucket -> {
+                    InkRow(session, SketchTools.bucket, isDark) { SketchTools.bucket = it }
+                    Hint(stringResource(R.string.bucket_hint))
+                }
             }
         }
     }
@@ -194,6 +213,7 @@ private fun Hint(text: String) = Text(
 @Composable
 private fun PickOptions(session: SketchSession, onFull: () -> Unit) {
     val picked = session.picked
+    val isDark = boardIsDark(session)
     var panel by remember { mutableStateOf<Panel?>(null) }
     if (picked.isEmpty()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -223,11 +243,11 @@ private fun PickOptions(session: SketchSession, onFull: () -> Unit) {
     ) {
         Column {
             when (shown) {
-                Panel.Color -> InkRow(inks.distinct().singleOrNull()) { session.colorChosen(it) }
+                Panel.Color -> InkRow(session, inks.distinct().singleOrNull(), isDark) { session.colorChosen(it) }
                 Panel.Fill -> {
                     val fill = shapes.map { it.fill }.distinct().singleOrNull()
                     val isSolid = shapes.any { it.isSolid }
-                    InkRow(fill?.takeIf { it != 0 }) { session.fillChosen(it, isSolid) }
+                    InkRow(session, fill?.takeIf { it != 0 }, isDark) { session.fillChosen(it, isSolid) }
                     Row(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)) {
                         PaperChip(stringResource(R.string.fill_none), fill == 0, { session.fillChosen(0, isSolid) })
                         if (fill != 0) {
@@ -243,7 +263,7 @@ private fun PickOptions(session: SketchSession, onFull: () -> Unit) {
                     val dashes = lines.mapNotNull { it.lineDash }
                     SizeRow(
                         width.toFloat().coerceIn(SketchTools.THINNEST, SketchTools.THICKEST), SketchTools.THINNEST, SketchTools.THICKEST,
-                        stringResource(R.string.pen_size), inks.firstOrNull()?.let { Color(shownColor(it, PaperPalette.isDarkMode)) } ?: PaperPalette.PrimaryInk,
+                        stringResource(R.string.pen_size), inks.firstOrNull()?.let { Color(shownColor(it, isDark)) } ?: PaperPalette.PrimaryInk,
                         dashes.firstOrNull(), { dashes.firstOrNull()?.let { session.dashChosen(after(it)) } }, session::keepDraft
                     ) { session.previewWidth(it, density) }
                 }

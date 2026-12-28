@@ -3,6 +3,10 @@
 
 package xyz.liecosys.papertabs
 
+import kotlinx.coroutines.async
+import xyz.liecosys.papertabs.ui.sketch.isDrawingFile
+import xyz.liecosys.papertabs.ui.sketch.ReceivedDrawing
+import xyz.liecosys.papertabs.data.sketch.SketchShare
 import xyz.liecosys.papertabs.ui.voice.noteFromAudio
 import xyz.liecosys.papertabs.ui.voice.VoiceStart
 import xyz.liecosys.papertabs.ui.voice.VoicePillHost
@@ -311,7 +315,7 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                 LaunchedEffect(pendingAudio, locked) {
                     val uris = pendingAudio
                     if (uris.isEmpty() || locked || app.awaitVault() != VaultInitState.Ready) return@LaunchedEffect
-                    val (newId, failed) = noteFromAudio(applicationContext, repository, uris)
+                    val (newId, failed) = app.appScope.async { noteFromAudio(applicationContext, repository, uris) }.await()
                     if (failed > 0) PaperSonarController.show(message = getString(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
                     newId?.let { pendingWidgetNoteId = it }
                     pendingAudio = emptyList()
@@ -392,6 +396,15 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                     if (!locked) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { sayWhatWasMissed(repository) }
                 }
 
+                var drawingFrom by rememberSaveable { mutableStateOf<Uri?>(null) }
+                drawingFrom?.takeUnless { locked }?.let { from ->
+                    key(from) {
+                        ReceivedDrawing(from, repository, onDismiss = { drawingFrom = null }) { newId ->
+                            drawingFrom = null
+                            navController.navigate("editor/$newId") { launchSingleTop = true }
+                        }
+                    }
+                }
                 var pendingImport by remember { mutableStateOf<Pair<String, Uri>?>(null) }
                 val importScope = rememberCoroutineScope()
 
@@ -405,6 +418,11 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                             pendingViewUri = null
                             return@LaunchedEffect
                         }
+                        if (withContext(Dispatchers.IO) { isDrawingFile(this@MainActivity, viewUri) }) {
+                            drawingFrom = viewUri
+                            pendingViewUri = null
+                            return@LaunchedEffect
+                        }
                         val name = withContext(Dispatchers.IO) { resolveBoardImportName(this@MainActivity, viewUri) }
                         val isText = name.endsWith(".txt", ignoreCase = true) || name.endsWith(".md", ignoreCase = true) ||
                             contentResolver.getType(viewUri).orEmpty().startsWith("text/")
@@ -412,7 +430,7 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                             pendingImport = name to viewUri
                         } else {
                             PaperSonarController.show(
-                                message = getString(R.string.not_a_backup),
+                                message = getString(R.string.not_our_file),
                                 tone = SonarTone.DESTRUCTIVE,
                                 morphIcon = PaperIcons.MorphCloseX
                             )
@@ -449,7 +467,7 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                         val uris = pendingPictures
                         pendingPictures = emptyList()
                         importScope.launch {
-                            val (newId, failed) = noteFromPictures(applicationContext, repository, uris, isFull)
+                            val (newId, failed) = app.appScope.async { noteFromPictures(applicationContext, repository, uris, isFull) }.await()
                             if (failed > 0) {
                                 PaperSonarController.show(message = getString(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
                             }
@@ -550,7 +568,8 @@ PaperSheetProvider(pill = true, isLocked = locked) {
                                         go(boardEntry, ROUTE_SETTINGS)
                                     },
                                     onBackUp = { showBackup = true },
-                                    onOpenTrash = { go(boardEntry, ROUTE_TRASH) }
+                                    onOpenTrash = { go(boardEntry, ROUTE_TRASH) },
+                                    onOpenDrawing = { pendingViewUri = it }
                                 )
     }
                             }
@@ -838,6 +857,7 @@ if (locked) {
             }
             if (intent.type.orEmpty().startsWith("image/")) pendingPictures = fromOthers(sent)
             if (intent.type.orEmpty().startsWith("audio/")) pendingAudio = fromOthers(sent)
+            if (intent.type == SketchShare.TYPE) pendingViewUri = fromOthers(sent).firstOrNull()
             intent.removeExtra(Intent.EXTRA_STREAM)
             return
         }

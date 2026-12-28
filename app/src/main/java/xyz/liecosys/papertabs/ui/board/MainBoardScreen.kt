@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
+import xyz.liecosys.papertabs.ui.components.leaveAppOnce
 import xyz.liecosys.papertabs.ui.components.binnable
 import xyz.liecosys.papertabs.ui.components.DragBin
 import xyz.liecosys.papertabs.ui.components.TopPillRoom
@@ -149,7 +150,8 @@ fun MainBoardScreen(
     onOpenNote: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onBackUp: () -> Unit = {},
-    onOpenTrash: () -> Unit = {}
+    onOpenTrash: () -> Unit = {},
+    onOpenDrawing: (Uri) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isListView by FontStyleStore.isListView.collectAsStateWithLifecycle()
@@ -210,6 +212,8 @@ fun MainBoardScreen(
             }
         }
     }
+
+    val drawingLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) onOpenDrawing(uri) }
 
     val exportMdZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -440,8 +444,17 @@ fun MainBoardScreen(
             onOpenTrash = onOpenTrash,
             onImportTextOrMarkdown = {
                 if (!isWideScreen) scope.launch { drawerState.close() }
-                AppLockSession.beginBriefExit()
-                importTextLauncher.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown"))
+                leaveAppOnce {
+                    AppLockSession.beginBriefExit()
+                    importTextLauncher.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown"))
+                }
+            },
+            onOpenDrawing = {
+                if (!isWideScreen) scope.launch { drawerState.close() }
+                leaveAppOnce {
+                    AppLockSession.beginBriefExit()
+                    drawingLauncher.launch(arrayOf("*/*"))
+                }
             },
             onExportMarkdownZip = {
                 if (!isWideScreen) scope.launch { drawerState.close() }
