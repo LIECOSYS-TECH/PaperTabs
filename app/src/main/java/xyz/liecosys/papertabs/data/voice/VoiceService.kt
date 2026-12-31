@@ -40,7 +40,11 @@ class VoiceService : Service() {
             STOP -> if (VoiceRecorder.live.value != null) VoiceRecorder.stop() else VoicePlayer.stop()
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, getString(R.string.voice_note), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) }
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.voice_note),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { setShowBadge(false) }
         )
         val shown = current()
         if (shown == null) {
@@ -70,13 +74,22 @@ class VoiceService : Service() {
         fun action(name: String, label: Int) = Notification.Action.Builder(
             Icon.createWithResource(this, R.drawable.ic_notification_note),
             getString(label),
-            PendingIntent.getService(this, name.hashCode(), Intent(this, VoiceService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
+            PendingIntent.getService(
+                this,
+                name.hashCode(),
+                Intent(this, VoiceService::class.java).setAction(name),
+                PendingIntent.FLAG_IMMUTABLE
+            )
         ).build()
         val open = PendingIntent.getActivity(this, 0, openAppIntent(this), PendingIntent.FLAG_IMMUTABLE)
         val title = if (!shown.isRecording) {
             getString(R.string.voice_note)
         } else {
-            getString(if (shown.isPaused) R.string.voice_paused_at else if (shown.isWaiting) R.string.voice_waiting_at else R.string.voice_recording_at, lengthText(shown.seconds * 1000L))
+            getString(
+                if (shown.isPaused) R.string.voice_paused_at else if (shown.isWaiting) R.string.voice_waiting_at
+                else R.string.voice_recording_at,
+                lengthText(shown.seconds * 1000L)
+            )
         }
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_note)
@@ -86,10 +99,16 @@ class VoiceService : Service() {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(if (shown.isPaused) action(RESUME, if (shown.isRecording) R.string.voice_resume else R.string.voice_play) else action(PAUSE, R.string.voice_pause))
+            .addAction(
+                if (shown.isPaused) action(
+                    RESUME,
+                    if (shown.isRecording) R.string.voice_resume else R.string.voice_play
+                ) else action(PAUSE, R.string.voice_pause)
+            )
             .addAction(action(STOP, R.string.voice_stop))
             .build()
-        val type = if (shown.isRecording) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        val type =
+            if (shown.isRecording) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         runCatching { startForeground(NOTIFICATION_ID, notification, type) }
             .recoverCatching { startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
     }

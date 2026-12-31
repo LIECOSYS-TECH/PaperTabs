@@ -18,7 +18,9 @@ import xyz.liecosys.papertabs.data.security.WrongPassphraseException
 @Config(sdk = [36], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SketchShareTest {
-    private val png = ByteArrayOutputStream().also { Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    private val png = ByteArrayOutputStream().also {
+        Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+    }.toByteArray()
     private val sketch = Sketch(
         listOf(
             Fill(1, 0xFFD93025.toInt(), listOf(doubleArrayOf(0.0, 0.0, 50.0, 0.0, 50.0, 50.0, 0.0, 50.0))),
@@ -29,7 +31,8 @@ class SketchShareTest {
         listOf(Spot(1.0, 2.0, 3.0, 1)), Paper.Squares, 0xFFFBE9A0.toInt()
     )
 
-    private fun open(file: ByteArray, passphrase: String? = null) = SketchShare.read(SketchShare.load(file.inputStream()), passphrase).sketch
+    private fun open(file: ByteArray, passphrase: String? = null) =
+        SketchShare.read(SketchShare.load(file.inputStream()), passphrase).sketch
 
     private fun assertSame(got: Sketch) {
         assertEquals(sketch.items.map { it.id to it::class }, got.items.map { it.id to it::class })
@@ -69,8 +72,12 @@ class SketchShareTest {
         assertFalse(String(file, Charsets.ISO_8859_1).contains("Secret plan"))
         assertSame(open(file, "four random words here"))
         refuses<WrongPassphraseException>("wrong") { open(file, "four random words hera") }
-        refuses<WrongPassphraseException>("changed") { open(file.copyOf().also { it[it.size - 1] = (it.last().toInt() xor 1).toByte() }, "four random words here") }
-        refuses<WrongPassphraseException>("changed salt") { open(file.copyOf().also { it[20] = (it[20].toInt() xor 1).toByte() }, "four random words here") }
+        refuses<WrongPassphraseException>("changed") {
+            open(file.copyOf().also { it[it.size - 1] = (it.last().toInt() xor 1).toByte() }, "four random words here")
+        }
+        refuses<WrongPassphraseException>("changed salt") {
+            open(file.copyOf().also { it[20] = (it[20].toInt() xor 1).toByte() }, "four random words here")
+        }
         refuses<IllegalArgumentException>("too much memory") { open(file.copyOf().also { it[8] = 0x7F }, "four random words here") }
         assertFalse(file.contentEquals(SketchShare.write(sketch, "four random words here")))
     }
@@ -95,7 +102,12 @@ class SketchShareTest {
 
     @Test
     fun aBoardThatIsJustFullCanStillBeSent() {
-        val full = Sketch(listOf(Ink(1, BLACK_INK, 3.0, false, DoubleArray(SketchFile.MOST_POINTS * 2 - 2)), Ink(2, BLACK_INK, 3.0, false, DoubleArray(90_000))))
+        val full = Sketch(
+            listOf(
+                Ink(1, BLACK_INK, 3.0, false, DoubleArray(SketchFile.MOST_POINTS * 2 - 2)),
+                Ink(2, BLACK_INK, 3.0, false, DoubleArray(90_000))
+            )
+        )
         assertEquals(2, open(SketchShare.write(full, null)).items.size)
     }
 

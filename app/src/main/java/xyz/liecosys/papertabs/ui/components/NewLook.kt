@@ -1,14 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.Job
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -19,15 +11,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal const val NEW_LOOK_MS = 700
@@ -122,7 +122,13 @@ internal class NewLook(private val scope: CoroutineScope, private val photo: Pag
                     canvas.saveLayer(Rect(Offset.Zero, size), Paint())
                     drawImage(old)
                     if (outer > 1f) {
-                        val hole = Brush.radialGradient(0f to Color.Black, inner / outer to Color.Black, 1f to Color.Transparent, center = at, radius = outer)
+                        val hole = Brush.radialGradient(
+                            0f to Color.Black,
+                            inner / outer to Color.Black,
+                            1f to Color.Transparent,
+                            center = at,
+                            radius = outer
+                        )
                         drawCircle(hole, outer, at, blendMode = BlendMode.DstOut)
                     }
                     canvas.restore()

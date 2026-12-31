@@ -28,11 +28,16 @@ import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.OwnIntents
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.ui.components.PaperSonarController
-import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.duplicateNote
+import xyz.liecosys.papertabs.data.repository.emptyTrash
+import xyz.liecosys.papertabs.data.repository.moveToTrash
+import xyz.liecosys.papertabs.data.repository.restoreFromTrash
+import xyz.liecosys.papertabs.data.repository.setDestruct
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -41,6 +46,8 @@ import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.board.ReminderGroup
 import xyz.liecosys.papertabs.ui.board.groupReminders
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.trash.TrashLeaves
 import xyz.liecosys.papertabs.ui.trash.trashLeaves
 
@@ -398,5 +405,47 @@ class RemindersTest {
         assertEquals(TrashLeaves.SelfDestructs(soon), trashLeaves(NoteEntity(deletedAt = now, destructAt = soon), 7, now))
         assertEquals(TrashLeaves.InDays(7), trashLeaves(NoteEntity(deletedAt = now, destructAt = now + 8 * DAY), 7, now))
         assertNotEquals(TrashLeaves.InDays(30), trashLeaves(NoteEntity(deletedAt = now), 90, now))
+    }
+
+    @Test
+    fun aReminderWhoseClockTimeIsOverAfterAFlightEastStillRingsAtItsOwnMoment() {
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Karachi"))
+        val karachi = ZoneId.of("Asia/Karachi")
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val soon = LocalDateTime.now(karachi).plusHours(1).withSecond(0).withNano(0)
+        val later = LocalDateTime.now(karachi).plusDays(3).withSecond(0).withNano(0)
+        val near = note()
+        val far = note()
+        remind(near, soon.toMillis(karachi))
+        remind(far, later.toMillis(karachi))
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
+        check()
+        assertEquals("it doesn't ring at once", soon.toMillis(karachi), row(near).reminderAt)
+        assertEquals("${soon.plusHours(3)}", row(near).reminderLocalTime)
+        assertEquals(later.toMillis(shanghai), row(far).reminderAt)
+        assertTrue(repo.reminders.asksAboutZone.value)
+        offMain { repo.reminders.answerZone(keepLocalTime = false) }
+        assertEquals("not moved twice", soon.toMillis(karachi), row(near).reminderAt)
+        assertEquals(later.toMillis(karachi), row(far).reminderAt)
+    }
+
+    @Test
+    fun turningTheAppLockOnTakesTheTextOutOfShownReminders() {
+        ReminderNotices.ensureChannels(app)
+        val shown = android.app.Notification.Builder(app, ReminderNotices.REMINDERS).setSmallIcon(R.drawable.ic_notification_note)
+            .setContentTitle("Secret plan").setContentText("the first line").setStyle(
+                android.app.Notification.BigTextStyle().bigText("the first line\nand more")
+            )
+            .addAction(android.app.Notification.Action.Builder(null, "Done", null).build()).build()
+        ReminderNotices.showReminder(app, 7, shown)
+        xyz.liecosys.papertabs.data.settings.AppSettings.setAppLockEnabled(app, true)
+        try {
+            val now = manager.activeNotifications.single().notification
+            val said = now.extras.keySet().joinToString { "${now.extras.get(it)}" }
+            assertFalse(said, "Secret" in said || "first line" in said || "and more" in said)
+            assertEquals("its buttons stay", 1, now.actions.size)
+        } finally {
+            xyz.liecosys.papertabs.data.settings.AppSettings.setAppLockEnabled(app, false)
+        }
     }
 }

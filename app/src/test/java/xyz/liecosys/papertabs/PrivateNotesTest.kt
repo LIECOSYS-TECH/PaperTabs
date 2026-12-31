@@ -21,12 +21,12 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
-import xyz.liecosys.papertabs.data.security.BackupSettingsDto
+import xyz.liecosys.papertabs.data.security.BackupSettings
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.reminder.DestructWarning
 import xyz.liecosys.papertabs.reminder.ReminderNotices
 import xyz.liecosys.papertabs.ui.board.byTitle
 import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -35,14 +35,14 @@ class PrivateNotesTest {
 
     @Test
     fun aBackupCannotLowerProtection() {
-        FontStyleStore.init(app)
-        assertTrue(FontStyleStore.hideLockedTitles.value)
-        assertFalse(FontStyleStore.hasCustomSettings())
-        FontStyleStore.applyBackupSettings(app, BackupSettingsDto(hideLockedTitles = false, trashRetentionDays = 1))
-        assertTrue(FontStyleStore.hideLockedTitles.value)
-        assertEquals(30, FontStyleStore.trashRetentionDays.value)
-        FontStyleStore.applyBackupSettings(app, BackupSettingsDto(trashRetentionDays = 60))
-        assertEquals(60, FontStyleStore.trashRetentionDays.value)
+        AppSettings.init(app)
+        assertTrue(AppSettings.hideLockedTitles.value)
+        assertFalse(AppSettings.isCustom)
+        AppSettings.takeFromBackup(app, BackupSettings(hideLockedTitles = false, trashRetentionDays = 1))
+        assertTrue(AppSettings.hideLockedTitles.value)
+        assertEquals(30, AppSettings.trashRetentionDays.value)
+        AppSettings.takeFromBackup(app, BackupSettings(trashRetentionDays = 60))
+        assertEquals(60, AppSettings.trashRetentionDays.value)
     }
 
     @Test
@@ -82,7 +82,12 @@ class PrivateNotesTest {
                 copied = clipEntry
             }
         }
-        runBlocking { SensitiveClipboard(plain, app.getSystemService(ClipboardManager::class.java)).setClipEntry(ClipEntry(ClipData.newPlainText("", "secret"))) }
+        runBlocking {
+            SensitiveClipboard(
+                plain,
+                app.getSystemService(ClipboardManager::class.java)
+            ).setClipEntry(ClipEntry(ClipData.newPlainText("", "secret")))
+        }
         assertTrue(copied!!.clipData.description.extras!!.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
     }
 }

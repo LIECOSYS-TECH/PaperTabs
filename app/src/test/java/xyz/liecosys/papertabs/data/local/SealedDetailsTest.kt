@@ -7,9 +7,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
-import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -26,6 +26,15 @@ import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.repository.DecryptCache
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.bulkMoveToTrash
+import xyz.liecosys.papertabs.data.repository.bulkSetNoteFolder
+import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.migrateLockedNotes
+import xyz.liecosys.papertabs.data.repository.moveToTrash
+import xyz.liecosys.papertabs.data.repository.observeAllNotes
+import xyz.liecosys.papertabs.data.repository.permanentlyDelete
+import xyz.liecosys.papertabs.data.repository.tidyUp
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
@@ -111,17 +120,41 @@ class SealedDetailsTest {
 
     private fun versionFour() {
         helper.createDatabase(AppStorage.DATABASE_NAME, 4).use { db ->
-            db.insert("folders", mapOf("id" to 7L, "name" to vault.encrypt("Home", "folder:7:name"), "parentId" to null, "sortOrder" to 4L, "createdAt" to 11L, "uuid" to "f7"))
-            db.insert("folders", mapOf("id" to 8L, "name" to vault.encrypt("Bills", "folder:8:name"), "parentId" to 7L, "sortOrder" to 2L, "createdAt" to 12L, "uuid" to "f8"))
+            db.insert(
+                "folders",
+                mapOf(
+                    "id" to 7L,
+                    "name" to vault.encrypt("Home", "folder:7:name"),
+                    "parentId" to null,
+                    "sortOrder" to 4L,
+                    "createdAt" to 11L,
+                    "uuid" to "f7"
+                )
+            )
+            db.insert(
+                "folders",
+                mapOf(
+                    "id" to 8L,
+                    "name" to vault.encrypt("Bills", "folder:8:name"),
+                    "parentId" to 7L,
+                    "sortOrder" to 2L,
+                    "createdAt" to 12L,
+                    "uuid" to "f8"
+                )
+            )
             for (id in 1L..NOTES) {
                 val n = old(id)
                 db.insert(
                     "notes",
                     mapOf(
-                        "id" to id, "title" to vault.encrypt(n.title, "note:$id:title"), "colorHex" to n.colorHex, "sortOrder" to n.sortOrder.toLong(),
+                        "id" to id, "title" to vault.encrypt(
+                            n.title,
+                            "note:$id:title"
+                        ), "colorHex" to n.colorHex, "sortOrder" to n.sortOrder.toLong(),
                         "isPinned" to n.isPinned, "isLocked" to n.isLocked, "folderId" to n.folderId, "deletedAt" to n.deletedAt,
                         "reminderAt" to n.reminderAt, "reminderRepeat" to n.reminderRepeat, "destructAt" to n.destructAt,
-                        "destructNotifyMinutes" to n.destructNotifyMinutes?.toLong(), "createdAt" to n.createdAt, "updatedAt" to n.updatedAt,
+                        "destructNotifyMinutes" to n.destructNotifyMinutes?.toLong(), "createdAt" to n.createdAt,
+                        "updatedAt" to n.updatedAt,
                         "reminderShownAt" to n.reminderShownAt, "snoozeUntil" to n.snoozeUntil, "reminderLocalTime" to n.reminderLocalTime,
                         "reminderZone" to n.reminderZone, "uuid" to n.uuid, "placedAt" to n.placedAt
                     )
@@ -130,7 +163,10 @@ class SealedDetailsTest {
                     db.insert(
                         "note_lines",
                         mapOf(
-                            "id" to it.id, "noteId" to id, "text" to vault.encrypt(it.text, "note:$id:line"), "isChecklist" to it.isChecklist,
+                            "id" to it.id, "noteId" to id, "text" to vault.encrypt(
+                                it.text,
+                                "note:$id:line"
+                            ), "isChecklist" to it.isChecklist,
                             "isChecked" to it.isChecked, "lineOrder" to it.lineOrder.toLong(), "lineType" to it.lineType, "uuid" to it.uuid
                         )
                     )

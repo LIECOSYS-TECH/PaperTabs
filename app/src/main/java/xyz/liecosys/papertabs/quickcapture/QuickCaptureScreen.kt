@@ -1,15 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
-import androidx.compose.ui.platform.LocalContext
-import xyz.liecosys.papertabs.widget.recordIntent
-import xyz.liecosys.papertabs.ui.theme.fadingColor
-import xyz.liecosys.papertabs.ui.components.rememberStrike
-import xyz.liecosys.papertabs.ui.components.brandTyping
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import xyz.liecosys.papertabs.ui.components.LineDirection
-import xyz.liecosys.papertabs.ui.components.SpokenField
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -34,13 +25,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -49,6 +41,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,55 +54,53 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.ui.board.FolderChoice
 import xyz.liecosys.papertabs.ui.components.ColorDots
 import xyz.liecosys.papertabs.ui.components.FocusKeeper
 import xyz.liecosys.papertabs.ui.components.KeepCursorUnderSheets
+import xyz.liecosys.papertabs.ui.components.LineDirection
+import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
 import xyz.liecosys.papertabs.ui.components.MorphIcon
-import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperCheckbox
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperKeyboard
-import xyz.liecosys.papertabs.ui.components.PaperRoundButton
 import xyz.liecosys.papertabs.ui.components.PaperSheet
+import xyz.liecosys.papertabs.ui.components.SpokenField
+import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.brandTyping
 import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.components.paperSelected
+import xyz.liecosys.papertabs.ui.components.rememberStrike
 import xyz.liecosys.papertabs.ui.editor.EditableLine
+import xyz.liecosys.papertabs.ui.editor.FolderChip
 import xyz.liecosys.papertabs.ui.editor.LineField
-import xyz.liecosys.papertabs.ui.editor.lineNumbers
+import xyz.liecosys.papertabs.ui.editor.lineTypeIcon
+import xyz.liecosys.papertabs.ui.editor.lineTypeName
 import xyz.liecosys.papertabs.ui.editor.onLineKey
 import xyz.liecosys.papertabs.ui.editor.type
 import xyz.liecosys.papertabs.ui.editor.undoShortcut
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
-import xyz.liecosys.papertabs.ui.theme.PaperMotion
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.semantics.Role
-import kotlinx.coroutines.flow.first
-import xyz.liecosys.papertabs.ui.board.CurrentFolder
-import xyz.liecosys.papertabs.ui.board.MoveToFolderSheet
-import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
-import xyz.liecosys.papertabs.ui.components.paperSelected
-import xyz.liecosys.papertabs.ui.editor.FolderChip
-import xyz.liecosys.papertabs.ui.editor.lineTypeIcon
-import xyz.liecosys.papertabs.ui.editor.lineTypeName
-import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 import xyz.liecosys.papertabs.ui.theme.written
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -177,29 +169,7 @@ internal fun QuickCaptureScreen(
                 OtherDraft(enabled = !state.isSaving, onOpen = onOpenOtherDraft)
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.weight(1f)) { TitleField(state, viewModel, keeper) }
-                AnimatedVisibility(visible = state.isBlank && !state.isSaving) {
-                    val context = LocalContext.current
-                    PaperRoundButton(
-                        icon = PaperIcons.MorphMic,
-                        label = stringResource(R.string.voice_record_voice),
-                        onClick = {
-                            context.startActivity(recordIntent(context))
-                            requestClose()
-                        },
-                        modifier = Modifier.padding(end = 8.dp),
-                        well = PaperPalette.NoteWell
-                    )
-                }
-                PaperRoundButton(
-                    icon = PaperIcons.MorphCloseX,
-                    label = stringResource(R.string.cancel),
-                    onClick = requestClose,
-                    enabled = !state.isSaving,
-                    well = PaperPalette.NoteWell
-                )
-            }
+            CaptureHeader(state, viewModel, keeper, requestClose)
             AnimatedVisibility(visible = !isLow) {
                 ColorDots(
                     modifier = Modifier.widthIn(max = 360.dp).padding(top = 4.dp, bottom = 12.dp),
@@ -208,35 +178,7 @@ internal fun QuickCaptureScreen(
                 )
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth()
-                    .heightIn(min = 130.dp)
-                    .clip(RoundedCornerShape(PaperTokens.CornerMedium))
-                    .background(PaperPalette.NoteWell)
-                    .pointerInput(viewModel) { detectTapGestures { if (!viewModel.state.value.isSaving) viewModel.writeAtTheEnd() } }
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val numbers = remember(state.lines) { lineNumbers(state.lines) }
-                state.lines.forEachIndexed { index, line ->
-                    key(line.clientKey) {
-                        LineRow(
-                            line = line,
-                            number = numbers[index],
-                            position = index + 1,
-                            count = state.lines.size,
-                            isOnlyLine = state.lines.size == 1,
-                            focusAt = if (state.pendingFocusKey == line.clientKey) state.pendingFocusOffset else null,
-                            enabled = !state.isSaving,
-                            viewModel = viewModel,
-                            keeper = keeper
-                        )
-                    }
-                }
-            }
+            CaptureLines(state, viewModel, keeper)
 
             AnimatedVisibility(
                 visible = state.error != null,
@@ -250,57 +192,16 @@ internal fun QuickCaptureScreen(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = if (isLow) 6.dp else 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ListModes(state.listMode, enabled = !state.isSaving, viewModel::setListMode)
-                if (isLow) {
-                    SaveButton(state.isSaving, viewModel::save, Modifier.weight(1f))
-                } else {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        ChosenFolder(viewModel, onShowFolders) { showFolders = true }
-                    }
-                }
-            }
-            if (!isLow) SaveButton(state.isSaving, viewModel::save, Modifier.padding(top = 10.dp).fillMaxWidth())
+            CaptureActions(state, viewModel, isLow, onShowFolders) { showFolders = true }
         }
     }
 
     if (showFolders) {
-        val folders by viewModel.folders.collectAsStateWithLifecycle(emptyList())
-        MoveToFolderSheet(
-            folders = folders,
-            current = CurrentFolder(FontStyleStore.quickFolder.collectAsStateWithLifecycle().value),
-            onMove = { folderId, _ ->
-                showFolders = false
-                viewModel.chooseFolder(folderId)
-            },
-            onMoveToNew = { name ->
-                showFolders = false
-                viewModel.chooseNewFolder(name)
-            },
-            onDismiss = { showFolders = false }
-        )
+        FolderChoice(viewModel) { showFolders = false }
     }
 
     if (showDiscardConfirm && !state.isClosed) {
-        PaperAlertDialog(
-            onDismissRequest = { showDiscardConfirm = false },
-            containerColor = PaperPalette.SurfaceCard,
-            title = { Text(stringResource(R.string.discard_note_title), color = PaperPalette.PrimaryInk) },
-            text = { Text(stringResource(R.string.discard_note_about), color = PaperPalette.MutedOliveTaupe) },
-            confirmButton = {
-                PaperButton(
-                    destructive = true,
-                    onClick = viewModel::discard
-                ) { Text(stringResource(R.string.discard)) }
-            },
-            dismissButton = {
-                PaperButton(onClick = { showDiscardConfirm = false }) { Text(stringResource(R.string.keep_editing)) }
-            }
-        )
+        DiscardQuestion(viewModel::discard) { showDiscardConfirm = false }
     }
 
     if (state.arrived != null) DraftQuestion(viewModel)
@@ -379,7 +280,7 @@ private fun OtherDraft(enabled: Boolean, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun TitleField(state: QuickCaptureState, viewModel: QuickCaptureViewModel, keeper: FocusKeeper) {
+internal fun TitleField(state: QuickCaptureState, viewModel: QuickCaptureViewModel, keeper: FocusKeeper) {
     val focus = remember { FocusRequester() }
     val label = stringResource(R.string.title)
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -414,7 +315,7 @@ private fun TitleField(state: QuickCaptureState, viewModel: QuickCaptureViewMode
 }
 
 @Composable
-private fun LineRow(
+internal fun LineRow(
     line: EditableLine,
     number: Int,
     position: Int,
@@ -434,51 +335,54 @@ private fun LineRow(
     val place = if (isOnlyLine) stringResource(R.string.note_text) else stringResource(R.string.item_of, position, count)
 
     LineDirection(line.text) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        LineMark(line, number, viewModel)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LineMark(line, number, viewModel)
 
-        Box(modifier = Modifier.weight(1f).then(if (line.hasMark) Modifier.alignByBaseline() else Modifier), contentAlignment = Alignment.CenterStart) {
-            if (isOnlyLine && line.text.isEmpty()) {
-                Text(
-                    text = when (line.lineType) {
-                        NoteLineEntity.TYPE_CHECKBOX -> stringResource(R.string.hint_checklist)
-                        NoteLineEntity.TYPE_BULLET -> stringResource(R.string.hint_bullets)
-                        NoteLineEntity.TYPE_NUMBER -> stringResource(R.string.hint_numbers)
-                        else -> stringResource(R.string.hint_plain)
-                    },
-                    style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.TitlePlaceholderInk).written()
-                )
+            Box(
+                modifier = Modifier.weight(1f).then(if (line.hasMark) Modifier.alignByBaseline() else Modifier),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (isOnlyLine && line.text.isEmpty()) {
+                    Text(
+                        text = when (line.lineType) {
+                            NoteLineEntity.TYPE_CHECKBOX -> stringResource(R.string.hint_checklist)
+                            NoteLineEntity.TYPE_BULLET -> stringResource(R.string.hint_bullets)
+                            NoteLineEntity.TYPE_NUMBER -> stringResource(R.string.hint_numbers)
+                            else -> stringResource(R.string.hint_plain)
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.TitlePlaceholderInk).written()
+                    )
+                }
+                PaperKeyboard(onBackspaceAtStart = { viewModel.backspaceAtLineStart(clientKey, field.isSettled) }) {
+                    BasicTextField(
+                        value = shown,
+                        visualTransformation = brandTyping(),
+                        onValueChange = { viewModel.type(clientKey, field, it) },
+                        enabled = enabled,
+                        onTextLayout = strike.onLayout,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
+                        cursorBrush = SolidColor(PaperPalette.PrimaryInk),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(strike.line)
+                            .focusRequester(field.focus)
+                            .onFocusChanged { keeper.onFocus(field.focus, it.isFocused) }
+                            .onPreviewKeyEvent { viewModel.onLineKey(line, field, it) },
+                        decorationBox = { SpokenField(place, it) }
+                    )
+                }
             }
-            PaperKeyboard(onBackspaceAtStart = { viewModel.backspaceAtLineStart(clientKey, field.isSettled) }) {
-                BasicTextField(
-                    value = shown,
-                    visualTransformation = brandTyping(),
-                    onValueChange = { viewModel.type(clientKey, field, it) },
-                    enabled = enabled,
-                    onTextLayout = strike.onLayout,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
-                    cursorBrush = SolidColor(PaperPalette.PrimaryInk),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(strike.line)
-                        .focusRequester(field.focus)
-                        .onFocusChanged { keeper.onFocus(field.focus, it.isFocused) }
-                        .onPreviewKeyEvent { viewModel.onLineKey(line, field, it) },
-                    decorationBox = { SpokenField(place, it) }
+
+            LaunchedEffect(focusAt) {
+                if (focusAt == null || viewModel.state.value.pendingFocusKey != clientKey) return@LaunchedEffect
+                field.takeFocus(
+                    text = viewModel.line(clientKey)?.text ?: return@LaunchedEffect,
+                    cursor = viewModel.state.value.pendingFocusOffset
                 )
+                if (viewModel.state.value.pendingFocusKey == clientKey) viewModel.clearPendingFocus()
             }
         }
-
-        LaunchedEffect(focusAt) {
-            if (focusAt == null || viewModel.state.value.pendingFocusKey != clientKey) return@LaunchedEffect
-            field.takeFocus(
-                text = viewModel.line(clientKey)?.text ?: return@LaunchedEffect,
-                cursor = viewModel.state.value.pendingFocusOffset
-            )
-            if (viewModel.state.value.pendingFocusKey == clientKey) viewModel.clearPendingFocus()
-        }
-    }
     }
 }
 
@@ -514,11 +418,11 @@ private fun RowScope.LineMark(line: EditableLine, number: Int, viewModel: QuickC
 }
 
 @Composable
-private fun ChosenFolder(viewModel: QuickCaptureViewModel, onShowFolders: (() -> Unit) -> Unit, onOpen: () -> Unit) {
-    val hasAppLock by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
+internal fun ChosenFolder(viewModel: QuickCaptureViewModel, onShowFolders: (() -> Unit) -> Unit, onOpen: () -> Unit) {
+    val hasAppLock by AppSettings.appLockEnabled.collectAsStateWithLifecycle()
     val isUnlocked by AppLockSession.isUnlocked.collectAsStateWithLifecycle()
     var isVerified by remember { mutableStateOf(false) }
-    val chosen by FontStyleStore.quickFolder.collectAsStateWithLifecycle()
+    val chosen by AppSettings.quickFolder.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle(emptyList())
     val folder = folders.firstOrNull { it.id == chosen }
     val hidesNames = hasAppLock && !isUnlocked && !isVerified
@@ -534,9 +438,14 @@ private fun ChosenFolder(viewModel: QuickCaptureViewModel, onShowFolders: (() ->
 }
 
 @Composable
-private fun ListModes(chosen: String, enabled: Boolean, onChoose: (String) -> Unit) {
+internal fun ListModes(chosen: String, enabled: Boolean, onChoose: (String) -> Unit) {
     Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        listOf(NoteLineEntity.TYPE_TEXT, NoteLineEntity.TYPE_CHECKBOX, NoteLineEntity.TYPE_BULLET, NoteLineEntity.TYPE_NUMBER).forEach { mode ->
+        listOf(
+            NoteLineEntity.TYPE_TEXT,
+            NoteLineEntity.TYPE_CHECKBOX,
+            NoteLineEntity.TYPE_BULLET,
+            NoteLineEntity.TYPE_NUMBER
+        ).forEach { mode ->
             val isChosen = mode == chosen
             val fill by fadingColor(
                 targetValue = if (isChosen) PaperPalette.ChosenFill else PaperPalette.ChosenFill.copy(alpha = 0f),
@@ -564,7 +473,7 @@ private fun ListModes(chosen: String, enabled: Boolean, onChoose: (String) -> Un
 }
 
 @Composable
-private fun SaveButton(isSaving: Boolean, onSave: () -> Unit, modifier: Modifier) {
+internal fun SaveButton(isSaving: Boolean, onSave: () -> Unit, modifier: Modifier) {
     PaperButton(
         primary = true,
         enabled = !isSaving,

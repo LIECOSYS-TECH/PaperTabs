@@ -14,7 +14,7 @@ import xyz.liecosys.papertabs.data.local.BoxCount
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 internal object WidgetPreviews {
@@ -56,8 +56,8 @@ internal object WidgetPreviews {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val look = listOf(
             context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode,
-            FontStyleStore.currentStyle.value.key,
-            PaperPalette.isDarkThemeActive(context, FontStyleStore.themeMode.value)
+            AppSettings.currentStyle.value.key,
+            PaperPalette.isDarkThemeActive(context, AppSettings.themeMode.value)
         ).joinToString("|")
         val prefs = context.getSharedPreferences(AppStorage.WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getString(KEY_PUBLISHED, null) == look) return

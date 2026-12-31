@@ -1,6 +1,5 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.pictures
-import xyz.liecosys.papertabs.data.repository.NoteRepository.QuickCaptureLineInput
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Composable
@@ -14,10 +13,12 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.PictureImport
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
+import xyz.liecosys.papertabs.data.repository.createNoteFromQuickCaptureLines
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.Text
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 internal suspend fun noteFromPictures(context: Context, repository: NoteRepository, uris: List<Uri>, isFull: Boolean): Pair<Long?, Int> {
@@ -34,7 +35,7 @@ internal suspend fun noteFromPictures(context: Context, repository: NoteReposito
         if (added.isEmpty()) return null to uris.size
         val lines = added.map { QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = it) } +
             QuickCaptureLineInput("", NoteLineEntity.TYPE_TEXT)
-        val id = repository.createNoteFromQuickCaptureLines("", lines, FontStyleStore.defaultNoteColor.value)
+        val id = repository.createNoteFromQuickCaptureLines("", lines, AppSettings.defaultNoteColor.value)
         return id to uris.size - added.size
     } finally {
         repository.saves.end()
@@ -43,7 +44,7 @@ internal suspend fun noteFromPictures(context: Context, repository: NoteReposito
 
 @Composable
 internal fun SharedPicturesQuestion(count: Int, onDismiss: () -> Unit, onAdd: (Boolean) -> Unit) {
-    val asksSize by FontStyleStore.fullPictures.collectAsStateWithLifecycle()
+    val asksSize by AppSettings.fullPictures.collectAsStateWithLifecycle()
     PaperAlertDialog(
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,

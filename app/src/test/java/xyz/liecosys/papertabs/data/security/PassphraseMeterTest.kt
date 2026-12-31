@@ -1,12 +1,12 @@
 package xyz.liecosys.papertabs.data.security
 
-import xyz.liecosys.papertabs.R
 import java.io.File
 import java.security.SecureRandom
 import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import xyz.liecosys.papertabs.R
 
 class PassphraseMeterTest {
     private fun read(name: String) = File("src/main/assets/passphrases/$name").readLines()

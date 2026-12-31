@@ -1,6 +1,5 @@
 package xyz.liecosys.papertabs.ui.editor
 
-import xyz.liecosys.papertabs.support.waitFor
 import android.content.ClipboardManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -28,11 +27,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createNewNote
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider

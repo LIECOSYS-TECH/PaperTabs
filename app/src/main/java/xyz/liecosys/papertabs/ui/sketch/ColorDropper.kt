@@ -21,7 +21,12 @@ internal class Dropper(val onPick: (Int) -> Unit) {
     var at by mutableStateOf<Offset?>(null)
 }
 
-internal class DropTouch(session: SketchSession, density: Float, private val dropper: Dropper, private val onPicked: () -> Unit) : SketchTouch(session, density) {
+internal class DropTouch(
+    session: SketchSession,
+    density: Float,
+    private val dropper: Dropper,
+    private val onPicked: () -> Unit
+) : SketchTouch(session, density) {
     override fun begin(x: Float, y: Float, time: Long): Boolean {
         dropper.at = Offset(x, y)
         return true

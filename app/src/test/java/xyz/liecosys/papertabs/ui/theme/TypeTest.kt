@@ -80,7 +80,11 @@ class TypeTest {
     fun urduRunsFromTheRightOnAnEnglishPhoneAndIsNotCut() {
         val measurer = measurer()
         val style = paperTypographyFor(PaperFontStyle.COMIC_NEUE).bodyMedium.written()
-        val urdu = measurer.measure("\u06A9\u0644 \u20A8500 \u062F\u06CC\u0646\u0627 \u06C1\u06D2\u06D4", style, constraints = Constraints(maxWidth = 600))
+        val urdu = measurer.measure(
+            "\u06A9\u0644 \u20A8500 \u062F\u06CC\u0646\u0627 \u06C1\u06D2\u06D4",
+            style,
+            constraints = Constraints(maxWidth = 600)
+        )
         val english = measurer.measure("Pay 500 tomorrow.", style, constraints = Constraints(maxWidth = 600))
         assertEquals(ResolvedTextDirection.Rtl, urdu.getParagraphDirection(0))
         assertEquals(ResolvedTextDirection.Ltr, english.getParagraphDirection(0))

@@ -1,8 +1,5 @@
 package xyz.liecosys.papertabs.data.repository
 
-import xyz.liecosys.papertabs.ui.board.RestoreChoice
-import xyz.liecosys.papertabs.reminder.ReminderPlan
-import xyz.liecosys.papertabs.reminder.RepeatRule
 import android.app.KeyguardManager
 import android.content.Context
 import android.database.sqlite.SQLiteFullException
@@ -29,10 +26,12 @@ import xyz.liecosys.papertabs.data.local.NoteDao
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.data.security.BackupCipher
 import xyz.liecosys.papertabs.data.security.LockedKeyException
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.security.UnsealResult
+import xyz.liecosys.papertabs.reminder.ReminderPlan
+import xyz.liecosys.papertabs.reminder.RepeatRule
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -40,9 +39,21 @@ import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
+import xyz.liecosys.papertabs.ui.board.RestoreChoice
 import xyz.liecosys.papertabs.ui.board.folderHoldsLockedNote
 import xyz.liecosys.papertabs.ui.editor.NoteEditorViewModel
 import xyz.liecosys.papertabs.ui.editor.NoteLeft
+import xyz.liecosys.papertabs.ui.editor.deleteNote
+import xyz.liecosys.papertabs.ui.editor.discardEdits
+import xyz.liecosys.papertabs.ui.editor.duplicateNote
+import xyz.liecosys.papertabs.ui.editor.flushSave
+import xyz.liecosys.papertabs.ui.editor.saveThen
+import xyz.liecosys.papertabs.ui.editor.setDestruct
+import xyz.liecosys.papertabs.ui.editor.setLocked
+import xyz.liecosys.papertabs.ui.editor.setReminder
+import xyz.liecosys.papertabs.ui.editor.togglePin
+import xyz.liecosys.papertabs.ui.editor.unlockAndSave
+import xyz.liecosys.papertabs.ui.editor.wouldLoseEdits
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -144,19 +155,22 @@ class LockedKeyTest {
             )
         }
         val pass = "abacus-dimple-frosty-kettle"
-        val payload = BackupCryptoManager.decryptBackupWithFolders(
-            BackupCryptoManager.encryptBackup(notes, pass, listOf(FolderEntity(id = 1, name = "F", createdAt = 0))),
+        val payload = BackupCipher.decrypt(
+            BackupCipher.encrypt(notes, pass, listOf(FolderEntity(id = 1, name = "F", createdAt = 0))),
             pass
         )
         assertThrows(LockedKeyException::class.java) { offMain { repo.importBackupPayload(payload) } }
         assertEquals(0, offMain { repo.getAllNotesOnce() }.size)
         assertEquals(0, offMain { repo.getAllFoldersOnce() }.size)
 
-        assertEquals(NoteRepository.ImportResult(1, lockedLeftOut = 1, folders = 1), offMain { repo.importBackupPayload(payload, RestoreChoice(skipLocked = true)) })
+        assertEquals(
+            ImportResult(1, lockedLeftOut = 1, folders = 1),
+            offMain { repo.importBackupPayload(payload, RestoreChoice(skipLocked = true)) }
+        )
         assertEquals("open", offMain { repo.getAllNotesOnce() }.single().note.title)
 
         LockedNoteVault.unseal(app)
-        assertEquals(NoteRepository.ImportResult(1, alreadyHere = 1), offMain { repo.importBackupPayload(payload) })
+        assertEquals(ImportResult(1, alreadyHere = 1), offMain { repo.importBackupPayload(payload) })
         val locked = offMain { repo.getAllNotesOnce() }.single { it.note.isLocked }
         assertTrue(LockedNoteVault.isWrapped(stored(locked.note.id)))
     }
@@ -256,5 +270,51 @@ class LockedKeyTest {
         val notes = listOf(NoteWithLines(NoteEntity(id = 1, title = "", isLocked = true, folderId = 3), emptyList()))
         assertTrue(folderHoldsLockedNote(1, folders, notes))
         assertFalse(folderHoldsLockedNote(4, folders, notes))
+    }
+
+    @Test
+    fun sealingWhileWrappingNeverStoresALineNobodyCanOpen() {
+        LockedNoteVault.unseal(app)
+        val text = "secret ".repeat(300)
+        val made = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val writers = List(3) {
+            kotlin.concurrent.thread {
+                repeat(400) { runCatching { LockedNoteVault.wrapChecked(text, "note:1:line") }.onSuccess(made::add) }
+            }
+        }
+        while (writers.any { it.isAlive }) {
+            LockedNoteVault.seal()
+            LockedNoteVault.unseal(app)
+        }
+        LockedNoteVault.unseal(app)
+        assertTrue(made.isNotEmpty())
+        assertTrue(made.all { LockedNoteVault.unwrap(it, "note:1:line") == text })
+    }
+
+    @Test
+    fun aFailedSaveIsToldAndNothingTypedIsLost() {
+        val id = note("one")
+        var isFull = true
+        val inner = dao
+        val editor = open(id, NoteRepository(app.database, object : NoteDao by inner {
+            override suspend fun saveNoteWithLines(
+                noteId: Long, encryptedTitle: String, colorHex: String, updatedAt: Long, lines: List<NoteLineEntity>,
+                stored: List<NoteLineEntity>
+            ): List<Long> = if (isFull) throw IllegalStateException("full") else inner.saveNoteWithLines(noteId,
+                encryptedTitle, colorHex, updatedAt, lines, stored)
+        }, app))
+        editor.updateLineText(editor.uiState.value.lines.single().clientKey, "two")
+        var worked: Boolean? = null
+        editor.saveThen { worked = it }
+        waitUntil("answered") { worked != null }
+        assertEquals(false, worked)
+        assertTrue(editor.uiState.value.saveError != null)
+        assertEquals("two", editor.uiState.value.lines.single().text)
+        isFull = false
+        worked = null
+        editor.saveThen { worked = it }
+        waitUntil("answered") { worked != null }
+        assertEquals(true, worked)
+        assertEquals("two", offMain { repo.getNoteWithLines(id) }!!.lines.single().text)
     }
 }

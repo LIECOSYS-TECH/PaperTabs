@@ -45,7 +45,14 @@ class FitTest {
                     noteWithLines = NoteWithLines(
                         note,
                         List(lines) {
-                            NoteLineEntity(id = it + 1L, noteId = 1, text = "Line $it of a long note", isChecklist = true, lineType = NoteLineEntity.TYPE_CHECKBOX, lineOrder = it)
+                            NoteLineEntity(
+                                id = it + 1L,
+                                noteId = 1,
+                                text = "Line $it of a long note",
+                                isChecklist = true,
+                                lineType = NoteLineEntity.TYPE_CHECKBOX,
+                                lineOrder = it
+                            )
                         }
                     ),
                     isDragging = false,
@@ -57,9 +64,16 @@ class FitTest {
 
     @Test
     fun aLongNoteStillShowsEveryBadge() {
-        card(NoteEntity(id = 1, title = "Long", colorHex = "#CBE1F5", reminderAt = now + 200_000_000, destructAt = now + 300_000_000), lines = 30)
+        card(
+            NoteEntity(id = 1, title = "Long", colorHex = "#CBE1F5", reminderAt = now + 200_000_000, destructAt = now + 300_000_000),
+            lines = 30
+        )
         val width = rule.onRoot().getBoundsInRoot().right
-        listOf(rule.onNodeWithContentDescription("Self-destruct timer", useUnmergedTree = true), rule.onNodeWithContentDescription("Reminder", useUnmergedTree = true), rule.onNodeWithText("0/30 done", useUnmergedTree = true))
+        listOf(
+            rule.onNodeWithContentDescription("Self-destruct timer", useUnmergedTree = true),
+            rule.onNodeWithContentDescription("Reminder", useUnmergedTree = true),
+            rule.onNodeWithText("0/30 done", useUnmergedTree = true)
+        )
             .forEach {
                 it.assertIsDisplayed()
                 assertTrue(it.getBoundsInRoot().right <= width)

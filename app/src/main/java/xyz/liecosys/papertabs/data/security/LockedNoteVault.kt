@@ -4,9 +4,10 @@ package xyz.liecosys.papertabs.data.security
 import android.app.KeyguardManager
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
-import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -15,6 +16,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
+import xyz.liecosys.papertabs.data.repository.DecryptCache
+import xyz.liecosys.papertabs.widget.WidgetTextRenderer
 
 sealed interface UnsealResult {
     data object Ready : UnsealResult
@@ -45,6 +49,16 @@ object LockedNoteVault {
     @Volatile
     private var dataKey: ByteArray? = null
     private var sealTicket = 0L
+    private val keyGuard = Any()
+
+    private inline fun <T> withKey(work: (ByteArray) -> T): T? {
+        val key = synchronized(keyGuard) { dataKey?.copyOf() } ?: return null
+        try {
+            return work(key)
+        } finally {
+            key.fill(0)
+        }
+    }
 
     fun isUnsealed(): Boolean = dataKey != null
 
@@ -92,6 +106,14 @@ object LockedNoteVault {
         }.getOrElse { classify(it) }
     }
 
+    @Synchronized
+    fun isLostForGood(context: Context): Boolean {
+        if (dataKey != null) return false
+        val result = unseal(context)
+        if (result == UnsealResult.Ready) seal()
+        return result is UnsealResult.KeyLost && result.isFinal
+    }
+
     private fun openStoredKey(wrapped: String): UnsealResult = runCatching {
         val root = existingRootKey() ?: return UnsealResult.KeyLost(LOST_KEY_MESSAGE, isFinal = true)
         val key = unwrapWithRoot(root, wrapped)
@@ -105,16 +127,21 @@ object LockedNoteVault {
 
     @Synchronized
     fun seal() {
-        dataKey?.fill(0)
-        dataKey = null
-        xyz.liecosys.papertabs.data.repository.DecryptCache.clear()
-        xyz.liecosys.papertabs.widget.WidgetTextRenderer.forget()
+        synchronized(keyGuard) {
+            dataKey?.fill(0)
+            dataKey = null
+        }
+        DecryptCache.clear()
+        WidgetTextRenderer.forget()
     }
 
     fun wrap(inner: String, aad: String): String? {
         if (inner.isEmpty()) return ""
-        val key = dataKey ?: return null
-        return runCatching {
+        return withKey { wrap(inner, aad, it) }
+    }
+
+    private fun wrap(inner: String, aad: String, key: ByteArray): String? =
+        runCatching {
             val nonce = ByteArray(NONCE_LEN).also { rng.nextBytes(it) }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
@@ -122,18 +149,19 @@ object LockedNoteVault {
             val ct = cipher.doFinal(inner.toByteArray(StandardCharsets.UTF_8))
             PREFIX + Base64.encodeToString(nonce + ct, Base64.NO_WRAP)
         }.getOrNull()
-    }
 
     fun wrapChecked(inner: String, aad: String): String {
-        val wrapped = wrap(inner, aad) ?: throw LockedKeyException()
-        if (inner.isNotEmpty() && unwrap(wrapped, aad) != inner) throw LockedKeyException()
-        return wrapped
+        if (inner.isEmpty()) return ""
+        return withKey { key -> wrap(inner, aad, key)?.takeIf { unwrap(it, aad, key) == inner } } ?: throw LockedKeyException()
     }
 
     fun unwrap(stored: String, aad: String): String? {
         if (!isWrapped(stored)) return stored
-        val key = dataKey ?: return null
-        return runCatching {
+        return withKey { unwrap(stored, aad, it) }
+    }
+
+    private fun unwrap(stored: String, aad: String, key: ByteArray): String? =
+        runCatching {
             val blob = Base64.decode(stored.removePrefix(PREFIX), Base64.NO_WRAP)
             require(blob.size > NONCE_LEN + TAG_BITS / 8)
             val nonce = blob.copyOfRange(0, NONCE_LEN)
@@ -143,7 +171,6 @@ object LockedNoteVault {
             val plain = cipher.doFinal(blob, NONCE_LEN, blob.size - NONCE_LEN)
             String(plain, StandardCharsets.UTF_8).also { plain.fill(0) }
         }.getOrNull()
-    }
 
     @Synchronized
     fun wipe(context: Context) {
@@ -157,8 +184,8 @@ object LockedNoteVault {
     private fun classify(err: Throwable): UnsealResult {
         var cause: Throwable? = err
         while (cause != null) {
-            if (cause is android.security.keystore.UserNotAuthenticatedException) return UnsealResult.NotAuthenticated
-            if (cause is android.security.keystore.KeyPermanentlyInvalidatedException) {
+            if (cause is UserNotAuthenticatedException) return UnsealResult.NotAuthenticated
+            if (cause is KeyPermanentlyInvalidatedException) {
                 return UnsealResult.KeyLost(LOST_KEY_MESSAGE, isFinal = true)
             }
             cause = cause.cause

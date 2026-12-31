@@ -21,19 +21,19 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
-import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.repository.NewNote
-import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
+import xyz.liecosys.papertabs.data.repository.importNotes
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -43,7 +43,8 @@ class KeptFilesTest {
         var deleted = 0
 
         override fun onCreate() = true
-        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
             if (method == "android:deleteDocument") {
                 deleted++
@@ -73,7 +74,7 @@ class KeptFilesTest {
     fun start() {
         waitForVault(app)
         waitUntil("first check") { app.repository.reminders.lastCheck() != null }
-        FontStyleStore.init(app)
+        AppSettings.init(app)
         files = Robolectric.buildContentProvider(Files::class.java).create(ProviderInfo().apply { authority = "kept.files" }).get()
         board = stopAtEnd(MainBoardViewModel(app.repository))
     }
@@ -87,7 +88,12 @@ class KeptFilesTest {
 
     private fun saveThatBreaks(before: ByteArray) {
         val picture = app.repository.pictures.add(ByteArray(5_000) { 7 }, 10, 10)
-        offMain { app.repository.importNotes(listOf(NewNote("Photo", listOf(NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture.write())))), null) }
+        offMain {
+            app.repository.importNotes(
+                listOf(NewNote("Photo", listOf(QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture.write())))),
+                null
+            )
+        }
         board.backup.prepare("correct horse battery staple", true)
         waitUntil("ready", timeoutMs = 60_000) { board.backup.stage.value is BackupStage.Ready }
         app.repository.pictures.file(picture.blob).delete()

@@ -1,15 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.data.isEmptyDocument
-import kotlinx.coroutines.NonCancellable
-import xyz.liecosys.papertabs.data.local.NoteWithLines
-import xyz.liecosys.papertabs.data.pictures.Picture
-import xyz.liecosys.papertabs.data.pictures.PictureStore
-import xyz.liecosys.papertabs.data.sketch.SketchFile
-import xyz.liecosys.papertabs.data.voice.VoiceFile
-import xyz.liecosys.papertabs.data.security.BackupBlob
-import xyz.liecosys.papertabs.ui.components.PlainProblem
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -19,6 +10,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,15 +18,31 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.deleteDocumentIfEmpty
+import xyz.liecosys.papertabs.data.isEmptyDocument
+import xyz.liecosys.papertabs.data.local.DamagedNotes
+import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.pictures.PictureStore
 import xyz.liecosys.papertabs.data.repository.NoteRepository
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.data.repository.countMissing
+import xyz.liecosys.papertabs.data.repository.forgetPictures
+import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.repository.importBackupPayload
+import xyz.liecosys.papertabs.data.repository.pictureBlobs
+import xyz.liecosys.papertabs.data.repository.picturesHere
+import xyz.liecosys.papertabs.data.security.BackupBlob
+import xyz.liecosys.papertabs.data.security.BackupCipher
 import xyz.liecosys.papertabs.data.security.BackupPayload
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.sketch.SketchFile
+import xyz.liecosys.papertabs.data.voice.VoiceFile
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.PlainProblem
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.security.BackupRecord
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 internal class BackupPreview(
     val notes: Int,
@@ -59,7 +67,7 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
     private val _stage = MutableStateFlow<BackupStage>(BackupStage.Idle)
     val stage: StateFlow<BackupStage> = _stage.asStateFlow()
 
-    private class Sealed(val head: ByteArray, val blobs: List<BackupBlob>)
+    private class Sealed(val head: ByteArray, val blobs: List<BackupBlob>, val waiting: Int, val leftOut: Int)
 
     private var ready: Sealed? = null
     private var opened: BackupPayload? = null
@@ -102,30 +110,35 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         repository.pictureBlobs().sumOf { repository.pictures.file(it).length() }
     }
 
-    fun prepare(passphrase: String, withPictures: Boolean = true) {
+    fun prepare(passphrase: String, withPictures: Boolean = true, withoutLocked: Boolean = false) {
         _stage.value = BackupStage.Working(R.string.backup_encrypting)
         scope.launch {
-            val problem = attempt { ready = encrypted(passphrase, withPictures) }
+            val problem = attempt { ready = encrypted(passphrase, withPictures, withoutLocked) }
             _stage.value = if (problem == null) BackupStage.Ready else BackupStage.Failed(problem)
         }
     }
 
-    private suspend fun encrypted(passphrase: String, withPictures: Boolean): Sealed {
-        val notes = repository.getAllNotesOnce()
+    private suspend fun encrypted(passphrase: String, withPictures: Boolean, withoutLocked: Boolean): Sealed {
+        repository.deliverWaiting()
+        val left = if (withPictures) repository.countWaiting() else 0
+        val all = repository.getAllNotesOnce()
+        val notes = if (withoutLocked) all.filterNot { it.note.isLocked } else all
         if (notes.any { it.hasLostText }) {
-            throw PlainProblem(repository.text(if (notes.any { it.isSealed }) R.string.backup_locked_closed else R.string.backup_unreadable))
+            throw PlainProblem(
+                repository.text(if (notes.any { it.isSealed }) R.string.backup_locked_closed else R.string.backup_unreadable)
+            )
         }
         val folders = repository.getAllFoldersOnce()
-        val settings = FontStyleStore.exportSettingsDto()
+        val settings = AppSettings.forBackup()
         val blobs = if (withPictures) withContext(Dispatchers.IO) { blobsOf(notes) } else emptyList()
         return withContext(Dispatchers.Default) {
-            Sealed(BackupCryptoManager.encryptBackup(notes, passphrase, folders, settings, blobs), blobs)
+            Sealed(BackupCipher.encrypt(notes, passphrase, folders, settings, blobs), blobs, left, all.size - notes.size)
         }
     }
 
     private fun blobsOf(notes: List<NoteWithLines>): List<BackupBlob> {
         val pictures = notes.flatMap { it.lines }.mapNotNull { line -> line.picture?.let(Picture::read) }.distinctBy { it.blob }
-        if (pictures.sumOf { repository.pictures.file(it.blob).length() } > BackupCryptoManager.LARGEST_PICTURES) {
+        if (pictures.sumOf { repository.pictures.file(it.blob).length() } > BackupCipher.LARGEST_PICTURES) {
             throw PlainProblem(repository.text(R.string.backup_pictures_too_big))
         }
         return pictures.map { picture ->
@@ -153,9 +166,16 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
             val isNewFile = withContext(Dispatchers.IO) { isEmptyDocument(context, uri) }
             val problem = attempt { withContext(Dispatchers.IO) { writeAndCompare(context, uri, sealed) } }
             if (problem == null) {
-                BackupRecord.save(context)
+                BackupRecord.save(context, withoutLocked = sealed.leftOut > 0)
                 _stage.value = BackupStage.Done
-                tell(R.string.backup_saved, SonarTone.SUCCESS)
+                val missing = listOfNotNull(
+                    sealed.leftOut.takeIf { it > 0 }?.let { repository.quantityText(R.plurals.backup_left_out_locked, it) },
+                    sealed.waiting.takeIf { it > 0 }?.let { repository.quantityText(R.plurals.backup_left_out_waiting, it) }
+                )
+                if (missing.isEmpty()) tell(R.string.backup_saved, SonarTone.SUCCESS) else say(
+                    (listOf(repository.text(R.string.backup_saved)) + missing).joinToString(" "),
+                    SonarTone.WARNING
+                )
             } else {
                 if (isNewFile) withContext(Dispatchers.IO) {
                     runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
@@ -203,17 +223,35 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
     private suspend fun read(context: Context, uri: Uri, passphrase: String): BackupPayload {
         val head = withContext(Dispatchers.IO) {
             val input = context.contentResolver.openInputStream(uri) ?: error(repository.text(R.string.file_unreadable))
-            input.use { checkNotNull(BackupCryptoManager.readHead(it)) { repository.text(R.string.backup_too_big) } }
+            input.use { checkNotNull(BackupCipher.readHead(it)) { repository.text(R.string.backup_too_big) } }
         }
-        return withContext(Dispatchers.Default) { BackupCryptoManager.decryptTypedPassphrase(head, passphrase) }
+        return withContext(Dispatchers.Default) { BackupCipher.decryptTyped(head, passphrase) }
     }
 
     private suspend fun bringPictures(context: Context, uri: Uri, payload: BackupPayload) = withContext(Dispatchers.IO) {
         if (payload.pictures.isEmpty()) return@withContext
         val input = context.contentResolver.openInputStream(uri) ?: error(repository.text(R.string.file_unreadable))
         input.buffered().use { from ->
-            checkNotNull(BackupCryptoManager.readHead(from))
-            payload.pictures.forEach { repository.pictures.put(it.blob, from, it.size, it.sha256) }
+            checkNotNull(BackupCipher.readHead(from))
+            val kept = keptHere(payload)
+            payload.pictures.forEach { repository.pictures.put(it.blob, from, it.size, it.sha256, keepsOld = it.blob in kept) }
+        }
+    }
+
+    private suspend fun keptHere(payload: BackupPayload): Set<String> {
+        val used = repository.pictureBlobs()
+        val other = payload.pictures.filter {
+            it.blob in used && repository.pictures.file(it.blob).isFile && !repository.pictures.holds(it.blob, it.sha256)
+        }
+        if (other.isEmpty()) return emptySet()
+        val known = repository.picturesHere()
+        return other.map { it.blob }.filterTo(HashSet()) { blob ->
+            val picture = known[blob]
+            when {
+                picture == null -> true
+                picture.isVoice -> VoiceFile.isFine(repository.pictures.file(blob))
+                else -> repository.pictures.read(picture)?.also { it.fill(0) } != null
+            }
         }
     }
 
@@ -223,15 +261,20 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         BackupWork.start(context, uri) {
             val problem = attempt {
                 val payload = opened ?: read(context, uri, passphrase).also { opened = it }
+                val isSetAside = DamagedNotes.isSetAside(context)
+                val here = if (isSetAside) payload.pictures.map { it.blob }.filterTo(HashSet()) {
+                    repository.pictures.file(it).isFile
+                } else emptySet()
                 val result = try {
                     bringPictures(context, uri, payload)
                     repository.importBackupPayload(payload, choice) { done, all ->
                         _stage.value = BackupStage.Restoring(done, all)
                     }
                 } finally {
-                    withContext(NonCancellable) { repository.forgetPictures(payload.pictures.map { it.blob }) }
+                    withContext(NonCancellable) { repository.forgetPictures(payload.pictures.map { it.blob } - here) }
                 }
                 opened = null
+                if (isSetAside && payload.notes.isNotEmpty()) withContext(Dispatchers.IO) { DamagedNotes.forgetSetAside(context) }
                 PaperSonarController.show(
                     message = restoreMessage(context.resources, result),
                     tone = if (result.lockedLeftOut > 0) SonarTone.WARNING else SonarTone.SUCCESS,
@@ -242,8 +285,10 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         }
     }
 
-    private fun tell(message: Int, tone: SonarTone) =
-        PaperSonarController.show(message = repository.text(message), tone = tone, morphIcon = PaperIcons.MorphBackup)
+    private fun tell(message: Int, tone: SonarTone) = say(repository.text(message), tone)
+
+    private fun say(message: String, tone: SonarTone) =
+        PaperSonarController.show(message = message, tone = tone, morphIcon = PaperIcons.MorphBackup)
 }
 
 private fun sha256(input: InputStream): ByteArray {
@@ -254,5 +299,5 @@ private fun sha256(input: InputStream): ByteArray {
 }
 
 internal fun isBackupFile(context: Context, uri: Uri): Boolean = runCatching {
-    context.contentResolver.openInputStream(uri)?.use { BackupCryptoManager.startsLikeBackup(it.readNBytes(BackupCryptoManager.HEADER_BYTES)) }
+    context.contentResolver.openInputStream(uri)?.use { BackupCipher.startsLikeBackup(it.readNBytes(BackupCipher.HEADER_BYTES)) }
 }.getOrNull() == true

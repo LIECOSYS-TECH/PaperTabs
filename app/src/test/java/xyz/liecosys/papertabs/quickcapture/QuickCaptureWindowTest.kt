@@ -15,17 +15,17 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
-import xyz.liecosys.papertabs.R
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -55,8 +55,13 @@ class QuickCaptureWindowTest {
         assertTrue(info.flags and ActivityInfo.FLAG_AUTO_REMOVE_FROM_RECENTS != 0)
         assertTrue(writeNoteIntent(app).flags and Intent.FLAG_ACTIVITY_NO_ANIMATION != 0)
         val theme = app.resources.newTheme().apply { applyStyle(info.theme, true) }
-        val style = theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowAnimationStyle)).run { getResourceId(0, 0).also { recycle() } }
-        val moves = theme.obtainStyledAttributes(style, intArrayOf(android.R.attr.taskOpenEnterAnimation, android.R.attr.taskCloseExitAnimation))
+        val style = theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowAnimationStyle)).run {
+            getResourceId(0, 0).also { recycle() }
+        }
+        val moves = theme.obtainStyledAttributes(
+            style,
+            intArrayOf(android.R.attr.taskOpenEnterAnimation, android.R.attr.taskCloseExitAnimation)
+        )
         assertEquals(0, moves.getResourceId(0, 0))
         assertEquals(0, moves.getResourceId(1, 0))
         moves.recycle()
@@ -65,12 +70,17 @@ class QuickCaptureWindowTest {
     @Test
     fun noStartScreenWithTheIconComesFirst() {
         val options = withoutStartScreen(app)
-        assertEquals(R.style.Theme_PaperTabs_TranslucentOverlay, app.resources.getIdentifier(options.getString("android.activity.splashScreenTheme"), null, null))
+        assertEquals(
+            R.style.Theme_PaperTabs_TranslucentOverlay,
+            app.resources.getIdentifier(options.getString("android.activity.splashScreenTheme"), null, null)
+        )
         val sent = shadowOf(writeNotePending(app, 1001))
         assertEquals(QuickCaptureActivity::class.java.name, sent.savedIntent.component?.className)
         assertEquals(options.getString("android.activity.splashScreenTheme"), sent.options?.getString("android.activity.splashScreenTheme"))
         val theme = app.resources.newTheme().apply { applyStyle(R.style.Theme_PaperTabs_TranslucentOverlay, true) }
-        val icon = theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowSplashScreenAnimatedIcon)).run { getResourceId(0, 0).also { recycle() } }
+        val icon = theme.obtainStyledAttributes(
+            intArrayOf(android.R.attr.windowSplashScreenAnimatedIcon)
+        ).run { getResourceId(0, 0).also { recycle() } }
         assertEquals(R.drawable.no_icon, icon)
     }
 

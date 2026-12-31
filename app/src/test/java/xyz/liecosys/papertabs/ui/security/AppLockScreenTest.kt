@@ -1,6 +1,5 @@
 package xyz.liecosys.papertabs.ui.security
 
-import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,8 +16,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.MainActivity
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.support.waitFor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -43,7 +43,7 @@ class AppLockScreenTest {
 
     @Test
     fun lockCoversEverythingAndUnlockKeepsThePlace() {
-        FontStyleStore.setAppLockEnabled(ApplicationProvider.getApplicationContext(), true)
+        AppSettings.setAppLockEnabled(ApplicationProvider.getApplicationContext(), true)
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("PaperTabs is locked")
             waitGone("No notes yet")

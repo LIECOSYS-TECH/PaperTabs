@@ -1,8 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.voice
 
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -16,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,22 +26,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.abs
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
-import xyz.liecosys.papertabs.data.voice.lengthText
 import xyz.liecosys.papertabs.ui.components.MorphIconData
 import xyz.liecosys.papertabs.ui.components.PaperChip
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperRoundButton
+import xyz.liecosys.papertabs.ui.components.PaperTapSurface
 import xyz.liecosys.papertabs.ui.components.Text
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import kotlin.math.abs
 
 private const val MARK_NEAR_MS = 1_500L
 
@@ -81,9 +85,10 @@ internal fun VoiceTile(
 ) {
     val info = checkNotNull(picture.voice)
     val context = LocalContext.current
+    val bars = rememberBars(picture)
     val playing by VoicePlayer.now.collectAsStateWithLifecycle()
     val recording by VoiceRecorder.live.collectAsStateWithLifecycle()
-    val jump by FontStyleStore.voiceJumpSeconds.collectAsStateWithLifecycle()
+    val jump by AppSettings.voiceJumpSeconds.collectAsStateWithLifecycle()
     val current = playing?.takeIf { it.blob == picture.blob }
     val length = info.durationMs.coerceAtLeast(1L)
     val position = current?.positionMs ?: remember(picture.blob, playing == null) { VoicePlayer.place(context, picture.blob) }
@@ -99,7 +104,7 @@ internal fun VoiceTile(
                 if (!isGrowing) VoicePlayer.toggle(context, picture, noteId, isLocked)
             })
             VoiceWave(
-                bars = info.bars,
+                bars = bars,
                 share = position.toFloat() / length,
                 shown = rememberSmoothPlace(picture.blob, position, isPlaying, length),
                 description = stringResource(R.string.voice_note),
@@ -113,9 +118,10 @@ internal fun VoiceTile(
                     }
                 }
             )
-            Text(
-                text = lengthText(if (current != null && position > 0L) position else info.durationMs),
-                style = MaterialTheme.typography.labelMedium.copy(color = PaperPalette.MutedOliveTaupe)
+            VoiceTime(
+                if (current != null && position > 0L) position else info.durationMs,
+                MaterialTheme.typography.labelMedium.copy(color = PaperPalette.MutedOliveTaupe),
+                longestMs = info.durationMs
             )
         }
         AnimatedVisibility(
@@ -127,27 +133,40 @@ internal fun VoiceTile(
             if (shown != null) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    maxItemsInEachRow = 4,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                    maxItemsInEachRow = 5,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically
                 ) {
                     Tool(PaperIcons.MorphBackSome, stringResource(R.string.voice_back, jump)) { VoicePlayer.jump(-jump * 1000L) }
-                    Box(Modifier.widthIn(min = 48.dp), Alignment.Center) {
-                        PaperChip(speedText(shown.speed), shown.speed != 1f, VoicePlayer::nextSpeed, spoken = stringResource(R.string.voice_speed, speedText(shown.speed)))
-                    }
-                    Tool(PaperIcons.MorphSilence, stringResource(R.string.voice_skip_silence), shown.skipsSilence, VoicePlayer::switchSkipping)
+                    SpeedTool(shown.speed)
+                    Tool(PaperIcons.MorphLoop, stringResource(R.string.voice_loop), shown.isLooping, VoicePlayer::switchLoop)
+                    Tool(
+                        PaperIcons.MorphSilence,
+                        stringResource(R.string.voice_skip_silence),
+                        shown.skipsSilence,
+                        VoicePlayer::switchSkipping
+                    )
                     Tool(PaperIcons.MorphForwardSome, stringResource(R.string.voice_forward, jump)) { VoicePlayer.jump(jump * 1000L) }
                     if (onChange != null) {
-                        Tool(PaperIcons.MorphBookmark, stringResource(R.string.voice_mark), info.marks.any { abs(it - shown.positionMs) <= MARK_NEAR_MS }) {
-                            onChange(withMark(picture, shown.positionMs))
+                        Tool(
+                            PaperIcons.MorphBookmark,
+                            stringResource(R.string.voice_mark),
+                            info.marks.any { abs(it - shown.positionMs) <= MARK_NEAR_MS }
+                        ) {
+                            onChange(withMark(picture.copy(voice = info.copy(bars = bars)), shown.positionMs))
                         }
                     }
                     Tool(PaperIcons.MorphLouder, stringResource(R.string.voice_louder), shown.isLouder, VoicePlayer::switchLouder)
                     if (shown.sleepMinutes == 0) {
                         Tool(PaperIcons.MorphMoon, stringResource(R.string.voice_sleep), onClick = VoicePlayer::nextSleep)
                     } else {
-                        PaperChip(stringResource(R.string.voice_minutes, shown.sleepMinutes), true, VoicePlayer::nextSleep, spoken = stringResource(R.string.voice_sleep))
+                        PaperChip(
+                            stringResource(R.string.voice_minutes, shown.sleepMinutes),
+                            true,
+                            VoicePlayer::nextSleep,
+                            spoken = stringResource(R.string.voice_sleep)
+                        )
                     }
                     if (onRecordMore != null) Tool(PaperIcons.MorphMic, stringResource(R.string.voice_record_more), onClick = onRecordMore)
                 }
@@ -157,12 +176,32 @@ internal fun VoiceTile(
 }
 
 @Composable
-private fun Tool(icon: MorphIconData, label: String, isOn: Boolean = false, onClick: () -> Unit) {
+private fun SpeedTool(speed: Float) {
+    val isOn = speed != 1f
+    val spoken = stringResource(R.string.voice_speed, speedText(speed))
+    PaperTapSurface(
+        onClick = VoicePlayer::nextSpeed,
+        modifier = Modifier.height(40.dp).widthIn(min = 40.dp).semantics { contentDescription = spoken },
+        shape = RoundedCornerShape(50),
+        color = if (isOn) PaperPalette.PrimaryInk else PaperPalette.NoteWell
+    ) {
+        Text(
+            speedText(speed),
+            style = MaterialTheme.typography.labelMedium.copy(color = if (isOn) PaperPalette.SurfaceCard else PaperPalette.PrimaryInk),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics {}
+        )
+    }
+}
+
+@Composable
+private fun Tool(icon: MorphIconData, label: String, isOn: Boolean? = null, onClick: () -> Unit) {
     PaperRoundButton(
         icon = icon,
         label = label,
         onClick = onClick,
-        tint = if (isOn) PaperPalette.SurfaceCard else PaperPalette.PrimaryInk,
-        well = if (isOn) PaperPalette.PrimaryInk else PaperPalette.NoteWell
+        modifier = if (isOn == null) Modifier else Modifier.semantics { selected = isOn },
+        tint = if (isOn == true) PaperPalette.SurfaceCard else PaperPalette.PrimaryInk,
+        well = if (isOn == true) PaperPalette.PrimaryInk else PaperPalette.NoteWell
     )
 }

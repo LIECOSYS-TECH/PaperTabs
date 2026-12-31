@@ -4,6 +4,7 @@ package xyz.liecosys.papertabs.data.sketch
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
@@ -42,7 +43,9 @@ internal fun outlinesOf(form: Form, corners: DoubleArray): List<Curves> = when (
         val box = Bounds.of(all)
         listOf(
             Curves(
-                DoubleArray(all.size) { if (it % 2 == 0) (all[it] - box.centerX) / (box.width / 2) else (all[it] - box.centerY) / (box.height / 2) },
+                DoubleArray(all.size) {
+                    if (it % 2 == 0) (all[it] - box.centerX) / (box.width / 2) else (all[it] - box.centerY) / (box.height / 2)
+                },
                 null, true
             )
         )
@@ -83,7 +86,7 @@ private fun dashed(trace: Trace, dash: Dash, width: Double): List<Trace> {
     var on = width * if (dash == Dash.Dashed) 2.6 else 0.01
     var off = width * if (dash == Dash.Dashed) 2.6 else 2.2
     val repeats = whole / (on + off)
-    val grow = max(1.0, repeats / MOST_DASHES) * if (curves.isClosed && repeats > 1) repeats / kotlin.math.floor(repeats) else 1.0
+    val grow = max(1.0, repeats / MOST_DASHES) * if (curves.isClosed && repeats > 1) repeats / floor(repeats) else 1.0
     on *= grow
     off *= grow
     if (whole <= on) return listOf(trace)

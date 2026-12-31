@@ -21,6 +21,9 @@ import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.setLocked
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.FakeVoiceMachine
@@ -61,7 +64,9 @@ class ImportAfterLeavingTest {
     }
 
     private fun note() = offMain {
-        app.repository.createNewNote().also { id -> app.repository.saveNote(id, "Trip", "#CBE1F5", listOf(NoteLineEntity(noteId = id, text = "before", lineOrder = 0))) }
+        app.repository.createNewNote().also { id ->
+            app.repository.saveNote(id, "Trip", "#CBE1F5", listOf(NoteLineEntity(noteId = id, text = "before", lineOrder = 0)))
+        }
     }
 
     private fun png(width: Int): Uri = Uri.fromFile(File(app.cacheDir, "$width.png").also { file ->
@@ -173,13 +178,43 @@ class ImportAfterLeavingTest {
         val id = note()
         offMain { app.repository.setLocked(id, true) }
         LockedNoteVault.seal()
-        val model = NoteEditorViewModel(id, app.repository).also { ViewModelStore().apply { put("note", it) }.also { store -> stores += store } }
+        val model = NoteEditorViewModel(id, app.repository).also {
+            ViewModelStore().apply { put("note", it) }.also { store -> stores += store }
+        }
         waitUntil("asks") { model.uiState.value.requiresUnlock }
         model.importPictures(app, listOf(png(10)), false, null, null)
         waitUntil("kept", timeoutMs = 10_000, runTimers = true) { xyz.liecosys.papertabs.data.voice.VoiceInbox.isWaitingFor(app, id) }
         LockedNoteVault.unseal(app)
         model.reveal()
-        waitUntil("arrived once", timeoutMs = 10_000, runTimers = true) { model.uiState.value.lines.count { it.isPicture } == 1 && !xyz.liecosys.papertabs.data.voice.VoiceInbox.isWaitingFor(app, id) }
+        waitUntil("arrived once", timeoutMs = 10_000, runTimers = true) {
+            model.uiState.value.lines.count { it.isPicture } == 1 && !xyz.liecosys.papertabs.data.voice.VoiceInbox.isWaitingFor(app, id)
+        }
         assertEquals(1, pictures(id).size)
+    }
+
+    @Test
+    fun goingBackFromANewNoteWaitsForItsFile() {
+        val id = offMain { app.repository.createNewNote() }
+        val store = ViewModelStore()
+        val model = opened(id, store)
+        machine.isFileHeld = true
+        model.importAudio(app, listOf(Uri.parse("content://media/one")), null)
+        assertEquals(NoteLeft.Kept, model.leave())
+        store.clear()
+        machine.isFileHeld = false
+        waitUntil("arrived", timeoutMs = 10_000, runTimers = true) { pictures(id).size == 1 }
+    }
+
+    @Test
+    fun aNewNoteWhoseFileFailsGoesAway() {
+        val id = offMain { app.repository.createNewNote() }
+        val store = ViewModelStore()
+        val model = opened(id, store)
+        machine.isFileHeld = true
+        model.importAudio(app, listOf(Uri.parse("content://media/broken")), null)
+        model.leave()
+        store.clear()
+        machine.isFileHeld = false
+        waitUntil("removed", timeoutMs = 10_000, runTimers = true) { offMain { app.repository.getNoteRow(id) } == null }
     }
 }

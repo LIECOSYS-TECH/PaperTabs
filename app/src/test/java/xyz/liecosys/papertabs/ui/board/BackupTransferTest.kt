@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -24,13 +26,24 @@ import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.repository.NewNote
 import xyz.liecosys.papertabs.data.repository.NoteRepository
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
-import xyz.liecosys.papertabs.data.security.BackupSettingsDto
+import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.duplicateNote
+import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.repository.importNotes
+import xyz.liecosys.papertabs.data.repository.permanentlyDelete
+import xyz.liecosys.papertabs.data.repository.setLocked
+import xyz.liecosys.papertabs.data.security.BackupCipher
+import xyz.liecosys.papertabs.data.security.BackupSettings
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.security.TooLongForBackup
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.sketch.BLACK_INK
 import xyz.liecosys.papertabs.data.sketch.Ink
 import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchFile
+import xyz.liecosys.papertabs.data.voice.VoiceInbox
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.SketchParts
 import xyz.liecosys.papertabs.support.forgetDatabase
@@ -39,7 +52,8 @@ import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.security.BackupRecord
 
 private const val PASSPHRASE = "correct horse battery staple"
 
@@ -61,7 +75,7 @@ class BackupTransferTest {
     fun start() {
         waitForVault(app)
         waitUntil("first check") { repo.reminders.lastCheck() != null }
-        FontStyleStore.init(app)
+        AppSettings.init(app)
         board = stopAtEnd(MainBoardViewModel(repo))
     }
 
@@ -72,7 +86,7 @@ class BackupTransferTest {
         FakeAndroidKeyStore.keys.clear()
     }
 
-    private fun text(vararg lines: String) = lines.map { NoteRepository.QuickCaptureLineInput(it, NoteLineEntity.TYPE_TEXT) }
+    private fun text(vararg lines: String) = lines.map { QuickCaptureLineInput(it, NoteLineEntity.TYPE_TEXT) }
     private fun add(title: String, vararg lines: String, folder: Long? = null, repository: NoteRepository = repo) =
         offMain { repository.importNotes(listOf(NewNote(title, text(*lines))), folder).single() }
 
@@ -85,9 +99,9 @@ class BackupTransferTest {
         return board.backup.stage.value as T
     }
 
-    private fun saved(withPictures: Boolean = true): ByteArray {
+    private fun saved(withPictures: Boolean = true, withoutLocked: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
-        board.backup.prepare(PASSPHRASE, withPictures)
+        board.backup.prepare(PASSPHRASE, withPictures, withoutLocked)
         waitFor<BackupStage.Ready>()
         val resolver = shadowOf(app.contentResolver)
         resolver.registerOutputStream(uri, out)
@@ -113,7 +127,7 @@ class BackupTransferTest {
 
     private fun addPicture(): Pair<Long, Picture> {
         val picture = repo.pictures.add(pixels, 100, 80)
-        val line = NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture.write())
+        val line = QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture.write())
         return offMain { repo.importNotes(listOf(NewNote("Photo", listOf(line))), null).single() } to picture
     }
 
@@ -134,12 +148,12 @@ class BackupTransferTest {
     }
 
     private fun noteWith(picture: String): Long {
-        val row = NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture)
+        val row = QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture)
         return offMain { repo.importNotes(listOf(NewNote("Plan", listOf(row))), null).single() }
     }
 
     private fun versionOf(file: ByteArray) =
-        BackupCryptoManager.decryptBackupWithFolders(checkNotNull(BackupCryptoManager.readHead(file.inputStream())), PASSPHRASE).version
+        BackupCipher.decrypt(checkNotNull(BackupCipher.readHead(file.inputStream())), PASSPHRASE).version
 
     @Test
     fun onlyABackupWithANewDrawingAsksForANewerApp() {
@@ -176,7 +190,7 @@ class BackupTransferTest {
         val id = add("Broken", "its text")
         val good = saved()
         app.database.openHelper.writableDatabase.execSQL("UPDATE notes SET meta = 'PTV3:broken' WHERE id = $id")
-        val after = BackupCryptoManager.decryptBackup(saved(), PASSPHRASE).single()
+        val after = BackupCipher.decrypt(saved(), PASSPHRASE).notes.single()
         assertEquals("Broken" to listOf("its text"), after.title to after.lines.map { it.text })
         shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream(good) }
         assertEquals(1, open().missing)
@@ -190,7 +204,7 @@ class BackupTransferTest {
     fun drawingsComeBackFromABackup() {
         val line = Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))
         val drawing = repo.pictures.add(Sketch(listOf(line)))
-        val row = NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = drawing.write())
+        val row = QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = drawing.write())
         val id = offMain { repo.importNotes(listOf(NewNote("Plan", listOf(row))), null).single() }
         saved()
         offMain { repo.permanentlyDelete(id) }
@@ -254,19 +268,19 @@ class BackupTransferTest {
     @Test
     fun settingsComeBackOnlyWhenAsked() {
         add("Plan", "one")
-        FontStyleStore.setHapticsEnabled(app, false)
-        assertTrue(FontStyleStore.hasCustomSettings())
+        AppSettings.hapticsEnabled.set(app, false)
+        assertTrue(AppSettings.isCustom)
         saved()
-        FontStyleStore.setHapticsEnabled(app, true)
+        AppSettings.hapticsEnabled.set(app, true)
         open()
         restore()
-        assertTrue(FontStyleStore.hapticsEnabled.value)
+        assertTrue(AppSettings.hapticsEnabled.value)
         open()
         restore(RestoreChoice(withSettings = true))
-        assertFalse(FontStyleStore.hapticsEnabled.value)
-        FontStyleStore.applyBackupSettings(app, BackupSettingsDto())
-        assertFalse(FontStyleStore.hapticsEnabled.value)
-        FontStyleStore.setHapticsEnabled(app, true)
+        assertFalse(AppSettings.hapticsEnabled.value)
+        AppSettings.takeFromBackup(app, BackupSettings())
+        assertFalse(AppSettings.hapticsEnabled.value)
+        AppSettings.hapticsEnabled.set(app, true)
     }
 
     @Test
@@ -359,7 +373,7 @@ class BackupTransferTest {
 
     @Test
     fun onlyRealBackupsAreRecognised() {
-        fun starts(bytes: ByteArray) = BackupCryptoManager.startsLikeBackup(bytes)
+        fun starts(bytes: ByteArray) = BackupCipher.startsLikeBackup(bytes)
         assertTrue(starts("SNBK1".toByteArray()))
         assertTrue(starts("SNBK2".toByteArray()))
         assertFalse(starts("SNBK".toByteArray()))
@@ -369,11 +383,25 @@ class BackupTransferTest {
 
     @Test
     fun oneLostPictureDoesNotStopTheExport() {
-        val png = ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val png = ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(
+                android.graphics.Bitmap.CompressFormat.PNG,
+                100,
+                it
+            )
+        }.toByteArray()
         val pictures = List(2) { offMain { repo.pictures.add(png, 8, 8) } }
         offMain {
             repo.importNotes(
-                pictures.mapIndexed { n, picture -> NewNote("Trip $n", listOf(NoteRepository.QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture.write()), NoteRepository.QuickCaptureLineInput("text $n", NoteLineEntity.TYPE_TEXT))) }, null
+                pictures.mapIndexed { n, picture ->
+                    NewNote(
+                        "Trip $n",
+                        listOf(
+                            QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = picture.write()),
+                            QuickCaptureLineInput("text $n", NoteLineEntity.TYPE_TEXT)
+                        )
+                    )
+                }, null
             )
         }
         repo.pictures.file(pictures[0].blob).delete()
@@ -385,5 +413,61 @@ class BackupTransferTest {
         }
         assertEquals(setOf("Trip 0.md", "Trip 1.md", "Trip 1-1.png"), files.keys)
         assertTrue(files.getValue("Trip 0.md").let { "can't be read" in it && "text 0" in it })
+    }
+
+    private fun lockable() = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true)
+
+    @Test
+    fun aBackupTakesWhatWaitsForALockedNoteAndSaysWhatStillWaits() {
+        lockable()
+        LockedNoteVault.unseal(app)
+        val id = add("Locked", "secret")
+        offMain { repo.setLocked(id, true) }
+        LockedNoteVault.seal()
+        val picture = repo.pictures.add(pixels, 100, 80)
+        offMain { withContext(Dispatchers.IO) { VoiceInbox.keep(app, id, picture.write()) } }
+        LockedNoteVault.unseal(app)
+        val file = saved()
+        assertTrue(file.size > pixels.size)
+        assertEquals(listOf(picture.blob), picturesShown().map { it.blob })
+        assertTrue(PaperSonarController.toasts.value.any { it.message == "Backup saved and checked" })
+        val lost = repo.pictures.add(pixels, 100, 80)
+        app.getSharedPreferences("papertabs_voice_waiting", 0).edit().putString(lost.blob, "$id,,L|broken").commit()
+        saved()
+        assertTrue(PaperSonarController.toasts.value.any { it.message.contains("1 recording or picture still waits") })
+    }
+
+    @Test
+    fun aLostKeyStillLetsTheOtherNotesBeBackedUp() {
+        lockable()
+        LockedNoteVault.unseal(app)
+        val id = add("Locked", "secret")
+        add("One", "a")
+        add("Two", "b")
+        offMain { repo.setLocked(id, true) }
+        LockedNoteVault.seal()
+        assertFalse(LockedNoteVault.isLostForGood(app))
+        assertFalse(LockedNoteVault.isUnsealed())
+        FakeAndroidKeyStore.keys.keys.filter { it.contains("lock", ignoreCase = true) }.forEach { FakeAndroidKeyStore.keys.remove(it) }
+        assertTrue(LockedNoteVault.isLostForGood(app))
+        saved(withoutLocked = true)
+        assertEquals(2, open().notes)
+        assertTrue(PaperSonarController.toasts.value.any { it.message.contains("1 locked note is not in it") })
+        assertTrue(BackupRecord.wasWithoutLocked(app))
+    }
+
+    @Test
+    fun aRestoreNeverReplacesAPictureANoteHereUses() {
+        val (_, picture) = addPicture()
+        saved()
+        val key = android.util.Base64.decode(picture.key, android.util.Base64.NO_WRAP)
+        val changed = repo.pictures.seal(ByteArray(90) { 7 }, key, picture.blob)
+        val file = repo.pictures.file(picture.blob)
+        file.writeBytes(changed)
+        restore(RestoreChoice(onlyMissing = true))
+        assertTrue(file.readBytes().contentEquals(changed))
+        file.writeBytes(ByteArray(50))
+        restore(RestoreChoice(onlyMissing = true))
+        assertTrue("a damaged one is repaired", repo.pictures.read(picture)!!.contentEquals(pixels))
     }
 }

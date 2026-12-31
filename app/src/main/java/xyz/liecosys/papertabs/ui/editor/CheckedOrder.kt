@@ -24,13 +24,15 @@ internal class CheckedSorter {
         val sorted = sortCheckedWithinBlocks(toggled, { it.isChecklist }, { it.isChecked })
         val line = toggled.firstOrNull { it.clientKey == key } ?: return sorted
         val block = blockOf(before, key)
-        val open = before.filter { it.clientKey in block.toSet() && !it.isChecked }.map { it.clientKey }
+        val inBlock = block.toHashSet()
+        val open = before.filter { it.clientKey in inBlock && !it.isChecked }.map { it.clientKey }
+        val isOpen = open.toHashSet()
         val known = orders.firstOrNull { order ->
-            order.size == block.size && order.containsAll(block) && order.filter { it in open } == open
+            order.size == block.size && order.toHashSet() == inBlock && order.filter { it in isOpen } == open
         }
         if (line.isChecked) {
             if (known == null) {
-                orders.removeAll { order -> order.any { it in block } }
+                orders.removeAll { order -> order.any { it in inBlock } }
                 orders += block
             }
             return sorted

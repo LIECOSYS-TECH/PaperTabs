@@ -64,6 +64,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperChip
@@ -78,14 +80,12 @@ import xyz.liecosys.papertabs.ui.components.paperPageWidth
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.paperSelected
 import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
-import xyz.liecosys.papertabs.ui.security.BiometricHelper
 import xyz.liecosys.papertabs.ui.security.OverlayGuard
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.security.OwnerCheck
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 import xyz.liecosys.papertabs.ui.theme.written
 
 private const val SEARCH_FROM = 10
@@ -107,10 +107,11 @@ class PaperNoteWidgetConfigActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         OverlayGuard.hideOverlays(window)
-        FontStyleStore.init(this)
-        if (FontStyleStore.flagSecureEnabled.value) {
+        AppSettings.init(this)
+        if (AppSettings.flagSecureEnabled.value) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+        setRecentsScreenshotEnabled(!AppSettings.appLockEnabled.value)
         setResult(RESULT_CANCELED)
 
         val appWidgetId = intent?.getIntExtra(
@@ -125,10 +126,10 @@ class PaperNoteWidgetConfigActivity : FragmentActivity() {
         val isBoard = provider.className == PaperBoardWidgetReceiver::class.java.name
 
         setContent {
-            val fontStyle by FontStyleStore.currentStyle.collectAsStateWithLifecycle()
-            val themeMode by FontStyleStore.themeMode.collectAsStateWithLifecycle()
+            val fontStyle by AppSettings.currentStyle.collectAsStateWithLifecycle()
+            val themeMode by AppSettings.themeMode.collectAsStateWithLifecycle()
             PaperTabsTheme(fontStyle = fontStyle, themeMode = themeMode) {
-                val isAppLocked by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
+                val isAppLocked by AppSettings.appLockEnabled.collectAsStateWithLifecycle()
                 if (isAppLocked && !session.verified && !isBoard) {
                     WidgetSetupLocked(this, onVerified = { session.verified = true }, onCancel = ::finish)
                 } else {
@@ -164,7 +165,7 @@ private fun WidgetSetupLocked(activity: FragmentActivity, onVerified: () -> Unit
     val reason = stringResource(R.string.widget_setup_unlock_about)
     val ask = {
         problem = null
-        BiometricHelper.authenticate(
+        OwnerCheck.authenticate(
             activity = activity,
             title = title,
             subtitle = reason,
@@ -188,7 +189,9 @@ private fun WidgetSetupLocked(activity: FragmentActivity, onVerified: () -> Unit
             style = MaterialTheme.typography.titleLarge,
             color = PaperPalette.PrimaryInk
         )
-        problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = PaperPalette.DeleteIconTint) }
+        problem?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = PaperPalette.DeleteIconTint)
+        }
         PaperButton(primary = true, onClick = ask) { Text(stringResource(R.string.unlock)) }
         PaperButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
     }
@@ -246,18 +249,7 @@ internal fun WidgetSetup(
             if (!isBoard) {
                 if (notes.orEmpty().size > SEARCH_FROM) {
                     item {
-                        PaperKeyboard {
-                            OutlinedTextField(
-                                value = query,
-                                visualTransformation = brandTyping(),
-                                onValueChange = { query = it },
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.widget_setup_search)) },
-                                shape = PaperFieldShape,
-                                colors = paperTextFieldColors(),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        NoteSearch(query) { query = it }
                     }
                 }
                 if (query.isBlank()) {
@@ -269,28 +261,9 @@ internal fun WidgetSetup(
                     }
                 }
                 items(found, key = { it.note.id }) { row ->
-                    ChoiceCard(PaperPalette.colorFromHex(row.note.colorHex), chosen == row.note.id, { chosen = row.note.id }) {
-                        val title = row.note.title.trim()
-                        val line = row.line?.text.orEmpty()
-                        if (title.isNotEmpty()) CardText(title, isTitle = true)
-                        if (line.isNotEmpty()) CardText(line)
-                        if (title.isEmpty() && line.isEmpty()) CardText(stringResource(R.string.empty_note), color = PaperPalette.EmptyNoteInk)
-                    }
+                    NoteChoice(row, chosen == row.note.id) { chosen = row.note.id }
                 }
-                val hint = when {
-                    notes.orEmpty().isEmpty() -> R.string.widget_setup_none
-                    found.isEmpty() -> R.string.widget_setup_not_found
-                    else -> R.string.widget_setup_no_locked
-                }
-                item {
-                    Text(
-                        text = stringResource(hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
-                        color = PaperPalette.MutedOliveTaupe,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                    )
-                }
+                item { WidgetHint(notes.orEmpty().isNotEmpty(), found.isNotEmpty()) }
             }
         }
         PaperButton(primary = true, onClick = { onSave(chosen, alpha, theme) }, modifier = Modifier.fillMaxWidth()) {
@@ -315,7 +288,13 @@ private fun WidgetLookPreview(row: BoardRow?, isBoard: Boolean, alpha: Float, th
                         .background(paper.copy(alpha = alpha))
                         .padding(12.dp)
                 ) {
-                    Text(title, style = MaterialTheme.typography.titleSmall.written(), color = ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleSmall.written(),
+                        color = ink.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = row?.line?.text ?: stringResource(R.string.preview_fruit),
                         style = MaterialTheme.typography.bodySmall,
@@ -346,7 +325,12 @@ private fun SetupBox(content: @Composable ColumnScope.() -> Unit) {
 private fun OpacityBox(alpha: Float, onChange: (Float) -> Unit) = SetupBox {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(stringResource(R.string.widget_setup_opacity), style = MaterialTheme.typography.bodyMedium, color = PaperPalette.PrimaryInk)
-        Text("${(alpha * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = PaperPalette.PrimaryInk)
+        Text(
+            "${(alpha * 100).roundToInt()}%",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold,
+            color = PaperPalette.PrimaryInk
+        )
     }
     Slider(
         value = alpha,
@@ -406,4 +390,47 @@ private fun CardText(text: String, isTitle: Boolean = false, color: Color = Pape
         maxLines = if (isTitle) 1 else 2,
         overflow = TextOverflow.Ellipsis
     )
+}
+
+@Composable
+private fun NoteSearch(query: String, onQuery: (String) -> Unit) {
+    PaperKeyboard {
+        OutlinedTextField(
+            value = query,
+            visualTransformation = brandTyping(),
+            onValueChange = onQuery,
+            singleLine = true,
+            label = { Text(stringResource(R.string.widget_setup_search)) },
+            shape = PaperFieldShape,
+            colors = paperTextFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun NoteChoice(row: BoardRow, isChosen: Boolean, onChoose: () -> Unit) {
+    ChoiceCard(PaperPalette.colorFromHex(row.note.colorHex), isChosen, onChoose) {
+        val title = row.note.title.trim()
+        val line = row.line?.text.orEmpty()
+        if (title.isNotEmpty()) CardText(title, isTitle = true)
+        if (line.isNotEmpty()) CardText(line)
+        if (title.isEmpty() && line.isEmpty()) CardText(stringResource(R.string.empty_note), color = PaperPalette.EmptyNoteInk)
+    }
+}
+
+@Composable
+private fun WidgetHint(hasNotes: Boolean, hasFound: Boolean) {
+    val hint = when {
+        !hasNotes -> R.string.widget_setup_none
+        !hasFound -> R.string.widget_setup_not_found
+        else -> R.string.widget_setup_no_locked
+    }
+        Text(
+            text = stringResource(hint),
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            color = PaperPalette.MutedOliveTaupe,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+        )
 }

@@ -17,7 +17,7 @@ internal object VoiceImport {
         val blob = store.newName()
         val key = store.newKey()
         val file = VoiceFile(store, blob, key)
-        val levels = ArrayList<Int>()
+        val loudness = Loudness()
         val waiting = ArrayList<ByteArray>()
         var frames = 0L
         val encoder = machine.encoder(bitRate)
@@ -25,7 +25,7 @@ internal object VoiceImport {
             val piece = ShortArray(SAMPLES_A_LEVEL)
             var held = 0
             fun take(count: Int) {
-                levels += loudness(piece, count)
+                loudness.add(strength(piece, count))
                 for (frame in encoder.encode(piece, count)) {
                     waiting += frame
                     frames++
@@ -56,9 +56,9 @@ internal object VoiceImport {
             }
             file.append(waiting)
             if (frames == 0L) throw IOException("There is no sound in this file.")
-            val info = VoiceInfo(millisOf(frames), barsOf(levels))
+            val info = VoiceInfo(millisOf(frames), loudness.bars())
             return Picture(blob, Base64.encodeToString(key, Base64.NO_WRAP), 1, 1, file.length(), voice = info).write()
-        } catch (problem: Exception) {
+        } catch (problem: Throwable) {
             store.delete(listOf(blob))
             throw problem
         } finally {

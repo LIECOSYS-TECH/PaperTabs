@@ -12,8 +12,8 @@ import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.security.BackupRecord
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 enum class BackupReminder(val key: String, @StringRes val label: Int, val days: Int) {
     WEEKLY("week", R.string.backup_every_week, 7),
@@ -54,7 +54,7 @@ object FirstStart {
     private var startedAt = 0L
 
     private fun prefs(context: Context): SharedPreferences =
-        context.getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
+        AppStorage.settings(context)
 
     suspend fun decide(context: Context, repository: NoteRepository) {
         val prefs = prefs(context)
@@ -71,7 +71,7 @@ object FirstStart {
 
     private suspend fun isNewHere(context: Context, repository: NoteRepository, prefs: SharedPreferences): Boolean {
         val wasUpdated = context.packageManager.getPackageInfo(context.packageName, 0).run { lastUpdateTime > firstInstallTime }
-        val wasUsed = wasUpdated || prefs.contains(KEY_OLD_QUESTION) || BackupRecord.lastAt(context) != null || FontStyleStore.hasCustomSettings()
+        val wasUsed = wasUpdated || prefs.contains(KEY_OLD_QUESTION) || BackupRecord.lastAt(context) != null || AppSettings.isCustom
         return !wasUsed && repository.isEmpty()
     }
 

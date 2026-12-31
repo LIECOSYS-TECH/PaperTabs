@@ -52,6 +52,8 @@ abstract class PaperTabsDatabase : RoomDatabase() {
         openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
     }
 
+    fun isWhole(): Boolean = openHelper.readableDatabase.query("PRAGMA quick_check(1)").use { it.moveToFirst() && it.getString(0) == "ok" }
+
     private fun exists(sql: String): Boolean =
         openHelper.readableDatabase.query(sql).use { it.moveToFirst() && it.getInt(0) == 1 }
 
@@ -79,6 +81,7 @@ abstract class PaperTabsDatabase : RoomDatabase() {
 
 private object EraseWhatIsDeleted : RoomDatabase.Callback() {
     override fun onOpen(db: SupportSQLiteDatabase) {
+        db.execSQL("PRAGMA synchronous = FULL")
         db.beginTransaction()
         try {
             db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }

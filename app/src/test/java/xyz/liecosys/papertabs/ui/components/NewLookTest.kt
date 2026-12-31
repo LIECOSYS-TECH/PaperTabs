@@ -130,7 +130,9 @@ class NewLookTest {
     @Test
     fun inABurstTheLastChoiceWins() {
         show()
-        listOf(Color.Blue, Color.Green, Color.Yellow, Color.Magenta).forEach { wanted -> look!!.change(wanted, spreads = true) { color = wanted } }
+        listOf(Color.Blue, Color.Green, Color.Yellow, Color.Magenta).forEach { wanted ->
+            look!!.change(wanted, spreads = true) { color = wanted }
+        }
         repeat(3) { settle() }
         assertEquals(Color.Magenta, color)
         assertEquals(Color.Magenta, pixels()[2, 2])

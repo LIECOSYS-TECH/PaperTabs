@@ -41,19 +41,27 @@ object SketchParts {
         }
 
     private fun edited(bytes: ByteArray, type: Int, edit: (ByteArray) -> ByteArray) = inDrawing(bytes) { drawing ->
-        parts(drawing, 0, drawing.size).fold(ByteArray(0)) { all, part -> all + made(part.type, part.flag, if (part.type == type) edit(part.body) else part.body) }
+        parts(drawing, 0, drawing.size).fold(ByteArray(0)) { all, part ->
+            all + made(part.type, part.flag, if (part.type == type) edit(part.body) else part.body)
+        }
     }
 
-    fun add(bytes: ByteArray, type: Int, canSkip: Boolean, body: ByteArray) = inDrawing(bytes) { it + made(type, if (canSkip) 1 else 0, body) }
+    fun add(bytes: ByteArray, type: Int, canSkip: Boolean, body: ByteArray) = inDrawing(bytes) {
+        it + made(type, if (canSkip) 1 else 0, body)
+    }
 
     fun addOutside(bytes: ByteArray, type: Int, canSkip: Boolean, body: ByteArray) = bytes + made(type, if (canSkip) 1 else 0, body)
 
     fun longer(bytes: ByteArray, type: Int, more: ByteArray) = edited(bytes, type) { it + more }
 
-    fun change(bytes: ByteArray, type: Int, edit: (ByteBuffer) -> Unit) = edited(bytes, type) { body -> body.copyOf().also { edit(ByteBuffer.wrap(it)) } }
+    fun change(bytes: ByteArray, type: Int, edit: (ByteBuffer) -> Unit) = edited(bytes, type) { body ->
+        body.copyOf().also { edit(ByteBuffer.wrap(it)) }
+    }
 
     fun mustKnow(bytes: ByteArray, type: Int) = inDrawing(bytes) { drawing ->
-        parts(drawing, 0, drawing.size).fold(ByteArray(0)) { all, part -> all + made(part.type, if (part.type == type) 0 else part.flag, part.body) }
+        parts(drawing, 0, drawing.size).fold(ByteArray(0)) { all, part ->
+            all + made(part.type, if (part.type == type) 0 else part.flag, part.body)
+        }
     }
 
     fun withoutImages(bytes: ByteArray) = parts(bytes, 4, bytes.size).fold(bytes.copyOf(4)) { file, part ->
@@ -61,6 +69,10 @@ object SketchParts {
     }
 
     fun lengthPlaces(bytes: ByteArray): List<Int> = parts(bytes, 4, bytes.size).flatMap { part ->
-        listOf(part.at + 2) + if (part.type == DRAWING) parts(part.body, 0, part.body.size).map { part.at + HEAD + it.at + 2 } else emptyList()
+        listOf(part.at + 2) + if (part.type == DRAWING) parts(
+            part.body,
+            0,
+            part.body.size
+        ).map { part.at + HEAD + it.at + 2 } else emptyList()
     }
 }

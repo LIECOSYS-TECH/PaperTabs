@@ -28,10 +28,11 @@ class ShapeGuessTest {
         return out.toDoubleArray()
     }
 
-    private fun arc(x: Double, y: Double, rx: Double, ry: Double, from: Double, sweep: Double, steps: Int = 60) = DoubleArray((steps + 1) * 2) {
-        val angle = from + sweep * (it / 2) / steps
-        if (it % 2 == 0) x + rx * cos(angle) else y + ry * sin(angle)
-    }
+    private fun arc(x: Double, y: Double, rx: Double, ry: Double, from: Double, sweep: Double, steps: Int = 60) =
+        DoubleArray((steps + 1) * 2) {
+            val angle = from + sweep * (it / 2) / steps
+            if (it % 2 == 0) x + rx * cos(angle) else y + ry * sin(angle)
+        }
 
     private fun closed(corners: DoubleArray, hand: Hand): DoubleArray {
         val n = corners.size / 2
@@ -85,7 +86,8 @@ class ShapeGuessTest {
     @Test
     fun roughDrawingsBecomeTheShapeThatWasMeant() {
         fun head(x: Double, y: Double, angle: Double, size: Double) = doubleArrayOf(
-            x + size * cos(angle + PI - 0.5), y + size * sin(angle + PI - 0.5), x, y, x + size * cos(angle + PI + 0.5), y + size * sin(angle + PI + 0.5)
+            x + size * cos(angle + PI - 0.5), y + size * sin(angle + PI - 0.5), x, y, x + size * cos(angle + PI + 0.5),
+            y + size * sin(angle + PI + 0.5)
         )
         val problems = listOfNotNull(
             check("line", "line") { rough(line(-100.0, it.near(40.0), 100.0, 0.0), it) },
@@ -112,13 +114,38 @@ class ShapeGuessTest {
             check("pentagon", "polygon 5", 90) { rough(closed(polygon(5), it), it) },
             check("hexagon", "polygon 6", 85) { rough(closed(polygon(6), it), it) },
             check("octagon", "polygon 8", 60) { rough(closed(polygon(8), it), it) },
-            check("tilted oval", "Oval") { h -> rough(arc(0.0, 0.0, 120.0, 60.0, h.near(3.0), 2 * PI).let { p -> DoubleArray(p.size) { i -> val x = p[i - i % 2]; val y = p[i - i % 2 + 1]; if (i % 2 == 0) x * 0.8 - y * 0.6 else x * 0.6 + y * 0.8 } }, h) },
+            check("tilted oval", "Oval") { h ->
+                rough(
+                    arc(0.0, 0.0, 120.0, 60.0, h.near(3.0), 2 * PI).let { p ->
+                        DoubleArray(p.size) { i ->
+                            val x = p[i - i % 2]
+                            val y = p[i - i % 2 + 1]
+                            if (i % 2 == 0) x * 0.8 - y * 0.6 else x * 0.6 + y * 0.8
+                        }
+                    },
+                    h
+                )
+            },
             check("thin box", "polygon 4") { rough(closed(doubleArrayOf(-150.0, -30.0, 150.0, -30.0, 150.0, 30.0, -150.0, 30.0), it), it) },
             check("cylinder body first", "Cylinder") { h ->
-                rough(line(60.0, -80.0, 60.0, 80.0) + arc(0.0, 80.0, 60.0, 17.0, 0.0, PI, 30) + line(-60.0, 80.0, -60.0, -80.0) + arc(0.0, -80.0, 60.0, 17.0, PI, 2 * PI), h, 0.05)
+                rough(
+                    line(60.0, -80.0, 60.0, 80.0) + arc(
+                        0.0,
+                        80.0,
+                        60.0,
+                        17.0,
+                        0.0,
+                        PI,
+                        30
+                    ) + line(-60.0, 80.0, -60.0, -80.0) + arc(0.0, -80.0, 60.0, 17.0, PI, 2 * PI),
+                    h,
+                    0.05
+                )
             },
             check("star", "polygon 10") { rough(closed(star(5, 0.42), it), it) },
-            check("crossed star", "polygon 10") { h -> rough(closed(polygon(5).let { p -> DoubleArray(10) { i -> p[(i / 2 * 2 % 5) * 2 + i % 2] } }, h), h) },
+            check("crossed star", "polygon 10") { h ->
+                rough(closed(polygon(5).let { p -> DoubleArray(10) { i -> p[(i / 2 * 2 % 5) * 2 + i % 2] } }, h), h)
+            },
             check("six star", "polygon 12", 90) { rough(closed(star(6, 0.55), it), it) },
             check("bubble", "Bubble") { h ->
                 val body = arc(0.0, 0.0, 110.0, 75.0, 2.35, 2 * PI - 0.5)
@@ -144,10 +171,16 @@ class ShapeGuessTest {
             },
             check("cylinder", "Cylinder") { h ->
                 val top = arc(0.0, -80.0, 60.0, 17.0, PI, 2 * PI)
-                rough(top + line(-60.0, -80.0, -60.0, 80.0) + arc(0.0, 80.0, 60.0, 17.0, PI, -PI, 30) + line(60.0, 80.0, 60.0, -80.0), h, 0.05)
+                rough(
+                    top + line(-60.0, -80.0, -60.0, 80.0) + arc(0.0, 80.0, 60.0, 17.0, PI, -PI, 30) + line(60.0, 80.0, 60.0, -80.0),
+                    h,
+                    0.05
+                )
             },
             check("head", "head", 90) { rough(line(-40.0, -40.0, 0.0, 0.0, -40.0, 40.0), it, 3.0) },
-            check("scribble S", "nothing") { rough(arc(0.0, -50.0, 50.0, 50.0, 0.0, -1.5 * PI) + arc(0.0, 50.0, 50.0, 50.0, -PI / 2, 1.5 * PI), it) },
+            check("scribble S", "nothing") {
+                rough(arc(0.0, -50.0, 50.0, 50.0, 0.0, -1.5 * PI) + arc(0.0, 50.0, 50.0, 50.0, -PI / 2, 1.5 * PI), it)
+            },
             check("zigzag", "nothing") { rough(line(-100.0, 0.0, -60.0, 60.0, -20.0, 0.0, 20.0, 60.0, 60.0, 0.0, 100.0, 60.0), it) },
             check("wave", "nothing") { h -> rough(DoubleArray(160) { if (it % 2 == 0) it * 2.0 else 40 * sin(it / 12.0) }, h) }
         )

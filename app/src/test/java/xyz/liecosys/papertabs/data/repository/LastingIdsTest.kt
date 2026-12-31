@@ -19,8 +19,7 @@ import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.LongText
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.knownUuid
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
-import xyz.liecosys.papertabs.ui.board.RestoreChoice
+import xyz.liecosys.papertabs.data.security.BackupCipher
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -28,7 +27,10 @@ import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
+import xyz.liecosys.papertabs.ui.board.RestoreChoice
 import xyz.liecosys.papertabs.ui.editor.NoteEditorViewModel
+import xyz.liecosys.papertabs.ui.editor.deleteLine
+import xyz.liecosys.papertabs.ui.editor.undo
 
 private const val PASSPHRASE = "correct horse battery staple"
 
@@ -117,7 +119,12 @@ class LastingIdsTest {
         val id = noteOf("a", "b")
         val folder = offMain { repo.createFolder("Home") }
         assertNotNull(offMain { dao.getFolderById(folder) }!!.uuid)
-        offMain { app.database.openHelper.writableDatabase.run { execSQL("UPDATE note_lines SET uuid = NULL"); execSQL("UPDATE folders SET uuid = NULL") } }
+        offMain {
+            app.database.openHelper.writableDatabase.run {
+                execSQL("UPDATE note_lines SET uuid = NULL")
+                execSQL("UPDATE folders SET uuid = NULL")
+            }
+        }
         assertTrue(ids(id).all { it == null })
         offMain { repo.fillNewFields() }
         val filled = ids(id)
@@ -157,8 +164,8 @@ class LastingIdsTest {
         assertEquals(before, ids(id))
     }
 
-    private fun backup() = BackupCryptoManager.decryptBackupWithFolders(
-        offMain { BackupCryptoManager.encryptBackup(repo.getAllNotesOnce(), PASSPHRASE, repo.getAllFoldersOnce(), null) }, PASSPHRASE
+    private fun backup() = BackupCipher.decrypt(
+        offMain { BackupCipher.encrypt(repo.getAllNotesOnce(), PASSPHRASE, repo.getAllFoldersOnce(), null) }, PASSPHRASE
     )
 
     @Test

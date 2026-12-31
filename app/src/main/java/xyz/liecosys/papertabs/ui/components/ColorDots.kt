@@ -62,7 +62,8 @@ internal fun ColorDots(
                 ColorDot(
                     color = swatch.color,
                     isChosen = chosen,
-                    modifier = if (isChosen != null) Modifier.paperSelected(chosen, name) else Modifier.semantics { contentDescription = action },
+                    modifier =
+                        if (isChosen != null) Modifier.paperSelected(chosen, name) else Modifier.semantics { contentDescription = action },
                     role = if (isChosen != null) Role.RadioButton else Role.Button,
                     onLongClick = { held = swatch.label }
                 ) { onChoose(swatch) }
@@ -107,6 +108,8 @@ internal fun RowScope.ColorDot(
             },
         contentAlignment = Alignment.Center
     ) {
-        if (isChosen) MorphIcon(PaperIcons.MorphCheck, contentDescription = null, tint = tick, modifier = Modifier.size(PaperTokens.IconSmall))
+        if (isChosen) {
+            MorphIcon(PaperIcons.MorphCheck, contentDescription = null, tint = tick, modifier = Modifier.size(PaperTokens.IconSmall))
+        }
     }
 }

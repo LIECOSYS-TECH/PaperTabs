@@ -1,8 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.components.PlainProblem
-import xyz.liecosys.papertabs.data.cleanText
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -11,6 +9,9 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.cleanLine
+import xyz.liecosys.papertabs.data.cleanText
+import xyz.liecosys.papertabs.ui.components.PlainProblem
 
 private const val MAX_FILE_BYTES = 512 * 1024
 
@@ -34,6 +35,8 @@ internal fun readTextFile(context: Context, uri: Uri): Result<TextFile> {
     }.recoverCatching { throw PlainProblem(context.getString(R.string.file_unreadable), it) }
 }
 
+private const val MOST_NAME = 200
+
 internal fun resolveBoardImportName(context: Context, uri: Uri): String {
     runCatching {
         context.contentResolver.query(
@@ -43,14 +46,14 @@ internal fun resolveBoardImportName(context: Context, uri: Uri): String {
             null,
             null
         )?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0) {
-                val name = cursor.getString(idx)
-                if (!name.isNullOrBlank()) return name
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val name = cursor.getString(idx)
+                    if (!name.isNullOrBlank()) return cleanLine(name, MOST_NAME)
+                }
             }
         }
-    }
     }
     return uri.lastPathSegment?.substringAfterLast('/') ?: ""
 }

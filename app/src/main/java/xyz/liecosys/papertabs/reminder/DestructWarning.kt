@@ -10,11 +10,11 @@ import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.OwnIntents
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteEntity
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.brandColored
 import xyz.liecosys.papertabs.ui.components.momentText
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.widget.PhoneTheme
 
 object DestructWarning {
@@ -22,12 +22,12 @@ object DestructWarning {
         val destructAt = note.destructAt ?: return
         if (!ReminderNotices.canShow(context, ReminderNotices.SELF_DESTRUCT)) return
         ReminderNotices.ensureChannels(context)
-        FontStyleStore.init(context)
+        AppSettings.init(context)
 
         val title = when {
-            note.isLocked && FontStyleStore.hideLockedTitles.value -> context.getString(R.string.private_note)
+            note.isLocked && AppSettings.hideLockedTitles.value -> context.getString(R.string.private_note)
             note.isLocked -> context.getString(R.string.destruct_notice_locked)
-            FontStyleStore.appLockEnabled.value -> context.getString(R.string.destruct_notice_any)
+            AppSettings.appLockEnabled.value -> context.getString(R.string.destruct_notice_any)
             else -> context.getString(
                 R.string.destruct_notice_named,
                 note.title.trim().ifEmpty { context.getString(R.string.app_name) }
@@ -64,8 +64,8 @@ object DestructWarning {
     }
 
     fun sayDeleted(context: Context, noteId: Long, destructAt: Long) {
-        FontStyleStore.init(context)
-        if (!FontStyleStore.tellsAfterDestruct.value) return
+        AppSettings.init(context)
+        if (!AppSettings.tellsAfterDestruct.value) return
         if (!ReminderNotices.canShow(context, ReminderNotices.SELF_DESTRUCT)) return
         ReminderNotices.ensureChannels(context)
         ReminderNotices.showDestruct(

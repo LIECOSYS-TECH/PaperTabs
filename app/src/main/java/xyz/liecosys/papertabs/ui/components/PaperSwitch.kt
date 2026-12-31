@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -15,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
@@ -24,6 +27,7 @@ fun PaperSwitchRow(
     checked: Boolean,
     modifier: Modifier = Modifier,
     about: String? = null,
+    space: Dp = 0.dp,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val feel = rememberFeel()
@@ -34,7 +38,8 @@ fun PaperSwitchRow(
             .toggleable(value = checked, role = Role.Switch) {
                 onCheckedChange(it)
                 feel.toggle(it)
-            },
+            }
+            .padding(vertical = space),
         horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space3),
         verticalAlignment = Alignment.CenterVertically
     ) {

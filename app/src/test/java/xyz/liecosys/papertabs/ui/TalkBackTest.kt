@@ -1,6 +1,5 @@
 package xyz.liecosys.papertabs.ui
 
-import xyz.liecosys.papertabs.support.waitFor
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -39,11 +38,15 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.ui.board.MainBoardScreen
 import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
@@ -54,7 +57,6 @@ import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.timeToTap
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -87,7 +89,15 @@ class TalkBackTest {
         val id = app.repository.createNewNote()
         app.repository.saveNote(
             id, title, "#CBE1F5",
-            listOf(NoteLineEntity(noteId = id, text = "milk", isChecklist = true, isChecked = isChecked, lineType = NoteLineEntity.TYPE_CHECKBOX))
+            listOf(
+                NoteLineEntity(
+                    noteId = id,
+                    text = "milk",
+                    isChecklist = true,
+                    isChecked = isChecked,
+                    lineType = NoteLineEntity.TYPE_CHECKBOX
+                )
+            )
         )
         id
     }
@@ -119,7 +129,7 @@ class TalkBackTest {
     @Test
     fun aCardMovesWithoutDragging() {
         listOf("One", "Two", "Three").forEach { note(it, isChecked = false) }
-        FontStyleStore.setBoardSort(app, "MANUAL")
+        AppSettings.setBoardSort(app, "MANUAL")
         val model = board(3)
         fun order() = model.uiState.value.notes.map { it.note.title }
         val before = order()
@@ -127,7 +137,9 @@ class TalkBackTest {
         assertEquals(setOf("Move up"), moves(before.last()).keys)
         rule.runOnIdle { moves(before.first()).getValue("Move down").action() }
         rule.waitFor(20_000) { order() == listOf(before[1], before[0], before[2]) }
-        rule.waitFor(20_000) { offMain { app.repository.getAllNotesOnce() }.map { it.note.title } == listOf(before[1], before[0], before[2]) }
+        rule.waitFor(20_000) {
+            offMain { app.repository.getAllNotesOnce() }.map { it.note.title } == listOf(before[1], before[0], before[2])
+        }
     }
 
     @Test
@@ -153,7 +165,11 @@ class TalkBackTest {
                 PaperSheetProvider {
                     Text("Behind")
                     if (isOpen) {
-                        PaperAlertDialog(onDismissRequest = { isOpen = false }, confirmButton = { Text("Yes") }, title = { Text("Question") })
+                        PaperAlertDialog(
+                            onDismissRequest = { isOpen = false },
+                            confirmButton = { Text("Yes") },
+                            title = { Text("Question") }
+                        )
                     }
                 }
             }

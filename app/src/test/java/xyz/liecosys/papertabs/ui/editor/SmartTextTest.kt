@@ -3,6 +3,7 @@ package xyz.liecosys.papertabs.ui.editor
 import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmartTextTest {
@@ -45,5 +46,40 @@ class SmartTextTest {
         val found = findMatches("Milk", listOf(1L to "buy milk, MILK", 2L to "bread"), "milk")
         assertEquals(listOf(FindMatch(null, 0, 4), FindMatch(1L, 4, 8), FindMatch(1L, 10, 14)), found)
         assertEquals(emptyList<FindMatch>(), findMatches("Milk", emptyList(), ""))
+    }
+
+    private fun quick(name: String, text: String): List<SmartSpan> {
+        val started = System.nanoTime()
+        val found = spans(text)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertTrue("$name took $ms ms", ms < 1_500)
+        return found
+    }
+
+    @Test
+    fun aLongUnbrokenLineDoesNotFreeze() {
+        val random = java.util.Random(7)
+        val signs = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        val key = String(CharArray(100_000) { signs[random.nextInt(signs.length)] })
+        assertTrue(quick("no @", key).isEmpty())
+        assertTrue(quick("@ at the end", "$key@").isEmpty())
+        assertEquals(1, quick("long address", "$key@example.com").size)
+        assertTrue(quick("many @", "a1@".repeat(33_000)).isEmpty())
+        assertEquals(12_500, quick("many addresses", "a1@b.co ".repeat(12_500)).size)
+        assertTrue(quick("only digits", "1".repeat(100_000)).isEmpty())
+        quick("dots", "a.".repeat(50_000))
+        quick("dots after @", "a@" + "b.".repeat(50_000))
+        quick("dashes", "a-1/".repeat(25_000))
+        quick("spaces after a date", "12 March" + " ".repeat(99_000))
+        val link = quick("brackets", "https://example.com/a" + ")".repeat(99_000)).single()
+        assertEquals("https://example.com/a", link.text)
+    }
+
+    @Test
+    fun addressesAreFoundBesideOtherSigns() {
+        assertEquals(listOf("a@b.co"), spans("\uD83D\uDE00a@b.co").map { it.text })
+        assertEquals(listOf("a@b.co"), spans("a@b.co@c.de").map { it.text })
+        assertEquals(listOf("tëst.1+x@bücher.example", "z@y.org"), spans("(tëst.1+x@bücher.example), z@y.org.").map { it.text })
+        assertEquals("https://e.com/(a)", spans("https://e.com/(a))").first().text)
     }
 }

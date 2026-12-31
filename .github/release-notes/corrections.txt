@@ -1,1 +1,2 @@
 Every drawing you get is checked before you see its. => Every drawing you get is checked before you see it.
+steadier lines, erasing whole lines, and undo by tapping => steadier lines and undo by tapping

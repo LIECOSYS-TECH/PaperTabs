@@ -33,8 +33,19 @@ class SketchTest {
     private val red = 0xFFD93025.toInt()
     private val blue = 0xFF0B57D0.toInt()
 
-    private fun box(id: Long, x: Double, y: Double, wide: Double, tall: Double, fill: Int = 0, label: String = "", dash: Dash = Dash.Solid) = Shape(
-        id, Form.Polygon, x, y, wide / 2, 0.0, 0.0, tall / 2, doubleArrayOf(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0), BLACK_INK, 3.0, fill,
+    private fun box(
+        id: Long,
+        x: Double,
+        y: Double,
+        wide: Double,
+        tall: Double,
+        fill: Int = 0,
+        label: String = "",
+        dash: Dash = Dash.Solid
+    ) = Shape(
+        id, Form.Polygon, x, y, wide / 2, 0.0, 0.0, tall / 2, doubleArrayOf(
+            -1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0
+        ), BLACK_INK, 3.0, fill,
         dash = dash, label = label, labelSize = 18.0
     )
 
@@ -70,7 +81,13 @@ class SketchTest {
             SketchText.measured(app, Words(12, 350.0, 300.0, "Deep zoom works\nsecond line", 20.0, BLACK_INK, 200.0, 0.0), 200.0),
             SketchText.measured(app, Words(13, 350.0, 360.0, "Party \uD83C\uDF89", 20.0, BLACK_INK, 200.0, 0.0), 200.0),
             Photo(14, 440.0, 20.0, 100.0, 60.0, photo()),
-            Ink(15, BLACK_INK, 16.0, false, doubleArrayOf(20.0, 500.0, 320.0, 500.0)).rubbed(listOf(Rub(doubleArrayOf(150.0, 480.0, 190.0, 494.0), 14.0)))
+            Ink(
+                15,
+                BLACK_INK,
+                16.0,
+                false,
+                doubleArrayOf(20.0, 500.0, 320.0, 500.0)
+            ).rubbed(listOf(Rub(doubleArrayOf(150.0, 480.0, 190.0, 494.0), 14.0)))
         )
         return Sketch(SketchEdits.settled(items), listOf(Spot(1.0, 2.0, 30.0, 1)), Paper.Squares)
     }
@@ -147,8 +164,14 @@ class SketchTest {
         assertEquals(Color.WHITE, near.getPixel(100, 90))
         assertEquals(blue, near.getPixel(100, 110))
         val middle = word.bounds
-        val stem = (0 until 400).map { middle.left + middle.width * it / 400 }.first { drawn(items, SketchView(it, middle.centerY, 50.0), 20).getPixel(10, 10) == BLACK_INK }
-        assertEquals("a letter from very near", BLACK_INK, drawn(items, SketchView(stem + 0.5, middle.centerY, 5_000.0), 20).getPixel(10, 10))
+        val stem = (0 until 400).map { middle.left + middle.width * it / 400 }.first {
+            drawn(items, SketchView(it, middle.centerY, 50.0), 20).getPixel(10, 10) == BLACK_INK
+        }
+        assertEquals(
+            "a letter from very near",
+            BLACK_INK,
+            drawn(items, SketchView(stem + 0.5, middle.centerY, 5_000.0), 20).getPixel(10, 10)
+        )
     }
 
     @Test
@@ -169,8 +192,44 @@ class SketchTest {
     }
 
     @Test
+    fun aTripToASpotIsSmoothAndShowsBothEndsOnTheWay() {
+        val wide = 720.0
+        val tall = 1_500.0
+        val from = SketchView(0.0, 0.0, 2.0)
+        val far = SketchView(9_000.0, -4_000.0, 6.0)
+        val trip = from.tour(far, wide, tall)
+        assertEquals(from, trip.at(0.0))
+        assertEquals(far, trip.at(1.0))
+        assertTrue("${trip.lasts}", trip.lasts in 2_000..3_500)
+        val steps = (0..200).map { trip.at(it / 200.0) }
+        val widest = steps.minBy { it.scale }.shown(wide, tall)
+        assertTrue(
+            "start and goal both fit",
+            widest.grown(widest.width * 0.02).holds(far.shown(wide, tall)) ||
+                widest.width * 1.6 >= from.shown(wide, tall).joined(far.shown(wide, tall)).width
+        )
+        steps.zipWithNext { a, b ->
+            assertTrue(
+                "no jump",
+                kotlin.math.hypot(b.x - a.x, b.y - a.y) * minOf(a.scale, b.scale) < wide * 0.08 && b.scale / a.scale in 0.85..1.18
+            )
+        }
+        assertTrue("a soft start", steps[4].scale / from.scale > 0.98)
+        val near = from.tour(SketchView(60.0, 40.0, 4.0), wide, tall)
+        assertTrue("${near.lasts}", near.lasts in 1_450..2_000)
+        assertTrue("never out first", (0..50).all { near.at(it / 50.0).scale >= 2.0 - 1e-9 })
+        assertEquals(4_390, from.tour(SketchView(1e6, 1e6, 90_000.0), wide, tall).lasts)
+    }
+
+    @Test
     fun arrowsFollowTheirShapesAndLetGoWhenOneIsDeleted() {
-        val items = SketchEdits.settled(listOf(box(1, 0.0, 0.0, 100.0, 60.0), box(2, 400.0, 0.0, 100.0, 60.0), Arrow(3, 0.0, 0.0, 9.0, 9.0, 0.0, false, true, red, 2.0, from = 1, to = 2)))
+        val items = SketchEdits.settled(
+            listOf(
+                box(1, 0.0, 0.0, 100.0, 60.0),
+                box(2, 400.0, 0.0, 100.0, 60.0),
+                Arrow(3, 0.0, 0.0, 9.0, 9.0, 0.0, false, true, red, 2.0, from = 1, to = 2)
+            )
+        )
         val before = items[2] as Arrow
         assertTrue(before.x1 in 50.0..56.0 && before.x2 in 344.0..350.0)
         val moved = SketchEdits.changed(items, setOf(2L), Change.move(0.0, 400.0))[2] as Arrow
@@ -193,20 +252,31 @@ class SketchTest {
         assertEquals(red, seen.getPixel(100, 104))
         assertFalse(SketchEdits.isRubbedOut(half))
         assertTrue(SketchEdits.isRubbedOut(line.rubbed(listOf(Rub(doubleArrayOf(-10.0, 0.0, 110.0, 0.0), 14.0)))))
-        assertTrue(SketchEdits.isRubbedOut(line.rubbed(listOf(Rub(doubleArrayOf(-10.0, 3.0, 110.0, 3.0), 9.0), Rub(doubleArrayOf(-10.0, -3.0, 110.0, -3.0), 9.0)))))
+        assertTrue(
+            SketchEdits.isRubbedOut(
+                line.rubbed(listOf(Rub(doubleArrayOf(-10.0, 3.0, 110.0, 3.0), 9.0), Rub(doubleArrayOf(-10.0, -3.0, 110.0, -3.0), 9.0)))
+            )
+        )
         val moved = half.changed(Change.move(300.0, 0.0))
         assertEquals("the hole moves with the line", Color.WHITE, drawn(listOf(moved), SketchView(350.0, 0.0, 2.0)).getPixel(100, 93))
     }
 
     @Test
     fun tapsAndLassoFindTheRightThings() {
-        val items = listOf(box(1, 0.0, 0.0, 200.0, 200.0), box(2, 0.0, 0.0, 40.0, 40.0), Ink(3, red, 4.0, false, doubleArrayOf(300.0, 0.0, 400.0, 0.0)))
+        val items = listOf(
+            box(1, 0.0, 0.0, 200.0, 200.0),
+            box(2, 0.0, 0.0, 40.0, 40.0),
+            Ink(3, red, 4.0, false, doubleArrayOf(300.0, 0.0, 400.0, 0.0))
+        )
         assertEquals(2L, SketchEdits.itemAt(items, 0.0, 0.0, 5.0)!!.id)
         assertEquals(1L, SketchEdits.itemAt(items, 60.0, 60.0, 5.0)!!.id)
         assertEquals(3L, SketchEdits.itemAt(items, 350.0, 6.0, 5.0)!!.id)
         assertNull(SketchEdits.itemAt(items, 350.0, 60.0, 5.0))
         assertEquals(setOf(2L), SketchEdits.inLasso(items, doubleArrayOf(-50.0, -50.0, 50.0, -50.0, 50.0, 50.0, -50.0, 50.0)))
-        assertEquals(setOf(1L, 2L, 3L), SketchEdits.inLasso(items, doubleArrayOf(-150.0, -150.0, 500.0, -150.0, 500.0, 150.0, -150.0, 150.0)))
+        assertEquals(
+            setOf(1L, 2L, 3L),
+            SketchEdits.inLasso(items, doubleArrayOf(-150.0, -150.0, 500.0, -150.0, 500.0, 150.0, -150.0, 150.0))
+        )
     }
 
     @Test
@@ -225,7 +295,9 @@ class SketchTest {
     fun everyFormatIsWritten() {
         val sketch = everything()
         look("all-light.png", SketchExport.write(app, sketch, SketchFormat.Png))
-        ByteArrayOutputStream().also { SketchPicture.drawn(app, sketch, 1_200, isDark = true).compress(Bitmap.CompressFormat.PNG, 100, it) }.let { look("all-dark.png", it.toByteArray()) }
+        ByteArrayOutputStream().also {
+            SketchPicture.drawn(app, sketch, 1_200, isDark = true).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.let { look("all-dark.png", it.toByteArray()) }
         val svg = SketchExport.write(app, sketch, SketchFormat.Svg)
         look("all.svg", svg)
         val text = String(svg)
@@ -238,14 +310,19 @@ class SketchTest {
         page.eraseColor(Color.WHITE)
         SketchExport.page(app, Canvas(page), sketch, frame, 1_400 / frame.width)
         look("all-page.png", ByteArrayOutputStream().also { page.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
-        fun at(x: Double, y: Double) = page.getPixel(((x - frame.left) * 1_400 / frame.width).toInt(), ((y - frame.top) * 1_400 / frame.width).toInt())
+        fun at(x: Double, y: Double) =
+            page.getPixel(((x - frame.left) * 1_400 / frame.width).toInt(), ((y - frame.top) * 1_400 / frame.width).toInt())
         assertEquals(BLACK_INK, at(80.0, 500.0))
         assertEquals("the rubbed part is open", Color.WHITE, at(170.0, 494.0))
     }
 
     @Test
     fun anArrowFromABigShapeStartsAtItsEdgeEvenWhenTheOtherIsNear() {
-        val items = listOf(box(1, 0.0, 0.0, 400.0, 20.0), box(2, 300.0, 0.0, 20.0, 20.0), Arrow(3, 0.0, 0.0, 9.0, 9.0, 0.0, false, true, red, 2.0, from = 1, to = 2))
+        val items = listOf(
+            box(1, 0.0, 0.0, 400.0, 20.0),
+            box(2, 300.0, 0.0, 20.0, 20.0),
+            Arrow(3, 0.0, 0.0, 9.0, 9.0, 0.0, false, true, red, 2.0, from = 1, to = 2)
+        )
         val arrow = SketchEdits.settled(items).last() as Arrow
         assertTrue("${arrow.x1}", arrow.x1 in 200.0..230.0)
         assertTrue("${arrow.x2}", arrow.x2 in 270.0..290.0)

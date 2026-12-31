@@ -26,6 +26,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.sketch.BLACK_INK
 import xyz.liecosys.papertabs.data.sketch.Ink
 import xyz.liecosys.papertabs.data.sketch.Sketch
@@ -37,9 +39,8 @@ import xyz.liecosys.papertabs.support.introWasSeen
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
-import xyz.liecosys.papertabs.ui.board.NotePngShareHelper
+import xyz.liecosys.papertabs.ui.board.NoteSharing
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w424dp-h900dp-xhdpi")
@@ -66,7 +67,7 @@ class DrawingArrivesTest {
 
     @After
     fun forget() {
-        FontStyleStore.setAppLockEnabled(app, false)
+        AppSettings.setAppLockEnabled(app, false)
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()
@@ -74,14 +75,20 @@ class DrawingArrivesTest {
 
     private fun sentOut(): ByteArray {
         val sketch = Sketch(listOf(Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))))
-        offMain { runCatching { NotePngShareHelper.shareDrawingFile(app, StoredSketch(sketch, false, null), null) } }
-        return File(app.cacheDir, "shared_notes").listFiles()!!.single().also { assertEquals("PaperTabs-drawing.ptdraw", it.name) }.readBytes()
+        offMain { runCatching { NoteSharing.shareDrawingFile(app, StoredSketch(sketch, false, null), null) } }
+        return File(app.cacheDir, "shared_notes").listFiles()!!.single().also {
+            assertEquals("PaperTabs-drawing.ptdraw", it.name)
+        }.readBytes()
     }
 
     private fun arrives(action: String, file: ByteArray): Intent {
         shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { file.inputStream() }
         val intent = Intent(action).setClass(app, MainActivity::class.java)
-        return if (action == Intent.ACTION_SEND) intent.setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri) else intent.setDataAndType(uri, "application/octet-stream")
+        return if (action == Intent.ACTION_SEND) intent.setType("application/octet-stream")
+            .putExtra(Intent.EXTRA_STREAM, uri) else intent.setDataAndType(
+                uri,
+                "application/octet-stream"
+            )
     }
 
     private fun shown(text: String) = waitUntil(text, timeoutMs = 60_000, runTimers = true) {
@@ -98,10 +105,15 @@ class DrawingArrivesTest {
             app.recreate()
             shown("Add")
             assertTrue(notes().isEmpty())
-            val add = rule.onNodeWithText("Add").fetchSemanticsNode().let { node -> generateSequence(node) { it.parent }.first { androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config } }
+            val add = rule.onNodeWithText("Add").fetchSemanticsNode().let { node ->
+                generateSequence(node) { it.parent }.first { androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config }
+            }
             val press = add.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!
             rule.runOnUiThread { repeat(3) { press() } }
-            waitUntil("open", runTimers = true) { rule.waitForIdle(); rule.onAllNodesWithContentDescription("Add to note").fetchSemanticsNodes().isNotEmpty() }
+            waitUntil("open", runTimers = true) {
+                rule.waitForIdle()
+                rule.onAllNodesWithContentDescription("Add to note").fetchSemanticsNodes().isNotEmpty()
+            }
             assertEquals(1, notes().size)
             assertEquals(1, notes().single().lines.count { it.picture != null })
             app.recreate()
@@ -123,7 +135,7 @@ class DrawingArrivesTest {
 
     @Test
     fun aLockedAppShowsNothingOfADrawing() {
-        FontStyleStore.setAppLockEnabled(app, true)
+        AppSettings.setAppLockEnabled(app, true)
         AppLockSession.hide()
         ActivityScenario.launch<MainActivity>(arrives(Intent.ACTION_SEND, sentOut())).use {
             repeat(40) {
@@ -151,7 +163,7 @@ class DrawingArrivesTest {
     fun audioThatIsStillBeingAddedIsNotAddedAgainAfterTheAppLocked() {
         val machine = xyz.liecosys.papertabs.support.FakeVoiceMachine.install()
         machine.isFileHeld = true
-        FontStyleStore.setAppLockEnabled(app, true)
+        AppSettings.setAppLockEnabled(app, true)
         val send = Intent(Intent.ACTION_SEND).setClass(app, MainActivity::class.java).setType("audio/mpeg")
             .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://media/song"))
         fun settle() = repeat(40) {

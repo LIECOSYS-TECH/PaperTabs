@@ -22,6 +22,9 @@ import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.repository.DecryptCache
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -30,6 +33,8 @@ import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
+import xyz.liecosys.papertabs.ui.board.canChange
+import xyz.liecosys.papertabs.ui.board.trash
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.security.AppLockSession
@@ -65,7 +70,9 @@ class DamagedNoteTest {
     }
 
     private fun note(title: String) = offMain {
-        app.repository.createNewNote().also { app.repository.saveNote(it, title, "#CBE1F5", listOf(NoteLineEntity(noteId = it, text = "text"))) }
+        app.repository.createNewNote().also {
+            app.repository.saveNote(it, title, "#CBE1F5", listOf(NoteLineEntity(noteId = it, text = "text")))
+        }
     }
 
     private fun damaged(): Long = note("Broken").also {
@@ -89,7 +96,10 @@ class DamagedNoteTest {
         rule.onNodeWithText("Delete note").performClick()
         shown("Delete this note for good?")
         rule.onNodeWithText("Cancel").performClick()
-        waitUntil("asks no more", runTimers = true) { rule.waitForIdle(); rule.onAllNodesWithText("Delete this note for good?").fetchSemanticsNodes().isEmpty() }
+        waitUntil("asks no more", runTimers = true) {
+            rule.waitForIdle()
+            rule.onAllNodesWithText("Delete this note for good?").fetchSemanticsNodes().isEmpty()
+        }
         assertEquals("Broken", offMain { app.repository.getNoteWithLines(id) }!!.note.title)
         rule.onNodeWithText("Delete note").performClick()
         shown("Delete for good")

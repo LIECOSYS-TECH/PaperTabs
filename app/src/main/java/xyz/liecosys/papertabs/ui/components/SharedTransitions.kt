@@ -3,15 +3,6 @@
 
 package xyz.liecosys.papertabs.ui.components
 
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.CompositionLocalProvider
-import xyz.liecosys.papertabs.ui.theme.PaperTokens
-import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.animation.core.LinearEasing
 import android.view.RoundedCorner
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
@@ -21,6 +12,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
@@ -33,15 +25,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -60,6 +59,7 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import kotlin.math.roundToInt
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
 
@@ -148,7 +148,14 @@ private fun presence(visibility: AnimatedVisibilityScope, isPage: Boolean): Stat
 }
 
 @Composable
-fun SharedPage(key: Any, color: Color, source: PageSource, from: Rect? = null, into: () -> Rect? = { null }, content: @Composable () -> Unit) {
+fun SharedPage(
+    key: Any,
+    color: Color,
+    source: PageSource,
+    from: Rect? = null,
+    into: () -> Rect? = { null },
+    content: @Composable () -> Unit
+) {
     val scope = LocalSharedTransitionScope.current
     val visibility = LocalNavVisibilityScope.current
     if (scope == null || visibility == null) {
@@ -166,12 +173,18 @@ fun SharedPage(key: Any, color: Color, source: PageSource, from: Rect? = null, i
                 if (!shared.isMatchFound && from != null && !isLeaving) {
                     val p = open.value.coerceIn(0f, 1f)
                     if (p < 1f) {
-                        shape = PartShape(lerp(from, Rect(Offset.Zero, size), p), PaperTokens.CornerMedium.toPx() * (1f - p) + screenCorner * p)
+                        shape = PartShape(
+                            lerp(from, Rect(Offset.Zero, size), p),
+                            PaperTokens.CornerMedium.toPx() * (1f - p) + screenCorner * p
+                        )
                         clip = true
                     }
                 } else if (!shared.isMatchFound && isLeaving && into() != null) {
                     val p = open.value.coerceIn(0f, 1f)
-                    shape = PartShape(lerp(into() ?: Rect.Zero, Rect(Offset.Zero, size), p), PaperTokens.CornerMedium.toPx() * (1f - p) + screenCorner * p)
+                    shape = PartShape(
+                        lerp(into() ?: Rect.Zero, Rect(Offset.Zero, size), p),
+                        PaperTokens.CornerMedium.toPx() * (1f - p) + screenCorner * p
+                    )
                     clip = true
                     alpha = (p / 0.2f).coerceIn(0f, 1f)
                 } else if (!shared.isMatchFound) {
@@ -210,7 +223,13 @@ fun SharedPage(key: Any, color: Color, source: PageSource, from: Rect? = null, i
                 }
                 .drawBehind { drawRect(lerp(source.color, color, open.value.coerceIn(0f, 1f))) }
                 .keepItsLayout()
-                .graphicsLayer { alpha = if (shared.isMatchFound || (from != null && !isLeaving) || (isLeaving && into() != null)) ((open.value - 0.2f) / 0.45f).coerceIn(0f, 1f) else 1f }
+                .graphicsLayer {
+                    alpha = if (
+                        shared.isMatchFound ||
+                        (from != null && !isLeaving) ||
+                        (isLeaving && into() != null)
+                    ) ((open.value - 0.2f) / 0.45f).coerceIn(0f, 1f) else 1f
+                }
         ) { CompositionLocalProvider(LocalPageOpening provides open) { content() } }
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -66,7 +67,7 @@ private class Marked(
     private val spans: List<SmartSpan>,
     private val marks: List<IntRange>,
     private val current: IntRange?,
-    private val tint: androidx.compose.ui.graphics.Color
+    private val tint: Color
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val shown = base.filter(text).text
@@ -83,12 +84,14 @@ internal fun AnnotatedString.marked(
     spans: List<SmartSpan>,
     marks: List<IntRange>,
     current: IntRange?,
-    tint: androidx.compose.ui.graphics.Color
+    tint: Color
 ): AnnotatedString {
     if (spans.isEmpty() && marks.isEmpty()) return this
     return buildAnnotatedString {
         append(this@marked)
-        spans.filter { it.end <= length }.forEach { addStyle(SpanStyle(color = PaperPalette.LinkInk, textDecoration = TextDecoration.Underline), it.start, it.end) }
+        spans.filter { it.end <= length }.forEach {
+            addStyle(SpanStyle(color = PaperPalette.LinkInk, textDecoration = TextDecoration.Underline), it.start, it.end)
+        }
         marks.filter { it.last < length }.forEach {
             addStyle(SpanStyle(background = tint.copy(alpha = if (it == current) 0.6f else 0.25f)), it.first, it.last + 1)
         }

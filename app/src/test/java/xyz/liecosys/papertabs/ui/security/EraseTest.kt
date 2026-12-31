@@ -1,27 +1,28 @@
 package xyz.liecosys.papertabs.ui.security
 
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onFirst
-import xyz.liecosys.papertabs.support.waitFor
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
@@ -34,14 +35,20 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBiometricManager
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.AppCache
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.moveToTrash
+import xyz.liecosys.papertabs.data.repository.setLocked
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.support.waitUntil
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -61,7 +68,7 @@ class EraseTest {
     @Before
     fun setUp() {
         waitForVault(app)
-        FontStyleStore.setAppLockEnabled(app, false)
+        AppSettings.setAppLockEnabled(app, false)
     }
 
     @After
@@ -85,9 +92,9 @@ class EraseTest {
         assertTrue("a phone with a screen lock always asks", needsVerification())
         phoneHasScreenLock(false)
         assertFalse(needsVerification())
-        FontStyleStore.setAppLockEnabled(app, true)
+        AppSettings.setAppLockEnabled(app, true)
         assertTrue(needsVerification())
-        FontStyleStore.setAppLockEnabled(app, false)
+        AppSettings.setAppLockEnabled(app, false)
         phoneHasScreenLock(true)
         LockedNoteVault.unseal(app)
         offMain {
@@ -136,7 +143,30 @@ class EraseTest {
         val folder = System.getenv("LOOKS") ?: return
         rule.waitForIdle()
         java.io.File(folder, "$name.png").outputStream().use {
-            rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst().captureToImage().asAndroidBitmap().compress(
+                android.graphics.Bitmap.CompressFormat.PNG,
+                100,
+                it
+            )
         }
+    }
+
+    @Test
+    fun clearCacheEmptiesEveryFolderAndroidCountsAndSaysHowMuch() {
+        phoneHasScreenLock(false)
+        val graphics = File(app.createDeviceProtectedStorageContext().codeCacheDir, "com.android.skia.shaders_cache")
+        assertNotEquals(app.codeCacheDir.absolutePath, graphics.parentFile!!.absolutePath)
+        AppCache.folders(app).forEach { folder -> File(folder, "deep/file").apply { parentFile!!.mkdirs() }.writeBytes(ByteArray(100_000)) }
+        graphics.writeBytes(ByteArray(1_000_000))
+        val kept = File(app.filesDir, "kept").apply { writeText("note") }
+        ActivityScenario.launch<ManageSpaceActivity>(Intent(app, ManageSpaceActivity::class.java)).use {
+            waitUntil("page", runTimers = true) { rule.onAllNodesWithText("Clear cache").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Clear cache").performClick()
+            waitUntil("message", runTimers = true) {
+                rule.onAllNodesWithText("Cache cleared, 1.", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            AppCache.folders(app).forEach { assertTrue("$it", it.listFiles().isNullOrEmpty()) }
+        }
+        assertTrue(kept.isFile)
     }
 }

@@ -1,8 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
-import xyz.liecosys.papertabs.quickcapture.writeNoteIntent
-import xyz.liecosys.papertabs.data.voice.lengthText
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,8 +39,10 @@ import kotlinx.coroutines.flow.first
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
+import xyz.liecosys.papertabs.data.voice.lengthText
+import xyz.liecosys.papertabs.quickcapture.writeNoteIntent
 
 private const val MORE_NOTES_ITEM_ID = 0L
 
@@ -54,27 +54,27 @@ class PaperBoardWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appContext = context.applicationContext
         (appContext as? PaperTabsApp)?.removeExpiredNotes()
-        FontStyleStore.init(appContext)
+        AppSettings.init(appContext)
         val appWidgetId = GlanceAppWidgetManager(appContext).getAppWidgetId(id)
         awaitVault(appContext)
         val board = widgetBoardFlow(appContext)
         val first = board.first()
         provideContent {
             EditorWidgetRefresh.Following(appWidgetId)
-            val isLocked by FontStyleStore.appLockEnabled.collectAsState()
+            val isLocked by AppSettings.appLockEnabled.collectAsState()
             val shown by remember { EditorWidgetRefresh.calmWhileEditing(board) }.collectAsState(first)
             val alpha by remember { PaperNoteWidgetPrefs.observeWidgetAlpha(appContext, appWidgetId) }
                 .collectAsState(PaperNoteWidgetPrefs.getWidgetAlpha(appContext, appWidgetId))
             val theme by remember { PaperNoteWidgetPrefs.observeWidgetTheme(appContext, appWidgetId) }
                 .collectAsState(PaperNoteWidgetPrefs.getWidgetTheme(appContext, appWidgetId))
-            val font by FontStyleStore.currentStyle.collectAsState()
+            val font by AppSettings.currentStyle.collectAsState()
             BoardWidgetContent(shown, isLocked, alpha, theme, font.key)
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        val theme = FontStyleStore.themeMode.value
-        val font = FontStyleStore.currentStyle.value.key
+        val theme = AppSettings.themeMode.value
+        val font = AppSettings.currentStyle.value.key
         provideContent { BoardWidgetContent(WidgetPreviews.board(context), false, 1f, theme, font) }
     }
 }

@@ -1,9 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.components.plainError
-import android.content.res.Resources
 import android.content.Context
+import android.content.res.Resources
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +11,9 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.TextLimits
 import xyz.liecosys.papertabs.data.repository.NewNote
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
+import xyz.liecosys.papertabs.data.repository.importNotes
+import xyz.liecosys.papertabs.ui.components.plainError
 import xyz.liecosys.papertabs.ui.editor.parseNote
 
 internal class FileProblem(val name: String, val reason: String)
@@ -38,7 +40,7 @@ internal class FileImport(
                     if (parsed.isCut) problems += FileProblem(file.name, text(R.string.file_cut))
                     NewNote(
                         title = parsed.title,
-                        lines = parsed.lines.map { NoteRepository.QuickCaptureLineInput(it.text, it.lineType, it.isChecked) }
+                        lines = parsed.lines.map { QuickCaptureLineInput(it.text, it.lineType, it.isChecked) }
                     )
                 }.getOrElse { failure ->
                     if (failure is CancellationException) throw failure

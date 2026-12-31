@@ -1,10 +1,11 @@
 package xyz.liecosys.papertabs
 
-import xyz.liecosys.papertabs.support.waitFor
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -17,13 +18,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performTouchInput
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
-import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.introWasSeen
+import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 
 @RunWith(RobolectricTestRunner::class)

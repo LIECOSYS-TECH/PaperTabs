@@ -1,24 +1,20 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.components.binnable
-import xyz.liecosys.papertabs.ui.components.DragBin
-import xyz.liecosys.papertabs.ui.components.rememberFeel
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.padding
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -39,13 +35,17 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.data.local.FolderEntity
+import xyz.liecosys.papertabs.ui.components.DragBin
 import xyz.liecosys.papertabs.ui.components.awaitHold
+import xyz.liecosys.papertabs.ui.components.binnable
+import xyz.liecosys.papertabs.ui.components.rememberFeel
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 
 private const val STORED_WITHIN_MS = 2_500L
@@ -179,40 +179,40 @@ internal fun FolderRows(
             val folder = entry.folder
             val index = ids.indexOf(folder.id)
             key(folder.id) {
-            AnimatedVisibility(
-                visibleState = entry.isThere,
-                modifier = Modifier.zIndex(if (order.movingId == folder.id) 1f else 0f),
-                enter = expandVertically(PaperMotion.list()) + fadeIn(PaperMotion.fade()),
-                exit = shrinkVertically(PaperMotion.list()) + fadeOut(PaperMotion.fade())
-            ) {
-                val isMoving = order.movingId == folder.id
-                val shift by animateFloatAsState(
-                    targetValue = order.shiftOf(folder.id),
-                    animationSpec = if (order.movingId == null) snap() else PaperMotion.move(),
-                    label = "rowShift"
-                )
-                val scale by animateFloatAsState(if (isMoving && order.isHeld) 1.03f else 1f, PaperMotion.move(), label = "rowScale")
-                Box(
-                    modifier = Modifier
-                        .padding(top = if (folder.id == rows.first().folder.id) 0.dp else gap)
-                        .onSizeChanged { heights[folder.id] = it.height }
-                        .graphicsLayer {
-                            translationY = if (isMoving) order.offset else if (order.movingId != null) shift else 0f
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .binnable("folder:${folder.id}")
+                AnimatedVisibility(
+                    visibleState = entry.isThere,
+                    modifier = Modifier.zIndex(if (order.movingId == folder.id) 1f else 0f),
+                    enter = expandVertically(PaperMotion.list()) + fadeIn(PaperMotion.fade()),
+                    exit = shrinkVertically(PaperMotion.list()) + fadeOut(PaperMotion.fade())
                 ) {
-                    row(
-                        folder,
-                        RowMoves(
-                            hold = Modifier.holdToMove(folder.id, order, { binned(folder.id) }) { heldStill(folder.id) },
-                            up = { order.step(folder.id, -1) }.takeIf { index > 0 },
-                            down = { order.step(folder.id, 1) }.takeIf { index in 0 until folders.lastIndex }
-                        )
+                    val isMoving = order.movingId == folder.id
+                    val shift by animateFloatAsState(
+                        targetValue = order.shiftOf(folder.id),
+                        animationSpec = if (order.movingId == null) snap() else PaperMotion.move(),
+                        label = "rowShift"
                     )
+                    val scale by animateFloatAsState(if (isMoving && order.isHeld) 1.03f else 1f, PaperMotion.move(), label = "rowScale")
+                    Box(
+                        modifier = Modifier
+                            .padding(top = if (folder.id == rows.first().folder.id) 0.dp else gap)
+                            .onSizeChanged { heights[folder.id] = it.height }
+                            .graphicsLayer {
+                                translationY = if (isMoving) order.offset else if (order.movingId != null) shift else 0f
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .binnable("folder:${folder.id}")
+                    ) {
+                        row(
+                            folder,
+                            RowMoves(
+                                hold = Modifier.holdToMove(folder.id, order, { binned(folder.id) }) { heldStill(folder.id) },
+                                up = { order.step(folder.id, -1) }.takeIf { index > 0 },
+                                down = { order.step(folder.id, 1) }.takeIf { index in 0 until folders.lastIndex }
+                            )
+                        )
+                    }
                 }
-            }
             }
         }
     }

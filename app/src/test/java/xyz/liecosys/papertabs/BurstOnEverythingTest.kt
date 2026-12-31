@@ -1,15 +1,15 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs
 
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -27,6 +27,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -34,9 +38,7 @@ import xyz.liecosys.papertabs.support.introWasSeen
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
 @Implements(android.widget.Magnifier::class)
 class NoMagnifier {
@@ -76,8 +78,8 @@ class BurstOnEverythingTest {
 
     @After
     fun forget() {
-        FontStyleStore.setStyle(app, PaperFontStyle.COMIC_NEUE)
-        FontStyleStore.setThemeMode(app, ThemeMode.SYSTEM)
+        AppSettings.setStyle(app, PaperFontStyle.COMIC_NEUE)
+        AppSettings.setThemeMode(app, ThemeMode.SYSTEM)
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()
@@ -85,15 +87,22 @@ class BurstOnEverythingTest {
 
     private fun note(title: String) = offMain {
         app.repository.createNewNote().also { id ->
-            app.repository.saveNote(id, title, "#CBE1F5", List(4) { NoteLineEntity(noteId = id, text = "$title $it", isChecklist = true, lineType = NoteLineEntity.TYPE_CHECKBOX) })
+            app.repository.saveNote(
+                id,
+                title,
+                "#CBE1F5",
+                List(4) { NoteLineEntity(noteId = id, text = "$title $it", isChecklist = true, lineType = NoteLineEntity.TYPE_CHECKBOX) }
+            )
         }
     }
 
     private fun burst(seed: Int, places: Int) {
         val random = Random(seed)
         repeat(places) {
-            val targets = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.width > 0f && it.height > 0f }
-            val at = targets.ifEmpty { null }?.random(random)?.center ?: Offset(random.nextInt(800).toFloat(), random.nextInt(1700).toFloat())
+            val targets = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+                .filter { it.width > 0f && it.height > 0f }
+            val at = targets.ifEmpty { null }?.random(random)?.center
+                ?: Offset(random.nextInt(800).toFloat(), random.nextInt(1700).toFloat())
             val root = rule.onAllNodes(isRoot())[0]
             repeat(1 + random.nextInt(5)) {
                 root.performTouchInput { click(at) }

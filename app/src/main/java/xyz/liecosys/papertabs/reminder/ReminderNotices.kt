@@ -72,6 +72,20 @@ object ReminderNotices {
     fun showDestruct(context: Context, noteId: Long, notification: Notification) =
         manager(context).notify(TAG_DESTRUCT, idFor(noteId), notification)
 
+    fun hideText(context: Context) = runCatching {
+        manager(context).activeNotifications.forEach { shown ->
+            if (shown.tag != TAG_REMINDER && (shown.tag != TAG_DESTRUCT || shown.notification.publicVersion == null)) return@forEach
+            val isReminder = shown.tag == TAG_REMINDER
+            val builder = Notification.Builder.recoverBuilder(context, shown.notification).setStyle(null).setOnlyAlertOnce(true)
+                .setContentTitle(context.getString(if (isReminder) R.string.reminder_notice else R.string.destruct_notice_any))
+            if (isReminder) builder.setContentText(context.getString(R.string.reminder_notice_open))
+            val plain = builder.build()
+            plain.extras.remove(Notification.EXTRA_BIG_TEXT)
+            plain.extras.remove(Notification.EXTRA_TITLE_BIG)
+            manager(context).notify(shown.tag, shown.id, plain)
+        }
+    }
+
     fun cancelReminder(context: Context, noteId: Long) = manager(context).cancel(TAG_REMINDER, idFor(noteId))
 
     fun cancelDestruct(context: Context, noteId: Long) = manager(context).cancel(TAG_DESTRUCT, idFor(noteId))

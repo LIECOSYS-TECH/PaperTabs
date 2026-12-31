@@ -1,5 +1,6 @@
 package xyz.liecosys.papertabs.data.local
 
+import android.app.Application
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -10,7 +11,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import android.app.Application
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
@@ -32,7 +32,9 @@ class MigrationTest {
             )
         }
         helper.runMigrationsAndValidate("old.db", 4, true).use { db ->
-            db.query("SELECT title, folderId, reminderAt, uuid, snoozeUntil, trashedFolderName, placedAt, updatedAt FROM notes WHERE id = 7").use {
+            db.query(
+                "SELECT title, folderId, reminderAt, uuid, snoozeUntil, trashedFolderName, placedAt, updatedAt FROM notes WHERE id = 7"
+            ).use {
                 assertTrue(it.moveToFirst())
                 assertEquals("PTV3:title", it.getString(0))
                 assertEquals(3L, it.getLong(1))

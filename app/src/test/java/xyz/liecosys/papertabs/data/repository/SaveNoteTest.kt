@@ -21,13 +21,11 @@ import xyz.liecosys.papertabs.data.LongText
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
-import xyz.liecosys.papertabs.data.security.VaultInitState
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
-import xyz.liecosys.papertabs.support.waitUntil
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -181,5 +179,40 @@ class SaveNoteTest {
         assertNotNull(first)
         offMain { app.repository.fillNewFields() }
         assertEquals(first, offMain { dao.getNoteWithLines(id) }!!.note.uuid)
+    }
+
+    private fun seen(lines: List<NoteLineEntity>) = lines.map { NoteRepository.SeenLine(it.id, it.text, it.isChecked, it.picture) }
+
+    @Test
+    fun aSaveKeepsWhatTheEditorNeverSaw() {
+        val id = noteOf(3)
+        val known = read(id)
+        offMain {
+            app.repository.saveNote(id, "Title", color, known.take(1) + NoteLineEntity(noteId = id, text = "from outside") + known.drop(1))
+        }
+        var saw = 0
+        val ids = offMain {
+            app.repository.saveNote(
+                id,
+                "Title",
+                color,
+                listOf(known[0], known[2].copy(text = "typed")),
+                seen = seen(known),
+                onUnseen = { saw++ }
+            )
+        }
+        assertEquals(listOf("line 0", "from outside", "typed"), read(id).map { it.text })
+        assertEquals(listOf(known[0].id, known[2].id), ids)
+        assertEquals(1, saw)
+    }
+
+    @Test
+    fun aSaveKeepsATickFromTheWidget() {
+        val id = offMain { app.repository.createNewNote() }
+        save(id, List(2) { NoteLineEntity(noteId = id, text = "item $it", isChecklist = true, lineType = NoteLineEntity.TYPE_CHECKBOX) })
+        val known = read(id)
+        offMain { app.repository.setWidgetLineChecked(id, known[0].id, true) }
+        offMain { app.repository.saveNote(id, "Title", color, listOf(known[0], known[1].copy(isChecked = true)), seen = seen(known)) }
+        assertEquals(listOf(true, true), read(id).map { it.isChecked })
     }
 }

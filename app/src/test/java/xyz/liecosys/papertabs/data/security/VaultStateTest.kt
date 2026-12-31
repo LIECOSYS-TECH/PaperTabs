@@ -4,6 +4,10 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.test.core.app.ApplicationProvider
+import java.io.IOException
+import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,16 +20,15 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.setLocked
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
-import java.io.IOException
-import java.security.KeyStoreException
-import java.security.UnrecoverableKeyException
-import javax.crypto.AEADBadTagException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])

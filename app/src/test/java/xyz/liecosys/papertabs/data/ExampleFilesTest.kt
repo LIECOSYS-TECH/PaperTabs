@@ -17,13 +17,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureStore
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.data.security.BackupCipher
+import xyz.liecosys.papertabs.data.security.BackupJson
 import xyz.liecosys.papertabs.data.sketch.Dash
 import xyz.liecosys.papertabs.data.sketch.Fill
 import xyz.liecosys.papertabs.data.sketch.Form
 import xyz.liecosys.papertabs.data.sketch.Ink
 import xyz.liecosys.papertabs.data.sketch.Paper
 import xyz.liecosys.papertabs.data.sketch.Shape
+import xyz.liecosys.papertabs.data.sketch.Side
 import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchFile
 import xyz.liecosys.papertabs.data.sketch.SketchShare
@@ -42,6 +44,7 @@ class ExampleFilesTest {
         "backup-v8.ptabs" to "3e64ccaca19fef3e515fda01db5aeae6be6360f6eef852623174a374712b4a3e",
         "drawing-1.ptb" to "3e248ed78e5e47b96a52b6e2abed4e227edde569cd8752ba27af71652c9f26a0",
         "drawing-2.ptb" to "48c54859524829e355126a4284c8d27d0a0480eb74031d9e472dbb1e6007d3e1",
+        "drawing-3-more.ptb" to "196cafbc27af04ec80d163d3f74f0da7d77b6cc1c999473538d6e08e09915e03",
         "drawing-3.ptb" to "3c1e492da3cf72a696194d0fe88a1ec21ea49efdb75a7c111ea216b1a91abc3a",
         "drawing-locked.ptdraw" to "fe15016a50e05225500966e742ca9d08c262c9055452a972ef470d8a3d4abca5",
         "drawing-open.ptdraw" to "314e0d030d45b39d5148f7ff9c6f0c5fb0b21f98835562ad665ca61d1ff60f45"
@@ -67,7 +70,7 @@ class ExampleFilesTest {
     private fun assertOpens(version: Int) {
         val bytes = file("backup-v$version.ptabs")
         val from = bytes.inputStream()
-        val backup = BackupCryptoManager.decryptBackupWithFolders(checkNotNull(BackupCryptoManager.readHead(from)), "correct horse battery staple")
+        val backup = BackupCipher.decrypt(checkNotNull(BackupCipher.readHead(from)), "correct horse battery staple")
         backup.pictures.forEach { store.put(it.blob, from, it.size, it.sha256) }
         assertEquals(version, backup.version)
         val note = backup.notes.single()
@@ -86,15 +89,17 @@ class ExampleFilesTest {
 
     @Test
     fun noExampleWasEverReplacedOrForgotten() {
-        val now = folder.listFiles().orEmpty().associate { it.name to PictureStore.hex(MessageDigest.getInstance("SHA-256").digest(it.readBytes())) }
+        val now = folder.listFiles().orEmpty().associate {
+            it.name to PictureStore.hex(MessageDigest.getInstance("SHA-256").digest(it.readBytes()))
+        }
         assertEquals(sums, now.toSortedMap())
-        (5..BackupCryptoManager.CURRENT_VERSION).forEach { assertTrue("backup $it", "backup-v$it.ptabs" in now) }
+        (5..BackupJson.CURRENT_VERSION).forEach { assertTrue("backup $it", "backup-v$it.ptabs" in now) }
         val newest = SketchFile.write(Sketch(board = 0xFF000000.toInt()))[3] - '0'.code
         (1..newest).forEach { assertTrue("drawing $it", "drawing-$it.ptb" in now) }
     }
 
     @Test
-    fun everyBackupSinceVersionFiveOpens() = (5..BackupCryptoManager.CURRENT_VERSION).forEach(::assertOpens)
+    fun everyBackupSinceVersionFiveOpens() = (5..BackupJson.CURRENT_VERSION).forEach(::assertOpens)
 
     @Test
     fun everyDrawingOpens() {
@@ -102,6 +107,22 @@ class ExampleFilesTest {
         assertWhole(SketchFile.read(file("drawing-2.ptb")), isNew = true)
         assertWhole(SketchFile.read(file("drawing-3.ptb")), isNew = true)
         assertEquals(Paper.Squares, SketchFile.read(file("drawing-1.ptb")).sketch.paper)
+    }
+
+    @Test
+    fun lockedGroupedTurnedAndNamedThingsOpen() {
+        val bytes = file("drawing-3-more.ptb")
+        val stored = SketchFile.read(bytes)
+        assertFalse(stored.isPartial)
+        val (line, shape, words) = stored.sketch.items.map { it.extra }
+        assertTrue(line.isLocked)
+        assertEquals(listOf(7L, 7L), listOf(shape.group, words.group))
+        assertEquals(
+            listOf(0.5, 200, true, true, true, Side.End, "comic"),
+            listOf(words.angle, words.strength, words.isBold, words.isWrapped, words.isMirrored, words.side, words.font)
+        )
+        assertEquals(listOf("", "Kitchen"), stored.sketch.spots.map { it.name })
+        assertArrayEquals(bytes, SketchFile.write(stored.sketch))
     }
 
     @Test

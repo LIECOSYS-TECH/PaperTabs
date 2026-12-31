@@ -1,13 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -103,7 +103,13 @@ class PillMotionTest {
     @Test
     fun theButtonHasRoomForItsWholeWord() {
         rule.setContent { PaperTabsTheme { PaperSheetProvider(pill = true) {} } }
-        PaperSonarController.show("Shopping moved to Trash", actionLabel = "Undo", onAction = {}, durationMs = 60_000, morphIcon = PaperIcons.MorphTrashIdle)
+        PaperSonarController.show(
+            "Shopping moved to Trash",
+            actionLabel = "Undo",
+            onAction = {},
+            durationMs = 60_000,
+            morphIcon = PaperIcons.MorphTrashIdle
+        )
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(ARRIVE_MS + 80L)
         val results = mutableListOf<TextLayoutResult>()

@@ -36,12 +36,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h780dp-xhdpi")
@@ -89,7 +89,9 @@ class TiltedWidgetTest {
     }
 
     private fun RemoteViews.builtInTheBackground(host: AppWidgetHostView, size: SizeF): View {
-        val build = RemoteViews::class.java.methods.single { it.name == "applyAsync" && it.parameterTypes.getOrNull(5) == SizeF::class.java && it.parameterCount == 6 }
+        val build = RemoteViews::class.java.methods.single {
+            it.name == "applyAsync" && it.parameterTypes.getOrNull(5) == SizeF::class.java && it.parameterCount == 6
+        }
         val listener = build.parameterTypes[3]
         var built: View? = null
         var failure: Throwable? = null
@@ -112,7 +114,9 @@ class TiltedWidgetTest {
     @Test
     fun paperTapeAndLinesAreTiltedTogetherOnTheHomeScreen() {
         val host = AppWidgetHostView(app)
-        val widget = drawn(listOf(DpSize(180.dp, 200.dp), DpSize(300.dp, 120.dp))).sentToTheLauncher().builtInTheBackground(host, SizeF(180f, 200f))
+        val widget = drawn(
+            listOf(DpSize(180.dp, 200.dp), DpSize(300.dp, 120.dp))
+        ).sentToTheLauncher().builtInTheBackground(host, SizeF(180f, 200f))
         host.addView(widget)
         host.measure(MeasureSpec.makeMeasureSpec(360, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(400, MeasureSpec.EXACTLY))
         host.layout(0, 0, 360, 400)

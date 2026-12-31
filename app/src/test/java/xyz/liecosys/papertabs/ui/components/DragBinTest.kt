@@ -1,11 +1,11 @@
 package xyz.liecosys.papertabs.ui.components
 
 import android.Manifest
-import android.content.Intent
 import android.graphics.Bitmap
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,18 +13,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.runtime.snapshots.Snapshot
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
@@ -39,9 +33,14 @@ import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
-import xyz.liecosys.papertabs.data.voice.lengthText
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.FakeVoiceMachine
 import xyz.liecosys.papertabs.support.forgetDatabase
@@ -51,7 +50,6 @@ import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.widget.openAppIntent
-import xyz.liecosys.papertabs.widget.recordIntent
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h780dp-xhdpi")
@@ -102,18 +100,16 @@ class DragBinTest {
         rule.waitForIdle()
     }
 
-    private fun look(name: String) {
-        val folder = System.getProperty("looks") ?: System.getenv("LOOKS") ?: return
-        repeat(40) { rule.waitForIdle(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20)) }
-        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(folder, "bin-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
     private fun top(label: String) = rule.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot.top
 
     private fun note(title: String, vararg texts: String): Long = offMain {
         app.repository.createNewNote().also { id ->
-            app.repository.saveNote(id, title, "#CBE1F5", texts.mapIndexed { at, text -> NoteLineEntity(noteId = id, text = text, lineOrder = at) })
+            app.repository.saveNote(
+                id,
+                title,
+                "#CBE1F5",
+                texts.mapIndexed { at, text -> NoteLineEntity(noteId = id, text = text, lineOrder = at) }
+            )
         }
     }
 
@@ -250,16 +246,18 @@ class DragBinTest {
     fun aCardGoesToTrashFromAnyOrderAndUndoBringsItBack() {
         note("Zebra", "one")
         note("Apple", "two")
-        FontStyleStore.setBoardSort(app, "TITLE_AZ")
+        AppSettings.setBoardSort(app, "TITLE_AZ")
         ActivityScenario.launch<MainActivity>(openAppIntent(app)).use {
-            shown("cards") { rule.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+            shown("cards") {
+                rule.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true).fetchSemanticsNodes().size == 2
+            }
             carry(handle("Drag to reorder"), bin(), "card")
             shown("in Trash") { offMain { app.repository.getAllNotesOnce() }.count { it.note.deletedAt == null } == 1 }
             shown("undo") { has("Undo") }
             rule.onNodeWithText("Undo").performClick()
             shown("back") { offMain { app.repository.getAllNotesOnce() }.count { it.note.deletedAt == null } == 2 }
         }
-        FontStyleStore.setBoardSort(app, "NEWEST")
+        AppSettings.setBoardSort(app, "NEWEST")
     }
 
     @Test
@@ -271,7 +269,10 @@ class DragBinTest {
             shown("folder") { has("Work") }
             rule.waitForIdle()
             carry(rule.onNodeWithText("Work").fetchSemanticsNode().boundsInRoot.center, bin(), "folder")
-            shown("question") { rule.onAllNodesWithText("Delete", substring = true).fetchSemanticsNodes().isNotEmpty() && rule.onAllNodesWithText("Work", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            shown("question") {
+                rule.onAllNodesWithText("Delete", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodesWithText("Work", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
             assertEquals(1, offMain { app.repository.getAllFoldersOnce() }.size)
         }
     }

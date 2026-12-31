@@ -6,7 +6,6 @@ import org.junit.Test
 import xyz.liecosys.papertabs.data.local.NoteLineEntity.Companion.TYPE_BULLET
 import xyz.liecosys.papertabs.data.local.NoteLineEntity.Companion.TYPE_CHECKBOX
 import xyz.liecosys.papertabs.data.local.NoteLineEntity.Companion.TYPE_NUMBER
-import xyz.liecosys.papertabs.data.local.NoteLineEntity.Companion.TYPE_TEXT
 
 class LineEditsTest {
     private var next = 100L

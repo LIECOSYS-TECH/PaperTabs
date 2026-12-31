@@ -1,10 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.theme
 
-import androidx.annotation.StringRes
-import xyz.liecosys.papertabs.R
 import android.content.Context
 import android.graphics.Typeface
+import androidx.annotation.StringRes
 import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -18,6 +17,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import xyz.liecosys.papertabs.R
 
 enum class PaperFontStyle(
     val key: String,

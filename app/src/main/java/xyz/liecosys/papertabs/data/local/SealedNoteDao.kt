@@ -1,14 +1,18 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.local
 
+import android.database.SQLException
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.data.pictures.PictureLine
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
@@ -55,7 +59,12 @@ internal class SealedNoteDao(
         return NoteDetails(
             note = NoteEntity(isLocked = rows.hasWrappedLines(row.id), createdAt = 0L, updatedAt = 0L, uuid = null),
             lines = rows.lines(row.id).map {
-                LineDetail(it.id, if (PictureLine.blobOf(it.text) == null) NoteLineEntity.TYPE_TEXT else NoteLineEntity.TYPE_PICTURE, isChecklist = false, isChecked = false)
+                LineDetail(
+                    it.id,
+                    if (PictureLine.blobOf(it.text) == null) NoteLineEntity.TYPE_TEXT else NoteLineEntity.TYPE_PICTURE,
+                    isChecklist = false,
+                    isChecked = false
+                )
             },
             isDamaged = true
         )
@@ -77,7 +86,8 @@ internal class SealedNoteDao(
 
     private suspend fun all(vault: NoteCryptoVault) = read(rows.allNotes(), vault)
 
-    private suspend fun some(ids: List<Long>, vault: NoteCryptoVault) = read(ids.distinct().chunked(AT_ONCE).flatMap { rows.notes(it) }, vault)
+    private suspend fun some(ids: List<Long>, vault: NoteCryptoVault) =
+        read(ids.distinct().chunked(AT_ONCE).flatMap { rows.notes(it) }, vault)
 
     private suspend fun one(id: Long, vault: NoteCryptoVault): Read? = rows.note(id)?.let { Read(it, detailsOf(it, vault)) }
 
@@ -127,22 +137,28 @@ internal class SealedNoteDao(
 
     private suspend fun whole(read: Read) = noteOf(read, linesOf(read.row.id, rows.lines(read.row.id), read.details))
 
-    private fun noteOf(read: Read, lines: List<NoteLineEntity>) = NoteWithLines(read.note, lines).also { it.isDamaged = read.details.isDamaged }
+    private fun noteOf(read: Read, lines: List<NoteLineEntity>) =
+        NoteWithLines(read.note, lines).also { it.isDamaged = read.details.isDamaged }
 
-    private suspend fun whole(which: (NoteEntity) -> Boolean, order: Comparator<NoteEntity>? = null): List<NoteWithLines> = inOneGo { vault ->
-        coroutineScope {
-            val found = rows.allNotes()
-            val reading = async(Dispatchers.Default) { read(found, vault).filter { which(it.note) } }
-            val early = if (order == null) null else rows.allLines()
-            val chosen = reading.await()
-            val lines = (early ?: chosen.map { it.row.id }.chunked(AT_ONCE).flatMap { rows.linesOf(it) }).groupBy { it.noteId }
-            val notes = chosen.map { noteOf(it, linesOf(it.row.id, lines[it.row.id].orEmpty(), it.details)) }
-            if (order == null) notes else notes.sortedWith { a, b -> order.compare(a.note, b.note) }
+    private suspend fun whole(which: (NoteEntity) -> Boolean, order: Comparator<NoteEntity>? = null): List<NoteWithLines> =
+        inOneGo { vault ->
+            coroutineScope {
+                val found = rows.allNotes()
+                val reading = async(Dispatchers.Default) { read(found, vault).filter { which(it.note) } }
+                val early = if (order == null) null else rows.allLines()
+                val chosen = reading.await()
+                val lines = (early ?: chosen.map { it.row.id }.chunked(AT_ONCE).flatMap { rows.linesOf(it) }).groupBy { it.noteId }
+                val notes = chosen.map { noteOf(it, linesOf(it.row.id, lines[it.row.id].orEmpty(), it.details)) }
+                if (order == null) notes else notes.sortedWith { a, b -> order.compare(a.note, b.note) }
+            }
         }
-    }
 
     private fun <T> watch(vararg tables: String, read: suspend () -> T): Flow<T> =
-        database.invalidationTracker.createFlow(*tables).map { read() }.flowOn(Dispatchers.IO)
+        database.invalidationTracker.createFlow(*tables).map { read() }.retryWhen { problem, _ ->
+            (problem is SQLException && (problem is SQLiteDatabaseCorruptException || DamagedNotes.isFound.value)).also {
+                if (it) DamagedNotes.isFound.first { isFound -> !isFound }
+            }
+        }.flowOn(Dispatchers.IO)
 
     override fun observeAllNotesWithLines() = watch("notes", "note_lines") { whole({ it.isActive }, BoardOrder) }
 
@@ -156,7 +172,9 @@ internal class SealedNoteDao(
         if (limit < 0) open else open.take(limit)
     }
 
-    override suspend fun countOpenNotes(nowMs: Long) = withReadable { notes -> notes.count { it.isActive && !it.isLocked && it.isLive(nowMs) } }
+    override suspend fun countOpenNotes(nowMs: Long) = withReadable { notes ->
+        notes.count { it.isActive && !it.isLocked && it.isLive(nowMs) }
+    }
 
     private suspend fun written(noteIds: List<Long>, vault: NoteCryptoVault): Map<Long, List<LineDetail>> {
         val filled = noteIds.chunked(AT_ONCE).flatMap { rows.writtenLines(it) }.mapTo(HashSet()) { it.id }
@@ -199,7 +217,9 @@ internal class SealedNoteDao(
     override suspend fun getAllUnlockedNotesWithLinesIncludingTrash() = whole({ !it.isLocked })
 
     override suspend fun getMostRecentNoteWithLines(nowMs: Long): NoteWithLines? = inOneGo { vault ->
-        all(vault).filter { !it.details.isDamaged && it.note.isActive && !it.note.isLocked && it.note.isLive(nowMs) }.maxByOrNull { it.note.updatedAt }
+        all(vault).filter {
+            !it.details.isDamaged && it.note.isActive && !it.note.isLocked && it.note.isLive(nowMs)
+        }.maxByOrNull { it.note.updatedAt }
             ?.let { whole(it) }
     }
 
@@ -207,7 +227,9 @@ internal class SealedNoteDao(
         notes.filter { it.isActive && (it.reminderAt != null || it.snoozeUntil != null) }
     }
 
-    override suspend fun getUpcomingDestructNotes(nowMs: Long) = withAll { notes -> notes.filter { it.destructAt != null && it.destructAt > nowMs } }
+    override suspend fun getUpcomingDestructNotes(nowMs: Long) = withAll { notes ->
+        notes.filter { it.destructAt != null && it.destructAt > nowMs }
+    }
 
     override suspend fun getExpiredDestructNotes(nowMs: Long) = withAll { notes -> notes.filter { !it.isLive(nowMs) } }
 
@@ -236,7 +258,9 @@ internal class SealedNoteDao(
 
     override suspend fun forgetMissingFolders() = inOneGo { vault ->
         val here = rows.folders().mapTo(HashSet()) { it.id }
-        all(vault).filter { !it.details.isDamaged && it.note.folderId != null && it.note.folderId !in here }.forEach { write(it, it.note.copy(folderId = null), vault) }
+        all(vault).filter {
+            !it.details.isDamaged && it.note.folderId != null && it.note.folderId !in here
+        }.forEach { write(it, it.note.copy(folderId = null), vault) }
     }
 
     override suspend fun getNotesInFolders(folderIds: List<Long>) = withAll { notes ->
@@ -260,8 +284,6 @@ internal class SealedNoteDao(
     override suspend fun saveVaultCanary(canary: VaultCanaryEntity) = rows.saveCanary(canary)
 
     override suspend fun getVaultCanary() = rows.canary()
-
-    override suspend fun hasAnyLockedNotesOnce() = withAll { notes -> notes.any { it.isActive && it.isLocked } }
 
     override suspend fun hasAnyLockedNotesOrTrash() = withAll { notes -> notes.any { it.isLocked } }
 
@@ -329,7 +351,9 @@ internal class SealedNoteDao(
 
     override suspend fun restoreFromTrash(noteId: Long) = change(noteId) { it.copy(deletedAt = null, trashedFolderName = null) }
 
-    override suspend fun setTrashedFolderName(noteId: Long, encryptedName: String?) = change(noteId) { it.copy(trashedFolderName = encryptedName) }
+    override suspend fun setTrashedFolderName(noteId: Long, encryptedName: String?) = change(noteId) {
+        it.copy(trashedFolderName = encryptedName)
+    }
 
     override suspend fun getTrashedAmong(noteIds: List<Long>) = some(noteIds, open()).filter { !it.note.isActive }.map { it.row.id }
 
@@ -358,11 +382,15 @@ internal class SealedNoteDao(
 
     override suspend fun getUpdatedAt(noteId: Long): Long? = getNote(noteId)?.updatedAt
 
-    override suspend fun touchNoteUpdated(noteId: Long, updatedAt: Long) = change(noteId) { it.copy(updatedAt = updatedAt, placedAt = null) }
+    override suspend fun touchNoteUpdated(noteId: Long, updatedAt: Long) = change(noteId) {
+        it.copy(updatedAt = updatedAt, placedAt = null)
+    }
 
     override suspend fun setWidgetLineChecked(noteId: Long, lineId: Long, isChecked: Boolean, sorts: Boolean, updatedAt: Long): Boolean =
         inOneGo { vault ->
-            val before = one(noteId, vault)?.takeIf { !it.details.isDamaged && it.note.isActive && !it.note.isLocked } ?: return@inOneGo false
+            val before = one(noteId, vault)?.takeIf {
+                !it.details.isDamaged && it.note.isActive && !it.note.isLocked
+            } ?: return@inOneGo false
             if (before.details.lines.none { it.id == lineId && it.isChecked != isChecked }) return@inOneGo false
             val ticked = before.details.lines.map { if (it.id == lineId) it.copy(isChecked = isChecked) else it }
             val lines = if (sorts) sortCheckedWithinBlocks(ticked, { it.isChecklist }, { it.isChecked }) else ticked

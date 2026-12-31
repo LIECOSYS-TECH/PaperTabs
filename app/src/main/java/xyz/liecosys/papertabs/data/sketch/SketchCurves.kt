@@ -9,7 +9,6 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import kotlin.math.sqrt
 import kotlin.math.tan
 
 class Trace(val curves: Curves, val width: Double)
@@ -28,14 +27,16 @@ class Curves(val points: DoubleArray, val weights: FloatArray?, val isClosed: Bo
 
     fun flat(tolerance: Double, near: Bounds? = null): DoubleArray = flatten(tolerance, near).points
 
-    fun flatten(tolerance: Double, near: Bounds?): Flat {
+    fun flatten(tolerance: Double, near: Bounds?, brush: Brush? = null): Flat {
         val out = Flat()
         val start = weights?.get(0) ?: 1f
+        if (brush != null && brush.covers(points[0], points[1], start)) return out.also { it.isCovering = true }
         out.add(points[0], points[1], start, true)
         for (i in 0 until count) {
+            if (out.isCovering) return out
             val at = i * 6
             split(
-                out, tolerance, near, 0,
+                out, tolerance, near, brush, 0,
                 points[at], points[at + 1], points[at + 2], points[at + 3], points[at + 4], points[at + 5], points[at + 6], points[at + 7],
                 weights?.get(i) ?: 1f, weights?.get(i + 1) ?: 1f
             )
@@ -44,11 +45,24 @@ class Curves(val points: DoubleArray, val weights: FloatArray?, val isClosed: Bo
     }
 
     private fun split(
-        out: Flat, tolerance: Double, near: Bounds?, depth: Int,
+        out: Flat, tolerance: Double, near: Bounds?, brush: Brush?, depth: Int,
         x0: Double, y0: Double, x1: Double, y1: Double, x2: Double, y2: Double, x3: Double, y3: Double, from: Float, to: Float
     ) {
+        if (out.isCovering) return
+        if (brush != null && brush.covers(x3, y3, to)) {
+            out.isCovering = true
+            return
+        }
         if (near != null) {
-            val isAway = max(max(x0, x1), max(x2, x3)) < near.left || min(min(x0, x1), min(x2, x3)) > near.right ||
+            val isAway = brush != null &&
+                brush.misses(
+                    min(min(x0, x1), min(x2, x3)),
+                    min(min(y0, y1), min(y2, y3)),
+                    max(max(x0, x1), max(x2, x3)),
+                    max(max(y0, y1), max(y2, y3)),
+                    max(from, to)
+                ) ||
+                max(max(x0, x1), max(x2, x3)) < near.left || min(min(x0, x1), min(x2, x3)) > near.right ||
                 max(max(y0, y1), max(y2, y3)) < near.top || min(min(y0, y1), min(y2, y3)) > near.bottom
             if (isAway) {
                 out.add(x3, y3, to, false)
@@ -83,8 +97,8 @@ class Curves(val points: DoubleArray, val weights: FloatArray?, val isClosed: Bo
         val x = (xa + xb) / 2
         val y = (ya + yb) / 2
         val middle = (from + to) / 2
-        split(out, tolerance, near, depth + 1, x0, y0, x01, y01, xa, ya, x, y, from, middle)
-        split(out, tolerance, near, depth + 1, x, y, xb, yb, x23, y23, x3, y3, middle, to)
+        split(out, tolerance, near, brush, depth + 1, x0, y0, x01, y01, xa, ya, x, y, from, middle)
+        split(out, tolerance, near, brush, depth + 1, x, y, xb, yb, x23, y23, x3, y3, middle, to)
     }
 
     fun piece(index: Int, from: Double, to: Double): DoubleArray {
@@ -124,7 +138,9 @@ class Curves(val points: DoubleArray, val weights: FloatArray?, val isClosed: Bo
         }
 
         fun bent(x1: Double, y1: Double, cx: Double, cy: Double, x2: Double, y2: Double) = Curves(
-            doubleArrayOf(x1, y1, x1 + (cx - x1) * 2 / 3, y1 + (cy - y1) * 2 / 3, x2 + (cx - x2) * 2 / 3, y2 + (cy - y2) * 2 / 3, x2, y2), null, false
+            doubleArrayOf(
+                x1, y1, x1 + (cx - x1) * 2 / 3, y1 + (cy - y1) * 2 / 3, x2 + (cx - x2) * 2 / 3, y2 + (cy - y2) * 2 / 3, x2, y2
+            ), null, false
         )
 
         fun through(points: DoubleArray, weights: FloatArray?): Curves {
@@ -187,7 +203,19 @@ class Curves(val points: DoubleArray, val weights: FloatArray?, val isClosed: Bo
     }
 }
 
+class Brush(private val near: Bounds, private val half: Double, private val tolerance: Double) {
+    fun covers(x: Double, y: Double, weight: Float) =
+        hypot(max(x - near.left, near.right - x), max(y - near.top, near.bottom - y)) <= half * weight - tolerance
+
+    fun misses(left: Double, top: Double, right: Double, bottom: Double, weight: Float) =
+        hypot(
+            max(0.0, max(near.left - right, left - near.right)),
+            max(0.0, max(near.top - bottom, top - near.bottom))
+        ) > half * weight + tolerance
+}
+
 class Flat {
+    var isCovering = false
     private var store = DoubleArray(64)
     private var weights = FloatArray(32)
     private var near = BooleanArray(32)

@@ -10,7 +10,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
 
 internal val LocalMotor = staticCompositionLocalOf<HapticFeedback?> { null }
 
@@ -33,7 +33,7 @@ private class PhoneMotor(private val view: View) : HapticFeedback {
 
 class Feel(private val motor: HapticFeedback) {
     operator fun invoke(type: HapticFeedbackType) {
-        if (FontStyleStore.hapticsEnabled.value) motor.performHapticFeedback(type)
+        if (AppSettings.hapticsEnabled.value) motor.performHapticFeedback(type)
     }
 
     fun toggle(isOn: Boolean) = invoke(if (isOn) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)

@@ -24,7 +24,9 @@ internal fun cursorMove(event: KeyEvent, field: LineField): CursorMove? {
     if (event.key == Key.Tab) return CursorMove.ToLine(if (event.isShiftPressed) -1 else 1)
     val selection = field.value.selection
     val layout = field.layout
-    if (event.isShiftPressed || !selection.collapsed || layout == null || layout.layoutInput.text.length != field.value.text.length) return null
+    if (event.isShiftPressed || !selection.collapsed || layout == null || layout.layoutInput.text.length != field.value.text.length) {
+        return null
+    }
     val at = selection.end
     val row = layout.getLineForOffset(at)
     val isRtl = directionOf(field.value.text) == LayoutDirection.Rtl

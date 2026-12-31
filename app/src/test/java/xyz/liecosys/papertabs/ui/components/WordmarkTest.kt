@@ -34,8 +34,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 import xyz.liecosys.papertabs.widget.TextLook
 import xyz.liecosys.papertabs.widget.WidgetTextRenderer
 
@@ -128,7 +128,9 @@ class WordmarkTest {
         val field = Regex("""\b(?:Basic|Outlined)TextField\(""")
         val without = sources.flatMap { source ->
             val text = source.readText()
-            field.findAll(text).filter { "visualTransformation" !in text.substring(it.range.first, minOf(text.length, it.range.first + 400)) }.map { source.name }
+            field.findAll(text).filter {
+                "visualTransformation" !in text.substring(it.range.first, minOf(text.length, it.range.first + 400))
+            }.map { source.name }
         }
         assertEquals(listOf("EraseEverything.kt", "ReminderDialog.kt"), without.sorted())
     }

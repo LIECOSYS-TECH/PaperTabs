@@ -44,7 +44,12 @@ private suspend fun search(query: String, notes: List<NoteWithLines>, hideLocked
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 internal fun searchHits(typed: Flow<String>, notes: Flow<List<NoteWithLines>>, hideLockedTitles: Flow<Boolean>): Flow<SearchHits> {
     val query = typed.map { it.trim() }.distinctUntilChanged().debounce { if (it.isEmpty()) 0L else SEARCH_PAUSE_MS }
-    return combine(query, notes.distinctUntilChanged { old, new -> old === new }, hideLockedTitles, ::Triple).mapLatest { (words, all, hides) ->
+    return combine(
+        query,
+        notes.distinctUntilChanged { old, new -> old === new },
+        hideLockedTitles,
+        ::Triple
+    ).mapLatest { (words, all, hides) ->
         if (words.isEmpty()) SearchHits.None else search(words, all, hides)
     }.flowOn(Dispatchers.Default)
 }

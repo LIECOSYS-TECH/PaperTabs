@@ -1,0 +1,14 @@
+// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+def central = "repo.maven.apache.org"
+def copy = "https://maven-central.storage-download.googleapis.com/maven2/"
+def swap = { repositories ->
+    repositories.all { repository ->
+        if (repository instanceof MavenArtifactRepository && repository.url.host == central) {
+            repository.url = copy
+        }
+    }
+}
+settingsEvaluated { settings ->
+    swap(settings.pluginManagement.repositories)
+    swap(settings.dependencyResolutionManagement.repositories)
+}

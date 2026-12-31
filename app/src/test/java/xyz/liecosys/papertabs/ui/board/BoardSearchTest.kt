@@ -17,16 +17,23 @@ import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 
 class BoardSearchTest {
-    private fun note(id: Long, title: String, text: String = "", folder: Long? = null, locked: Boolean = false, reminder: Long? = null) = NoteWithLines(
-        NoteEntity(id = id, title = title, folderId = folder, isLocked = locked, reminderAt = reminder),
-        listOf(NoteLineEntity(id = id, noteId = id, text = text))
-    )
+    private fun note(id: Long, title: String, text: String = "", folder: Long? = null, locked: Boolean = false, reminder: Long? = null) =
+        NoteWithLines(
+            NoteEntity(id = id, title = title, folderId = folder, isLocked = locked, reminderAt = reminder),
+            listOf(NoteLineEntity(id = id, noteId = id, text = text))
+        )
 
     @Test
     fun fastTypingSearchesOnceForTheWholeWord() = runBlocking {
         val typed = MutableStateFlow("")
         val seen = mutableListOf<SearchHits>()
-        val job = launch { searchHits(typed, MutableStateFlow(listOf(note(1, "Milk"), note(2, "x", "more milk"), note(3, "Mint"))), MutableStateFlow(false)).toList(seen) }
+        val job = launch {
+            searchHits(
+                typed,
+                MutableStateFlow(listOf(note(1, "Milk"), note(2, "x", "more milk"), note(3, "Mint"))),
+                MutableStateFlow(false)
+            ).toList(seen)
+        }
         withTimeout(5_000) { while (seen.isEmpty()) yield() }
         "milk".indices.forEach { typed.value = "milk".take(it + 1); yield() }
         withTimeout(5_000) { while (seen.last().query != "milk") delay(5) }
@@ -56,8 +63,15 @@ class BoardSearchTest {
 
     @Test
     fun aFolderCountsItsSubfolders() {
-        val folders = listOf(FolderEntity(id = 1, name = "Work"), FolderEntity(id = 2, name = "Bills", parentId = 1), FolderEntity(id = 3, name = "Home"))
-        val counts = NoteCounts.of(listOf(note(1, "a", folder = 1), note(2, "b", folder = 2), note(3, "c", reminder = 5), note(4, "d", folder = 2)), folders)
+        val folders = listOf(
+            FolderEntity(id = 1, name = "Work"),
+            FolderEntity(id = 2, name = "Bills", parentId = 1),
+            FolderEntity(id = 3, name = "Home")
+        )
+        val counts = NoteCounts.of(
+            listOf(note(1, "a", folder = 1), note(2, "b", folder = 2), note(3, "c", reminder = 5), note(4, "d", folder = 2)),
+            folders
+        )
         assertEquals(NoteCounts(mapOf(1L to 3, 2L to 2), unfiled = 1, withTime = 1), counts)
     }
 

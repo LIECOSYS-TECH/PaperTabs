@@ -11,16 +11,34 @@ import kotlin.math.abs
 import kotlin.math.exp
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
 
-private const val CALM = 2.5f
+private const val CALM = 1f
 private const val QUICK = 14f
-private const val FAR_MS = 700f
+private const val NEAR_MS = 400f
+private const val FAR_MS = 1_600f
+private const val BACK_MS = 100f
+private const val ARRIVED_MS = 40f
+private const val LONGEST_ALONE_S = 0.7f
 
-internal fun nextPlace(shown: Float, reported: Float, seconds: Float, speed: Float, length: Float): Float {
-    val ahead = shown + seconds * 1000f * speed
-    val error = reported - ahead
-    val rate = if (abs(error) > FAR_MS) QUICK else CALM
-    val next = ahead + error * (1f - exp(-rate * seconds))
-    return (if (error > -FAR_MS) next.coerceAtLeast(shown) else next).coerceIn(0f, length)
+internal class SmoothPlace(private val length: Float) {
+    private var heard = -1f
+    private var alone = 0f
+    private var isGoingBack = false
+
+    fun next(shown: Float, reported: Float, seconds: Float, speed: Float): Float {
+        if (reported < heard - BACK_MS) isGoingBack = true
+        if (reported != heard) {
+            heard = reported
+            alone = 0f
+        } else {
+            alone = (alone + seconds).coerceAtMost(LONGEST_ALONE_S)
+        }
+        val ahead = shown + seconds * 1000f * speed
+        val error = reported + alone * 1000f * speed - ahead
+        if (abs(error) < ARRIVED_MS) isGoingBack = false
+        val far = if (isGoingBack) 1f else ((abs(error) - NEAR_MS) / (FAR_MS - NEAR_MS)).coerceIn(0f, 1f)
+        val next = ahead + error * (1f - exp(-(CALM + (QUICK - CALM) * far) * seconds))
+        return (if (error > -NEAR_MS && !isGoingBack) next.coerceAtLeast(shown) else next).coerceIn(0f, length)
+    }
 }
 
 @Composable
@@ -29,11 +47,17 @@ internal fun rememberSmoothPlace(blob: String, reportedMs: Long, isPlaying: Bool
     val length = lengthMs.coerceAtLeast(1L).toFloat()
     LaunchedEffect(blob, isPlaying, length) {
         if (!isPlaying) return@LaunchedEffect
+        val place = SmoothPlace(length)
         var last = withInfiniteAnimationFrameNanos { it }
         while (true) {
             val now = withInfiniteAnimationFrameNanos { it }
             val playing = VoicePlayer.now.value?.takeIf { it.blob == blob } ?: return@LaunchedEffect
-            shown.floatValue = nextPlace(shown.floatValue, playing.positionMs.toFloat(), ((now - last) / 1e9f).coerceAtMost(0.1f), playing.speed, length)
+            shown.floatValue = place.next(
+                shown.floatValue,
+                playing.positionMs.toFloat(),
+                ((now - last) / 1e9f).coerceAtMost(0.1f),
+                playing.speed
+            )
             last = now
         }
     }

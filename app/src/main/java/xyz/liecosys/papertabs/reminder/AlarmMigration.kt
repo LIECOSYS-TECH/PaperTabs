@@ -8,9 +8,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.edit
 import xyz.liecosys.papertabs.data.AppStorage
-import xyz.liecosys.papertabs.data.local.NoteDao
 import xyz.liecosys.papertabs.data.local.DamagedNoteException
+import xyz.liecosys.papertabs.data.local.NoteDao
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.getNotesWithTimer
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 
 internal object AlarmMigration {
@@ -23,7 +24,7 @@ internal object AlarmMigration {
     private const val SNOOZE = 400_000
 
     suspend fun run(context: Context, dao: NoteDao, repository: NoteRepository) {
-        val prefs = context.getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = AppStorage.settings(context)
         if (prefs.getInt(KEY_VERSION, 0) >= VERSION) return
         val snoozes = oldSnoozes(context)
         val manager = context.getSystemService(NotificationManager::class.java)

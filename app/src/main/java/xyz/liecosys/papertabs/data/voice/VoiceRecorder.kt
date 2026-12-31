@@ -1,11 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.voice
 
-import android.media.AudioManager
-import android.media.AudioFocusRequest
-import android.media.AudioAttributes
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.util.Base64
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,9 +15,9 @@ import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.VoiceInfo
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 internal const val CLEAR_BIT_RATE = 32_000
 internal const val HIGH_BIT_RATE = 128_000
@@ -38,7 +39,9 @@ data class Recording(
 private class Quiet(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        )
         .build()
 
     fun ask() {
@@ -113,6 +116,11 @@ object VoiceRecorder {
         stop()
     }
 
+    @Synchronized
+    fun discardFor(noteId: Long) {
+        if (session?.noteId == noteId) discard()
+    }
+
     fun momentFor(lineUuid: String) {
         val current = session?.takeUnless { it.isStopping } ?: return
         if (current.moments.size < 500) current.moments.putIfAbsent(lineUuid, (current.elapsedMs - 1_500L).coerceAtLeast(0L))
@@ -122,117 +130,146 @@ object VoiceRecorder {
         worker?.join(10_000L)
     }
 
-    private fun record(app: PaperTabsApp, current: Session) {
-        val machine = VoiceHardware.machine
+    private class Take(val app: PaperTabsApp, val session: Session) {
         val store = app.repository.pictures
-        val file = VoiceFile(store, current.blob, current.key)
+        val file = VoiceFile(store, session.blob, session.key)
         val levels = ArrayList<Int>()
-        var input: VoiceInput? = null
-        var encoder: VoiceEncoder? = null
-        var startFrames = 0L
-        var frames = 0L
-        var failed = false
+        val loudness = Loudness()
         val waiting = ArrayList<ByteArray>()
         val quiet = Quiet(app)
+        var input: VoiceInput? = null
+        var startFrames = 0L
+        var frames = 0L
+        val isEmpty get() = frames == startFrames
 
         fun written(): String {
-            val before = current.before?.voice
-            val addedMs = millisOf(frames - startFrames)
+            val before = session.before?.voice
             val info = VoiceInfo(
                 durationMs = millisOf(frames),
-                bars = joinedBars(before?.bars.orEmpty(), before?.durationMs ?: 0L, barsOf(levels), addedMs),
+                bars = joinedBars(before?.bars.orEmpty(), before?.durationMs ?: 0L, loudness.bars(), millisOf(frames - startFrames)),
                 marks = before?.marks.orEmpty(),
                 joins = before?.joins.orEmpty() + listOfNotNull(before?.durationMs),
-                moments = before?.moments.orEmpty() + current.moments
+                moments = before?.moments.orEmpty() + session.moments
             )
-            return Picture(current.blob, Base64.encodeToString(current.key, Base64.NO_WRAP), 1, 1, file.length(), voice = info).write()
+            return Picture(session.blob, Base64.encodeToString(session.key, Base64.NO_WRAP), 1, 1, file.length(), voice = info).write()
         }
 
+        fun keep() = VoiceInbox.keep(app, session.noteId, written(), session.before?.blob)
+
         fun flush() {
+            if (session.isThrownAway) waiting.clear()
             if (waiting.isEmpty()) return
             file.append(waiting)
             waiting.clear()
-            VoiceInbox.keep(app, current.noteId, written(), current.before?.blob)
+            keep()
         }
 
-        try {
-            current.before?.let { before ->
-                val oldKey = Base64.decode(before.key, Base64.NO_WRAP)
-                val length = checkNotNull(before.voice).durationMs
-                startFrames = VoiceFile(store, before.blob, oldKey).copyTo(file, framesAt(length + FRAME_SAMPLES * 1000L / SAMPLE_RATE))
-                oldKey.fill(0)
-            }
+        fun add(frame: ByteArray) {
+            waiting += frame
+            frames++
+        }
+
+        fun continueBefore(before: Picture) {
+            val key = Base64.decode(before.key, Base64.NO_WRAP)
+            val length = checkNotNull(before.voice).durationMs
+            startFrames = VoiceFile(store, before.blob, key).copyTo(file, framesAt(length + FRAME_SAMPLES * 1000L / SAMPLE_RATE))
+            key.fill(0)
             frames = startFrames
-            val rate = if (FontStyleStore.highQualityVoice.value) HIGH_BIT_RATE else CLEAR_BIT_RATE
-            encoder = machine.encoder(rate)
-            val buffer = ShortArray(SAMPLES_A_LEVEL)
-            while (!current.isStopping && frames < LONGEST_FRAMES) {
-                if (current.isPaused) {
-                    if (input != null) {
-                        input.release()
-                        input = null
-                        quiet.letGo()
-                        state.update { it?.copy(isWaiting = false) }
-                    }
-                    flush()
-                    Thread.sleep(40)
-                    continue
-                }
-                val mic = input ?: machine.input().also {
-                    input = it
-                    quiet.ask()
-                }
-                val count = mic.read(buffer)
-                if (count < 0) throw java.io.IOException("The microphone stopped.")
-                if (count == 0) {
-                    Thread.sleep(5)
-                    continue
-                }
-                if (mic.isSilenced != (state.value?.isWaiting == true)) {
-                    val isWaiting = !(state.value?.isWaiting ?: false)
-                    state.update { it?.copy(isWaiting = isWaiting) }
-                    if (isWaiting) {
-                        flush()
-                        PaperSonarController.show(app.getString(R.string.voice_mic_taken), key = "voice-mic")
-                    }
-                }
-                if (mic.isSilenced) continue
-                val level = loudness(buffer, count)
-                levels += level
-                for (frame in encoder.encode(buffer, count)) {
-                    waiting += frame
-                    frames++
-                    if (waiting.size >= CHUNK_FRAMES) flush()
-                }
-                current.elapsedMs = millisOf(frames)
-                val shown = levels.takeLast(LIVE_LEVELS)
-                state.update { it?.copy(elapsedMs = current.elapsedMs, levels = shown) }
-            }
-            encoder.finish().forEach {
-                waiting += it
-                frames++
-            }
-            flush()
+        }
+
+        fun letGoOfMicrophone() {
+            input?.release()
+            input = null
+            quiet.letGo()
+        }
+    }
+
+    private fun record(app: PaperTabsApp, current: Session) {
+        val take = Take(app, current)
+        var encoder: VoiceEncoder? = null
+        var failed = false
+        try {
+            current.before?.let(take::continueBefore)
+            encoder = VoiceHardware.machine.encoder(if (AppSettings.highQualityVoice.value) HIGH_BIT_RATE else CLEAR_BIT_RATE)
+            listen(take, encoder)
+            encoder.finish().forEach(take::add)
+            take.flush()
         } catch (problem: Exception) {
             failed = true
-            runCatching { flush() }
+            runCatching { take.flush() }
         } finally {
-            input?.release()
-            quiet.letGo()
+            take.letGoOfMicrophone()
             encoder?.release()
         }
-        if (current.isThrownAway || frames == startFrames) {
-            VoiceInbox.drop(app, current.blob)
-            store.delete(listOf(current.blob))
+        finish(take, failed)
+    }
+
+    private fun listen(take: Take, encoder: VoiceEncoder) {
+        val current = take.session
+        val buffer = ShortArray(SAMPLES_A_LEVEL)
+        while (!current.isStopping && take.frames < LONGEST_FRAMES) {
+            if (current.isPaused) {
+                if (take.input != null) {
+                    take.letGoOfMicrophone()
+                    state.update { it?.copy(isWaiting = false) }
+                }
+                take.flush()
+                Thread.sleep(40)
+                continue
+            }
+            val microphone = take.input ?: VoiceHardware.machine.input().also {
+                take.input = it
+                take.quiet.ask()
+            }
+            val count = microphone.read(buffer)
+            if (count < 0) throw IOException("The microphone stopped.")
+            if (count == 0) {
+                Thread.sleep(5)
+                continue
+            }
+            noticeSilence(take, microphone.isSilenced)
+            if (!microphone.isSilenced) hear(take, encoder, buffer, count)
+        }
+    }
+
+    private fun noticeSilence(take: Take, isSilenced: Boolean) {
+        if (isSilenced == (state.value?.isWaiting == true)) return
+        state.update { it?.copy(isWaiting = isSilenced) }
+        if (!isSilenced) return
+        take.flush()
+        PaperSonarController.show(take.app.getString(R.string.voice_mic_taken), key = "voice-mic")
+    }
+
+    private fun hear(take: Take, encoder: VoiceEncoder, buffer: ShortArray, count: Int) {
+        val strength = strength(buffer, count)
+        take.loudness.add(strength)
+        take.levels += loudness(strength)
+        for (frame in encoder.encode(buffer, count)) {
+            take.add(frame)
+            if (take.waiting.size >= CHUNK_FRAMES) take.flush()
+        }
+        take.session.elapsedMs = millisOf(take.frames)
+        val shown = take.levels.takeLast(LIVE_LEVELS)
+        state.update { it?.copy(elapsedMs = take.session.elapsedMs, levels = shown) }
+    }
+
+    private fun finish(take: Take, failed: Boolean) {
+        val current = take.session
+        if (current.isThrownAway || take.isEmpty) {
+            VoiceInbox.drop(take.app, current.blob)
+            take.store.delete(listOf(current.blob))
         } else {
-            runCatching { VoiceInbox.keep(app, current.noteId, written(), current.before?.blob) }
+            runCatching { take.keep() }
         }
         current.key.fill(0)
         synchronized(this) {
             session = null
             state.value = null
         }
-        if (failed) PaperSonarController.show(app.getString(R.string.voice_record_failed), tone = SonarTone.DESTRUCTIVE)
-        VoiceInbox.deliver(app, saysWaiting = true)
+        if (failed && !current.isThrownAway) {
+            val problem = if (take.isEmpty) R.string.voice_record_nothing else R.string.voice_record_failed
+            PaperSonarController.show(take.app.getString(problem), tone = SonarTone.DESTRUCTIVE)
+        }
+        VoiceInbox.deliver(take.app, saysWaiting = true)
     }
 }

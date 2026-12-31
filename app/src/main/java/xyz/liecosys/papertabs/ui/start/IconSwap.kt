@@ -1,9 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.start
 
-import xyz.liecosys.papertabs.data.voice.VoiceRecorder
-import xyz.liecosys.papertabs.data.voice.VoicePlayer
-import kotlinx.coroutines.flow.first
 import android.content.Context
 import android.os.Bundle
 import android.os.PowerManager
@@ -13,11 +10,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.data.AppStorage
+import xyz.liecosys.papertabs.data.settings.LauncherIcon
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
+import xyz.liecosys.papertabs.data.voice.VoiceRecorder
 import xyz.liecosys.papertabs.ui.board.BackupWork
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 internal object IconSwap {
     internal const val AFTER_LEAVING_MS = 1_500L
@@ -28,11 +28,11 @@ internal object IconSwap {
     private var kept: Bundle? = null
 
     fun keep(context: Context, state: Bundle) {
-        if (FontStyleStore.isIconWaiting(context)) kept = Bundle(state)
+        if (LauncherIcon.isWaiting(context)) kept = Bundle(state)
     }
 
     fun left(context: Context, page: String?) {
-        if (AppLockSession.isBriefExit || !FontStyleStore.isIconWaiting(context)) return
+        if (AppLockSession.isBriefExit || !LauncherIcon.isWaiting(context)) return
         val app = context.applicationContext
         swapping?.cancel()
         swapping = scope.launch {
@@ -42,7 +42,7 @@ internal object IconSwap {
             VoicePlayer.now.first { it?.isPlaying != true }
             if (app.getSystemService(PowerManager::class.java)?.isInteractive == false) return@launch
             prefs(app).edit(commit = true) { if (page == null) remove(KEY_PAGE) else putString(KEY_PAGE, page) }
-            FontStyleStore.applyIcon(app)
+            LauncherIcon.apply(app)
         }
     }
 
@@ -58,5 +58,5 @@ internal object IconSwap {
         prefs.getString(KEY_PAGE, null)?.also { prefs.edit { remove(KEY_PAGE) } }
     }
 
-    private fun prefs(context: Context) = context.getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = AppStorage.settings(context)
 }

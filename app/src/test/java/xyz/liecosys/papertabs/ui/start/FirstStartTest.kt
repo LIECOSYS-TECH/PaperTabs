@@ -1,18 +1,23 @@
 package xyz.liecosys.papertabs.ui.start
 
+import android.app.StatusBarManager
+import android.content.Context
+import android.hardware.biometrics.BiometricManager
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onFirst
-import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
@@ -23,24 +28,20 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowBiometricManager
+import xyz.liecosys.papertabs.MainActivity
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.AppStorage
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
-import xyz.liecosys.papertabs.MainActivity
-import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.data.AppStorage
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import android.hardware.biometrics.BiometricManager
-import org.robolectric.shadow.api.Shadow
-import org.robolectric.shadows.ShadowBiometricManager
-import android.app.StatusBarManager
-import android.content.Context
-import androidx.compose.ui.test.performScrollTo
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h780dp-xhdpi")
@@ -64,7 +65,7 @@ class FirstStartTest {
 
     @After
     fun forget() {
-        FontStyleStore.setAppLockEnabled(app, false)
+        AppSettings.setAppLockEnabled(app, false)
         prefs().edit().clear().commit()
         forgetVault()
         forgetDatabase()
@@ -98,7 +99,7 @@ class FirstStartTest {
             rule.onNodeWithContentDescription("New note").assertDoesNotExist()
             tap("Skip")
             rule.waitFor { !has(WHAT) }
-            assertFalse(FontStyleStore.appLockEnabled.value)
+            assertFalse(AppSettings.appLockEnabled.value)
         }
         start { assertFalse(has(WHAT)) }
     }
@@ -106,23 +107,23 @@ class FirstStartTest {
     @Test
     fun thePagesKeepWhatWasChosen() {
         prefs().edit().clear().commit()
-        FontStyleStore.setThemeMode(app, ThemeMode.LIGHT)
+        AppSettings.setThemeMode(app, ThemeMode.LIGHT)
         screenLock(true)
         start {
             repeat(4) { tap("Next") }
             rule.onNodeWithText("App lock").performClick()
             rule.waitForIdle()
-            assertFalse("not before the screen lock was passed", FontStyleStore.appLockEnabled.value)
+            assertFalse("not before the screen lock was passed", AppSettings.appLockEnabled.value)
             tap("Next")
             tap("Dark")
-            rule.waitFor { FontStyleStore.themeMode.value == ThemeMode.DARK }
+            rule.waitFor { AppSettings.themeMode.value == ThemeMode.DARK }
             tap("Next")
             tap("Every week")
             tap("Start writing")
             rule.waitFor { !has(WHAT) && !has("Start writing") }
             assertEquals(BackupReminder.WEEKLY, FirstStart.backupReminder.value)
         }
-        FontStyleStore.setThemeMode(app, ThemeMode.LIGHT)
+        AppSettings.setThemeMode(app, ThemeMode.LIGHT)
     }
 
     @Test
@@ -147,8 +148,8 @@ class FirstStartTest {
     @Test
     fun aNewInstallIsLight() {
         prefs().edit().clear().commit()
-        assertEquals(ThemeMode.LIGHT, FontStyleStore.getThemeModeSync(app))
-        assertFalse(FontStyleStore.hasCustomSettings())
+        assertEquals(ThemeMode.LIGHT, AppSettings.readThemeMode(app))
+        assertFalse(AppSettings.isCustom)
     }
 
     @Test
@@ -173,7 +174,7 @@ class FirstStartTest {
         start {
             tap("Skip")
             rule.waitFor { !has(WHAT) }
-            assertFalse(FontStyleStore.appLockEnabled.value)
+            assertFalse(AppSettings.appLockEnabled.value)
         }
     }
 
@@ -208,9 +209,9 @@ class FirstStartTest {
     @Test
     fun aSavedSettingAloneAlsoMeansNoIntro() {
         prefs().edit().clear().commit()
-        FontStyleStore.setListView(app, true)
+        AppSettings.isListView.set(app, true)
         start { assertFalse(has(WHAT)) }
-        FontStyleStore.setListView(app, false)
+        AppSettings.isListView.set(app, false)
     }
 
     @Test
@@ -229,12 +230,15 @@ class FirstStartTest {
         assertFalse(due(9, 90 * day, reminder = BackupReminder.NEVER))
     }
 
-
     private fun look(name: String) {
         val folder = System.getenv("LOOKS") ?: return
         rule.waitForIdle()
         java.io.File(folder, "$name.png").outputStream().use {
-            rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst().captureToImage().asAndroidBitmap().compress(
+                android.graphics.Bitmap.CompressFormat.PNG,
+                100,
+                it
+            )
         }
     }
 }

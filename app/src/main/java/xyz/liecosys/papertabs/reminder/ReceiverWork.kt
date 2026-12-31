@@ -3,12 +3,12 @@ package xyz.liecosys.papertabs.reminder
 
 import android.content.BroadcastReceiver
 import android.content.Context
-import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.data.repository.NoteRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.repository.NoteRepository
 
 private const val VAULT_WAIT_MS = 8_000L
 

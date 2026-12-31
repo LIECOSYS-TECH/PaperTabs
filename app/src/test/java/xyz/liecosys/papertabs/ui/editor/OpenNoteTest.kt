@@ -17,6 +17,13 @@ import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.repository.NoteGoneException
+import xyz.liecosys.papertabs.data.repository.cleanupExpiredDestructNotes
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.moveToTrash
+import xyz.liecosys.papertabs.data.repository.observeAllNotes
+import xyz.liecosys.papertabs.data.repository.permanentlyDelete
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault

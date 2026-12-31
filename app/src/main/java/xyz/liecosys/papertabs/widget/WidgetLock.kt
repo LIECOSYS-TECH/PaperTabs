@@ -2,12 +2,12 @@
 package xyz.liecosys.papertabs.widget
 
 import android.content.Context
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
 
 internal object WidgetLock {
     fun isLocked(context: Context): Boolean {
-        FontStyleStore.init(context.applicationContext)
-        return FontStyleStore.appLockEnabled.value
+        AppSettings.init(context.applicationContext)
+        return AppSettings.appLockEnabled.value
     }
 
     fun isLockedFor(context: Context, appWidgetId: Int): Boolean =

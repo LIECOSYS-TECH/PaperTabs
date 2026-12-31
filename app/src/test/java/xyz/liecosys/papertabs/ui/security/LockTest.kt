@@ -1,21 +1,16 @@
 package xyz.liecosys.papertabs.ui.security
 
-import xyz.liecosys.papertabs.data.pictures.Picture
-import xyz.liecosys.papertabs.data.sketch.BLACK_INK
-import xyz.liecosys.papertabs.data.sketch.Ink
-import xyz.liecosys.papertabs.data.sketch.Sketch
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
-import android.content.Intent
-import org.robolectric.shadows.ShadowSystemClock
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.After
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
@@ -23,11 +18,19 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.repository.DecryptCache
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.setLocked
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.security.UnsealResult
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.sketch.BLACK_INK
+import xyz.liecosys.papertabs.data.sketch.Ink
+import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -37,7 +40,9 @@ import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.board.BackupWork
 import xyz.liecosys.papertabs.ui.editor.NoteEditorViewModel
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.editor.discardSketch
+import xyz.liecosys.papertabs.ui.editor.openSketch
+import xyz.liecosys.papertabs.ui.editor.reveal
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetPrefs
 import xyz.liecosys.papertabs.widget.WidgetLock
 
@@ -57,14 +62,14 @@ class LockTest {
     fun setUp() {
         waitForVault(app)
         shadowOf(app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).setIsDeviceSecure(true)
-        FontStyleStore.setAppLockEnabled(app, true)
+        AppSettings.setAppLockEnabled(app, true)
         AppLockSession.endBriefExit()
         AppLockSession.unlock()
     }
 
     @After
     fun forget() {
-        FontStyleStore.setLockAgain(app, LockAgain.NOW)
+        AppSettings.lockAgain.set(app, LockAgain.NOW)
         LockedNoteVault.seal()
         forgetVault()
         forgetDatabase()
@@ -89,7 +94,7 @@ class LockTest {
 
     @Test
     fun afterOneMinuteAsksOnlyWhenTheMinuteIsOver() {
-        FontStyleStore.setLockAgain(app, LockAgain.ONE_MINUTE)
+        AppSettings.lockAgain.set(app, LockAgain.ONE_MINUTE)
         AppLockSession.onBackground()
         looper.idleFor(Duration.ofSeconds(20))
         AppLockSession.onForeground()
@@ -101,7 +106,7 @@ class LockTest {
 
     @Test
     fun aFrozenAppStillLocksWhenItComesBackLate() {
-        FontStyleStore.setLockAgain(app, LockAgain.FIVE_MINUTES)
+        AppSettings.lockAgain.set(app, LockAgain.FIVE_MINUTES)
         AppLockSession.onBackground()
         ShadowSystemClock.advanceBy(Duration.ofMinutes(6))
         AppLockSession.onForeground()
@@ -110,7 +115,7 @@ class LockTest {
 
     @Test
     fun turningTheScreenOffLocksWhateverIsChosen() {
-        FontStyleStore.setLockAgain(app, LockAgain.SCREEN_OFF)
+        AppSettings.lockAgain.set(app, LockAgain.SCREEN_OFF)
         AppLockSession.onBackground()
         looper.idleFor(Duration.ofHours(3))
         assertTrue(AppLockSession.isUnlocked.value)
@@ -121,7 +126,7 @@ class LockTest {
 
     @Test
     fun aLockedNoteClosesAtOnceEvenWhenTheAppStaysOpen() {
-        FontStyleStore.setLockAgain(app, LockAgain.FIVE_MINUTES)
+        AppSettings.lockAgain.set(app, LockAgain.FIVE_MINUTES)
         var closed = 0
         val holder = { closed++; true }
         AppLockSession.addNoteHolder(holder)
@@ -145,7 +150,7 @@ class LockTest {
 
     @Test
     fun anOpenLockedNoteIsKeptOutOfRecentsWithoutAppLock() {
-        FontStyleStore.setAppLockEnabled(app, false)
+        AppSettings.setAppLockEnabled(app, false)
         assertFalse(AppLockSession.hidesFromRecents)
         AppLockSession.lockedNoteOpened()
         assertTrue(AppLockSession.hidesFromRecents)
@@ -185,14 +190,19 @@ class LockTest {
 
     @Test
     fun aDrawingInALockedNoteSurvivesBeingHidden() {
-        FontStyleStore.setAppLockEnabled(app, false)
+        AppSettings.setAppLockEnabled(app, false)
         val repo = app.repository
         assertEquals(UnsealResult.Ready, LockedNoteVault.unseal(app))
         val first = Ink(1, BLACK_INK, 3.0, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))
         val board = repo.pictures.add(Sketch(listOf(first))).write()
         val id = offMain {
             repo.createNewNote().also {
-                repo.saveNote(it, "Title", "#CBE1F5", listOf(NoteLineEntity(noteId = it, lineType = NoteLineEntity.TYPE_PICTURE, picture = board)))
+                repo.saveNote(
+                    it,
+                    "Title",
+                    "#CBE1F5",
+                    listOf(NoteLineEntity(noteId = it, lineType = NoteLineEntity.TYPE_PICTURE, picture = board))
+                )
                 repo.setLocked(it, true)
             }
         }
@@ -220,7 +230,7 @@ class LockTest {
 
     @Test
     fun lockedNoteIsSavedHiddenAndComesBack() {
-        FontStyleStore.setAppLockEnabled(app, false)
+        AppSettings.setAppLockEnabled(app, false)
         val repo = app.repository
         assertEquals(UnsealResult.Ready, LockedNoteVault.unseal(app))
         val id = offMain {

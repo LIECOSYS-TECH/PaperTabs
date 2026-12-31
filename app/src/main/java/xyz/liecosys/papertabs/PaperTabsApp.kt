@@ -18,14 +18,26 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.data.AppCache
 import xyz.liecosys.papertabs.data.AppStorage
+import xyz.liecosys.papertabs.data.PhoneMemory
+import xyz.liecosys.papertabs.data.local.DamagedNotes
 import xyz.liecosys.papertabs.data.local.OldDetails
 import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
 import xyz.liecosys.papertabs.data.repository.DecryptCache
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.cleanupExpiredDestructNotes
+import xyz.liecosys.papertabs.data.repository.fillNewFields
+import xyz.liecosys.papertabs.data.repository.makeReadable
+import xyz.liecosys.papertabs.data.repository.migrateLockedNotes
+import xyz.liecosys.papertabs.data.repository.purgeExpiredTrash
+import xyz.liecosys.papertabs.data.repository.tidyUp
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 import xyz.liecosys.papertabs.data.security.VaultInitState
+import xyz.liecosys.papertabs.data.settings.AppIconColor
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.sketch.BoardPlaces
 import xyz.liecosys.papertabs.data.voice.VOICE_PLACES
 import xyz.liecosys.papertabs.data.voice.VoiceInbox
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
@@ -33,8 +45,6 @@ import xyz.liecosys.papertabs.data.voice.VoiceRecorder
 import xyz.liecosys.papertabs.reminder.NoteReminderScheduler
 import xyz.liecosys.papertabs.ui.board.BackupWork
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.AppIconColor
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.ThemeBootstrap
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 import xyz.liecosys.papertabs.widget.PhoneTheme
@@ -64,8 +74,10 @@ class PaperTabsApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        FontStyleStore.load(this)
-        ThemeBootstrap.apply(this, FontStyleStore.themeMode.value)
+        PhoneMemory.init(this)
+        PhoneMemory.whenTight(WidgetTextRenderer::forget)
+        AppSettings.load(this)
+        ThemeBootstrap.apply(this, AppSettings.themeMode.value)
         AppLockSession.sealer = ::sealAfterSaves
         ContextCompat.registerReceiver(
             this,
@@ -79,6 +91,8 @@ class PaperTabsApp : Application() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
+        appScope.launch { DamagedNotes.isFound.collect { if (it) _vaultState.value = VaultInitState.NotesDamaged } }
+
         PhoneTheme.watch(this, ::refreshWidgets)
 
         appScope.launch(Dispatchers.IO) { runCatching { database.openHelper.readableDatabase } }
@@ -86,6 +100,11 @@ class PaperTabsApp : Application() {
             openVault()
             VoiceInbox.deliverNow(this@PaperTabsApp)
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level != TRIM_MEMORY_UI_HIDDEN) PhoneMemory.giveBack()
     }
 
     private fun sealAfterSaves() {
@@ -98,8 +117,13 @@ class PaperTabsApp : Application() {
     }
 
     fun migrateLockedNotes() {
+        repository.saves.begin()
         appScope.launch {
-            runCatching { repository.migrateLockedNotes() }
+            try {
+                runCatching { repository.migrateLockedNotes() }
+            } finally {
+                repository.saves.end()
+            }
         }
     }
 
@@ -113,7 +137,7 @@ class PaperTabsApp : Application() {
         appScope.launch {
             if (awaitVault() != VaultInitState.Ready) return@launch
             runCatching { repository.cleanupExpiredDestructNotes() }
-            runCatching { repository.purgeExpiredTrash(FontStyleStore.trashRetentionDays.value.toLong()) }
+            runCatching { repository.purgeExpiredTrash(AppSettings.trashRetentionDays.value.toLong()) }
         }
     }
 
@@ -123,26 +147,37 @@ class PaperTabsApp : Application() {
     }
 
     private suspend fun openVault() {
+        if (withContext(Dispatchers.IO) { DamagedNotes.isStillDamaged(applicationContext, database) }) {
+            _vaultState.value = VaultInitState.NotesDamaged
+            return
+        }
         var state = NoteCryptoVault.checkVaultState(applicationContext)
         if (state == VaultInitState.Ready) {
-            runCatching { database.sealOldDetails() }.onFailure { state = VaultInitState.TransientError(it.message ?: it.javaClass.simpleName) }
+            runCatching { database.sealOldDetails() }.onFailure {
+                state = VaultInitState.TransientError(it.message ?: it.javaClass.simpleName)
+            }
         }
         if (state == VaultInitState.Ready) {
             repository.tidyUp()
             repository.makeReadable()
         }
+        if (DamagedNotes.isFound.value) state = VaultInitState.NotesDamaged
         _vaultState.value = state
         if (state != VaultInitState.Ready) return
         runCatching { repository.cleanupExpiredDestructNotes() }
         repository.fillNewFields()
         repository.checkReminders()
-        runCatching { OldDetails.forgetCopy(applicationContext) }
+        if (!DamagedNotes.isSetAside(applicationContext)) runCatching { OldDetails.forgetCopy(applicationContext) }
     }
 
     suspend fun awaitVault(): VaultInitState = vaultState.filterNotNull().first()
 
     suspend fun performFullWipe(context: Context) = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
+
+        VoiceRecorder.discard()
+        VoiceRecorder.awaitEnd()
+        VoicePlayer.stop()
 
         runCatching {
             val ids = database.noteDao().getAllNoteIdsOnce()
@@ -156,12 +191,12 @@ class PaperTabsApp : Application() {
             nm?.cancelAll()
         }
 
-        VoiceRecorder.discard()
-        VoicePlayer.stop()
         appCtx.getSharedPreferences("papertabs_voice_waiting", MODE_PRIVATE).edit().clear().commit()
         appCtx.getSharedPreferences(VOICE_PLACES, MODE_PRIVATE).edit().clear().commit()
+        BoardPlaces.forget(appCtx) { true }
 
         runCatching { database.close() }
+        DamagedNotes.forget()
         appCtx.deleteDatabase(AppStorage.DATABASE_NAME)
         appCtx.getDatabasePath(AppStorage.DATABASE_NAME + "-wal").delete()
         appCtx.getDatabasePath(AppStorage.DATABASE_NAME + "-shm").delete()
@@ -169,11 +204,11 @@ class PaperTabsApp : Application() {
         NoteCryptoVault.wipeVault(appCtx)
         LockedNoteVault.wipe(appCtx)
 
-        runCatching { FontStyleStore.setAppIconColor(appCtx, AppIconColor.BLUE) }
+        runCatching { AppSettings.iconColor.set(appCtx, AppIconColor.BLUE) }
         appCtx.getSharedPreferences(AppStorage.PREFS_NAME, MODE_PRIVATE).edit().clear().commit()
         appCtx.getSharedPreferences(AppStorage.WIDGET_PREFS_NAME, MODE_PRIVATE).edit().clear().commit()
         appCtx.filesDir.deleteRecursively()
-        appCtx.cacheDir.deleteRecursively()
+        AppCache.clear(appCtx)
 
         WidgetTextRenderer.forget()
         runCatching { WidgetPreviews.showNothing(appCtx) }

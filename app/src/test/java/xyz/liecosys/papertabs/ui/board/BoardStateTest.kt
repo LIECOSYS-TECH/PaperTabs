@@ -1,32 +1,31 @@
 package xyz.liecosys.papertabs.ui.board
 
-import org.junit.Assert.assertTrue
-import org.junit.Assert.assertFalse
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.filter
-import xyz.liecosys.papertabs.support.waitFor
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performTextInput
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Rule
@@ -36,15 +35,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.setNoteFolder
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -108,7 +111,7 @@ class BoardStateTest {
 
     private fun dragFirstCard(holdMs: Long): Pair<List<Long>, List<Long>> {
         repeat(12) { note("Note $it", null) }
-        FontStyleStore.setBoardSort(app, "MANUAL")
+        AppSettings.setBoardSort(app, "MANUAL")
         val model = stopAtEnd(MainBoardViewModel(app.repository))
         rule.setContent { PaperTabsTheme { PaperSheetProvider { MainBoardScreen(model, {}, {}) } } }
         rule.waitFor(20_000) { model.uiState.value.notes.size == 12 }

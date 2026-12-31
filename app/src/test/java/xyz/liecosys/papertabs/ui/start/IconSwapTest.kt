@@ -29,14 +29,15 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.settings.AppIconColor
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.LauncherIcon
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.introWasSeen
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.AppIconColor
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w424dp-h900dp-xhdpi")
@@ -62,8 +63,8 @@ class IconSwapTest {
     @After
     fun forget() {
         AppLockSession.endBriefExit()
-        FontStyleStore.setAppIconColor(app, AppIconColor.BLUE)
-        FontStyleStore.applyIcon(app)
+        AppSettings.iconColor.set(app, AppIconColor.BLUE)
+        LauncherIcon.apply(app)
         IconSwap.isBack()
         forgetVault()
         forgetDatabase()
@@ -96,8 +97,8 @@ class IconSwapTest {
     fun aBurstOfColorsChangesNothingUntilTheAppIsLeft() {
         open().use { scenario ->
             openSettings()
-            AppIconColor.entries.forEach { FontStyleStore.setAppIconColor(app, it) }
-            FontStyleStore.setAppIconColor(app, AppIconColor.PINK)
+            AppIconColor.entries.forEach { AppSettings.iconColor.set(app, it) }
+            AppSettings.iconColor.set(app, AppIconColor.PINK)
             later()
             assertEquals(listOf(AppIconColor.BLUE), enabled())
             scenario.moveToState(Lifecycle.State.CREATED)
@@ -113,7 +114,7 @@ class IconSwapTest {
     fun theSamePageOpensEvenWhenThePhoneEndedTheApp() {
         open().use { scenario ->
             openSettings()
-            FontStyleStore.setAppIconColor(app, AppIconColor.MINT)
+            AppSettings.iconColor.set(app, AppIconColor.MINT)
             scenario.moveToState(Lifecycle.State.CREATED)
             later()
         }
@@ -130,7 +131,7 @@ class IconSwapTest {
     fun comingBackSoonOrPickingAFileKeepsTheIcon() {
         open().use { scenario ->
             openSettings()
-            FontStyleStore.setAppIconColor(app, AppIconColor.PEACH)
+            AppSettings.iconColor.set(app, AppIconColor.PEACH)
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             later()
@@ -138,7 +139,7 @@ class IconSwapTest {
             scenario.moveToState(Lifecycle.State.CREATED)
             later()
             assertEquals(listOf(AppIconColor.BLUE), enabled())
-            assertTrue(FontStyleStore.isIconWaiting(app))
+            assertTrue(LauncherIcon.isWaiting(app))
         }
     }
 }

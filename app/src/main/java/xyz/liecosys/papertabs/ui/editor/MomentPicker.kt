@@ -1,25 +1,21 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
-import xyz.liecosys.papertabs.ui.components.SheetExit
-import xyz.liecosys.papertabs.ui.components.PaperSteps
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.foundation.layout.padding
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -34,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDateTime
@@ -43,6 +41,9 @@ import java.time.temporal.ChronoUnit
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperDatePickerDialog
+import xyz.liecosys.papertabs.ui.components.PaperSteps
+import xyz.liecosys.papertabs.ui.components.SheetExit
+import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
@@ -111,7 +112,9 @@ internal fun MomentPicker(
                     }
                 ) { Text(confirmLabel) }
             } else {
-                PaperButton(primary = true, enabled = date != null, onClick = { pickingTime = true }) { Text(stringResource(R.string.next)) }
+                PaperButton(primary = true, enabled = date != null, onClick = { pickingTime = true }) {
+                    Text(stringResource(R.string.next))
+                }
             }
         },
         dismissButton = {
@@ -123,34 +126,39 @@ internal fun MomentPicker(
                 DatePicker(state = dateState, colors = DatePickerDefaults.colors(containerColor = Color.Transparent))
                 return@PaperSteps
             }
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.pick_time),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = PaperPalette.PrimaryInk,
-                    modifier = Modifier.fillMaxWidth().semantics { heading() }
+            TimeStep(date, zone, timeState, isSmall, isPast) { pickingTime = false }
+        }
+    }
+}
+
+@Composable
+private fun TimeStep(date: Long, zone: ZoneId, timeState: TimePickerState, isSmall: Boolean, isPast: Boolean, onBack: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.pick_time),
+            style = MaterialTheme.typography.titleLarge,
+            color = PaperPalette.PrimaryInk,
+            modifier = Modifier.fillMaxWidth().semantics { heading() }
+        )
+        PaperButton(onClick = onBack) {
+            Text(
+                dateText(
+                    LocalContext.current,
+                    pickedMoment(date, 12, 0, zone),
+                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL
                 )
-                PaperButton(onClick = { pickingTime = false }) {
-                    Text(
-                        dateText(
-                            context,
-                            pickedMoment(date, 12, 0, zone),
-                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL
-                        )
-                    )
-                }
-                if (isSmall) TimeInput(state = timeState) else TimePicker(state = timeState)
-                if (isPast) {
-                    Text(
-                        text = stringResource(R.string.pick_future_time),
-                        style = MaterialTheme.typography.labelSmall.copy(color = PaperPalette.DeleteIconTint)
-                    )
-                }
-            }
+            )
+        }
+        if (isSmall) TimeInput(state = timeState) else TimePicker(state = timeState)
+        if (isPast) {
+            Text(
+                text = stringResource(R.string.pick_future_time),
+                style = MaterialTheme.typography.labelSmall.copy(color = PaperPalette.DeleteIconTint)
+            )
         }
     }
 }

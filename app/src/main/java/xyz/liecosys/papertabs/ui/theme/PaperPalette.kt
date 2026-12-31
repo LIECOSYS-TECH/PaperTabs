@@ -1,10 +1,9 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.theme
 
-import androidx.annotation.StringRes
-import xyz.liecosys.papertabs.R
 import android.content.Context
 import android.content.res.Configuration
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,6 +11,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.toColorInt
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 
 data class PastelSwatch(
     @param:StringRes val label: Int,
@@ -149,12 +151,6 @@ object PaperPalette {
 
     val PastelSkyBlue: Color
         get() = PastelSwatches[0].color
-    val PastelMintGreen: Color
-        get() = PastelSwatches[3].color
-    val PastelPeach: Color
-        get() = PastelSwatches[4].color
-    val PastelLavender: Color
-        get() = PastelSwatches[5].color
 
     fun colorFromHex(hex: String, isDark: Boolean = isDarkMode): Color {
         val swatch = PastelSwatches.firstOrNull { it.isMeantBy(hex) }
@@ -164,15 +160,13 @@ object PaperPalette {
 
     fun lightColorFromHex(hex: String): Color = colorFromHex(hex, isDark = false)
 
-    fun darkColorFromHex(hex: String): Color = colorFromHex(hex, isDark = true)
-
     fun edgeOf(noteColor: Color, isDark: Boolean = isDarkMode): Color {
         val swatch = PastelSwatches.firstOrNull { (if (isDark) it.dark else it.light) == noteColor }
         val deeper = if (isDark) swatch?.light ?: Color.White else swatch?.dark ?: PrimaryInk
         return lerp(noteColor, deeper, 0.16f)
     }
 
-    fun isDarkThemeActive(context: Context, mode: ThemeMode = FontStyleStore.getThemeModeSync(context)): Boolean {
+    fun isDarkThemeActive(context: Context, mode: ThemeMode = AppSettings.readThemeMode(context)): Boolean {
         return when (mode) {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false

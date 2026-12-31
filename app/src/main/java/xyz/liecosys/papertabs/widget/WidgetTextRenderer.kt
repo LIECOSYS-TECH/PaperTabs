@@ -1,9 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
-import xyz.liecosys.papertabs.ui.components.brandDrawn
-import androidx.compose.ui.graphics.luminance
-import android.text.Spanned
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -14,19 +11,22 @@ import android.graphics.Typeface
 import android.icu.lang.UCharacter
 import android.icu.lang.UProperty
 import android.text.Layout
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.LruCache
 import android.util.TypedValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.glance.ColorFilter
 import androidx.glance.unit.ColorProvider
 import java.security.MessageDigest
 import kotlin.math.ceil
 import kotlin.math.floor
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.ui.components.brandDrawn
 import xyz.liecosys.papertabs.ui.theme.PaperTypefaces
 
 private const val CACHE_BYTES = 6 * 1024 * 1024
@@ -73,8 +73,8 @@ object WidgetTextRenderer {
 
     internal fun draw(context: Context, text: String, look: TextLook): TextPicture {
         val metrics = context.resources.displayMetrics
-        FontStyleStore.init(context)
-        val style = FontStyleStore.currentStyle.value
+        AppSettings.init(context)
+        val style = AppSettings.currentStyle.value
         val sizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, look.sizeSp * PaperTypefaces.scaleOf(style), metrics)
         val typeface = PaperTypefaces.of(context, style, look.isBold)
         val key = "${sha256(text)}|${style.key}|$sizePx|${metrics.density}|$look"

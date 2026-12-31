@@ -1,15 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
-import xyz.liecosys.papertabs.ui.theme.fadingColor
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.platform.LocalContext
-import xyz.liecosys.papertabs.ui.components.momentText
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,15 +27,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -60,11 +57,14 @@ import xyz.liecosys.papertabs.ui.components.PaperMenuLine
 import xyz.liecosys.papertabs.ui.components.PaperMenuRow
 import xyz.liecosys.papertabs.ui.components.PaperRoundButton
 import xyz.liecosys.papertabs.ui.components.PaperTapSurface
+import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.momentText
 import xyz.liecosys.papertabs.ui.components.paperBarSurface
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 
 internal val LOCK_IN_TOOLBAR = 372.dp
 internal val LOW_WINDOW = 480.dp
@@ -229,7 +229,9 @@ private fun RowScope.Tool(
         onClickLabel = clickLabel,
         shape = RoundedCornerShape(50),
         color = fill,
-        outer = Modifier.semantics { if (state != null) stateDescription = state }.weight(1f).height(PaperTokens.Touch).padding(vertical = 5.dp),
+        outer = Modifier.semantics {
+            if (state != null) stateDescription = state
+        }.weight(1f).height(PaperTokens.Touch).padding(vertical = 5.dp),
         modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 2.dp).graphicsLayer { alpha = seen.value }
     ) {
         MorphIcon(

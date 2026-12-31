@@ -1,12 +1,12 @@
 package xyz.liecosys.papertabs.ui.board
 
-import kotlinx.coroutines.flow.onStart
 import android.database.sqlite.SQLiteFullException
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,6 +24,10 @@ import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.repository.NoteRepository
 import xyz.liecosys.papertabs.data.repository.NotesGo
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.moveToTrash
+import xyz.liecosys.papertabs.data.repository.setNoteFolder
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault

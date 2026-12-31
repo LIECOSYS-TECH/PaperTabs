@@ -1,6 +1,5 @@
 package xyz.liecosys.papertabs.widget
 
-import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -18,8 +17,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.settings.ThemeMode
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h780dp-xhdpi", application = android.app.Application::class)

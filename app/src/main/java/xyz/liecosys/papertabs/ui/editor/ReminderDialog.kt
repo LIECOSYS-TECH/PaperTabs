@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
-import xyz.liecosys.papertabs.ui.components.fadingFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +45,9 @@ import xyz.liecosys.papertabs.reminder.toMillis
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperChip
+import xyz.liecosys.papertabs.ui.components.PaperChips
+import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.fadingFill
 import xyz.liecosys.papertabs.ui.components.momentText
 import xyz.liecosys.papertabs.ui.components.openNotificationSettings
 import xyz.liecosys.papertabs.ui.components.paperPress
@@ -114,14 +115,7 @@ internal fun ReminderDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NoticeBlockedWarning(block, R.string.reminder_blocked, ReminderNotices.REMINDERS)
                 if (snoozeUntil != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.snoozed_until, untilText(context, snoozeUntil)),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PaperButton(onClick = onCancelSnooze) { Text(stringResource(R.string.cancel_snooze)) }
-                    }
+                    SnoozedRow(snoozeUntil, onCancelSnooze)
                 }
                 Text(stringResource(R.string.reminder_repeat), style = small.copy(color = PaperPalette.MutedOliveTaupe))
                 RepeatChips(choice) { choice = it }
@@ -145,24 +139,7 @@ internal fun ReminderDialog(
                         onClick = { if (canSet) showPicker = true }
                     )
                 } else {
-                    val soon = now.plusHours(1).truncatedTo(ChronoUnit.MINUTES)
-                    listOf(
-                        stringResource(R.string.reminder_in_hour) to soon,
-                        nextEvening(now).let { it.presetName(now, isMorning = false) to it },
-                        nextMorning(now).let { it.presetName(now, isMorning = true) to it }
-                    ).forEach { (label, moment) ->
-                        val isHour = moment == soon
-                        val shown = planFor(moment.toMillis(zone))
-                        PresetRow(
-                            label = if (isHour) label else stringResource(R.string.preset_at, label, timeText(context, shown.at)),
-                            about = shown.at.takeIf { shown.first != moment }
-                                ?.let { stringResource(R.string.first_reminder, momentText(context, it)) },
-                            onClick = {
-                                if (canSet) onSet(if (isHour) planFor(LocalDateTime.now(zone).plusHours(1).toMillis(zone)) else shown)
-                            }
-                        )
-                    }
-                    PresetRow(label = stringResource(R.string.pick_moment), onClick = { if (canSet) showPicker = true })
+                    ReminderPresets(now, zone, ::planFor, onSet = { if (canSet) onSet(it) }) { if (canSet) showPicker = true }
                 }
                 if (current != null && suggested == null) {
                     PaperButton(onClick = onClear) { Text(stringResource(R.string.clear_reminder)) }
@@ -227,14 +204,9 @@ internal fun NoticeBlockedWarning(block: NoticeBlock, message: Int, channel: Str
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RepeatChips(selected: String?, onSelect: (String?) -> Unit) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
+    PaperChips {
         listOf(
             null to R.string.repeat_once,
             RepeatRule.DAILY to R.string.repeat_daily,
@@ -254,8 +226,8 @@ private fun CustomRepeat(count: String, onCount: (String) -> Unit, unit: RepeatU
     val howOften = stringResource(R.string.repeat_how_often)
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space2),
+        verticalArrangement = Arrangement.spacedBy(PaperTokens.Space2),
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
         Text(stringResource(R.string.repeat_every), style = MaterialTheme.typography.bodyMedium)
@@ -302,4 +274,45 @@ private fun PresetRow(label: String, about: String? = null, isActive: Boolean = 
             )
         }
     }
+}
+
+@Composable
+private fun SnoozedRow(until: Long, onCancel: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.snoozed_until, untilText(LocalContext.current, until)),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        PaperButton(onClick = onCancel) { Text(stringResource(R.string.cancel_snooze)) }
+    }
+}
+
+@Composable
+private fun ReminderPresets(
+    now: LocalDateTime,
+    zone: ZoneId,
+    planFor: (Long) -> ReminderPlan,
+    onSet: (ReminderPlan) -> Unit,
+    onPick: () -> Unit
+) {
+    val context = LocalContext.current
+    val soon = now.plusHours(1).truncatedTo(ChronoUnit.MINUTES)
+    listOf(
+        stringResource(R.string.reminder_in_hour) to soon,
+        nextEvening(now).let { it.presetName(now, isMorning = false) to it },
+        nextMorning(now).let { it.presetName(now, isMorning = true) to it }
+    ).forEach { (label, moment) ->
+        val isHour = moment == soon
+        val shown = planFor(moment.toMillis(zone))
+        PresetRow(
+            label = if (isHour) label else stringResource(R.string.preset_at, label, timeText(context, shown.at)),
+            about = shown.at.takeIf { shown.first != moment }
+                ?.let { stringResource(R.string.first_reminder, momentText(context, it)) },
+            onClick = {
+                onSet(if (isHour) planFor(LocalDateTime.now(zone).plusHours(1).toMillis(zone)) else shown)
+            }
+        )
+    }
+    PresetRow(label = stringResource(R.string.pick_moment), onClick = onPick)
 }

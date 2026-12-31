@@ -20,12 +20,15 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
 import androidx.core.content.ContextCompat
+import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.pictures.PictureStore
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
 
@@ -48,6 +51,7 @@ data class Playing(
     val speed: Float = 1f,
     val skipsSilence: Boolean = false,
     val isLouder: Boolean = false,
+    val isLooping: Boolean = false,
     val sleepMinutes: Int = 0,
     val isAtEar: Boolean = false
 )
@@ -55,7 +59,7 @@ data class Playing(
 internal fun louder(pcm: ShortArray) {
     for (i in pcm.indices) {
         val x = pcm[i] * LOUDER_GAIN / 32_768f
-        pcm[i] = (x / (1f + kotlin.math.abs(x)) * (1f + 1f / LOUDER_GAIN) * 32_767f).toInt().coerceIn(-32_768, 32_767).toShort()
+        pcm[i] = (x / (1f + abs(x)) * (1f + 1f / LOUDER_GAIN) * 32_767f).toInt().coerceIn(-32_768, 32_767).toShort()
     }
 }
 
@@ -63,7 +67,7 @@ private fun isQuiet(pcm: ShortArray): Boolean {
     if (pcm.isEmpty()) return false
     var sum = 0.0
     for (sample in pcm) sum += sample.toDouble() * sample
-    return kotlin.math.sqrt(sum / pcm.size) < QUIET
+    return sqrt(sum / pcm.size) < QUIET
 }
 
 object VoicePlayer {
@@ -156,6 +160,14 @@ object VoicePlayer {
         main.removeCallbacks(sleeper)
     }
 
+    @Synchronized
+    fun noteLocked(noteId: Long, isLocked: Boolean) = state.update { if (it?.noteId == noteId) it.copy(isLocked = isLocked) else it }
+
+    @Synchronized
+    fun stopFor(noteId: Long) {
+        if (state.value?.noteId == noteId) stop()
+    }
+
     fun forgetIfLocked() {
         if (state.value?.isLocked == true) stop()
     }
@@ -178,6 +190,10 @@ object VoicePlayer {
 
     fun switchSkipping() {
         state.update { it?.copy(skipsSilence = !it.skipsSilence) }
+    }
+
+    fun switchLoop() {
+        state.update { it?.copy(isLooping = !it.isLooping) }
     }
 
     fun switchLouder() {
@@ -205,12 +221,13 @@ object VoicePlayer {
         worker?.join(10_000L)
     }
 
-    private fun sound(mine: Int, store: xyz.liecosys.papertabs.data.pictures.PictureStore, secret: ByteArray) {
+    private fun sound(mine: Int, store: PictureStore, secret: ByteArray) {
         val start = state.value ?: return
         val machine = VoiceHardware.machine
         var output: VoiceOutput? = null
         var decoder: VoiceDecoder? = null
         var finished = false
+        var hasSounded = false
         try {
             val file = VoiceFile(store, start.blob, secret)
             val chunks = file.chunks()
@@ -219,6 +236,7 @@ object VoicePlayer {
             var atEar = start.isAtEar
             var speed = 1f
             var quietRun = 0
+            var isAgain = false
             var index = chunks.indexOfLast { it.firstFrame <= frame }.coerceAtLeast(0)
             while (run == mine && index < chunks.size) {
                 val chunk = chunks[index++]
@@ -245,11 +263,23 @@ object VoicePlayer {
                     if (pcm.isNotEmpty() && !(wanted.skipsSilence && quietRun > QUIET_FRAMES_KEPT)) {
                         if (wanted.isLouder) louder(pcm)
                         speaker.write(pcm, pcm.size)
+                        hasSounded = true
                     }
                     synchronized(this) {
-                        val heard = (millisOf(frame) - speaker.waiting() * 1000L / SAMPLE_RATE).coerceIn(start.positionMs.coerceAtMost(start.durationMs), start.durationMs)
+                        val played = millisOf(frame) - speaker.waiting() * 1000L / SAMPLE_RATE
+                        val heard = if (isAgain) {
+                            Math.floorMod(played, start.durationMs.coerceAtLeast(1L))
+                        } else {
+                            played.coerceIn(start.positionMs.coerceAtMost(start.durationMs), start.durationMs)
+                        }
                         if (run == mine) state.update { it?.copy(positionMs = heard) }
                     }
+                }
+                if (index == chunks.size && hasSounded && state.value?.isLooping == true) {
+                    index = 0
+                    frame = 0L
+                    isAgain = true
+                    hasSounded = false
                 }
             }
             finished = run == mine
@@ -260,7 +290,7 @@ object VoicePlayer {
             decoder?.release()
             secret.fill(0)
         }
-        if (finished) main.post { ended(mine) }
+        if (finished) main.post { ended(mine, hasSounded) }
     }
 
     @Synchronized
@@ -273,9 +303,13 @@ object VoicePlayer {
     }
 
     @Synchronized
-    private fun ended(mine: Int) {
+    private fun ended(mine: Int, canLoop: Boolean) {
         if (run != mine) return
         val current = state.value ?: return
+        if (canLoop && current.isLooping) {
+            state.value = current.copy(positionMs = 0L)
+            return begin()
+        }
         state.value = current.copy(isPlaying = false, positionMs = current.durationMs, isAtEar = false)
         rememberPlace(current.copy(positionMs = current.durationMs))
         quiet()
@@ -284,7 +318,9 @@ object VoicePlayer {
     private fun takeFocus(context: Context): Boolean {
         val audio = context.getSystemService(AudioManager::class.java) ?: return true
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+            )
             .setOnAudioFocusChangeListener({ change -> if (change < 0) pause() }, main)
             .build()
         focus = request
@@ -296,7 +332,12 @@ object VoicePlayer {
             override fun onReceive(context: Context, intent: Intent) = pause()
         }
         noisy = receiver
-        ContextCompat.registerReceiver(context, receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         val sensors = context.getSystemService(SensorManager::class.java) ?: return
         val proximity = sensors.getDefaultSensor(Sensor.TYPE_PROXIMITY) ?: return
         val watcher = object : SensorEventListener {
@@ -343,7 +384,9 @@ object VoicePlayer {
         runCatching {
             if (atEar) {
                 audio.mode = AudioManager.MODE_IN_COMMUNICATION
-                audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }?.let(audio::setCommunicationDevice)
+                audio.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                }?.let(audio::setCommunicationDevice)
             } else {
                 audio.clearCommunicationDevice()
                 audio.mode = AudioManager.MODE_NORMAL

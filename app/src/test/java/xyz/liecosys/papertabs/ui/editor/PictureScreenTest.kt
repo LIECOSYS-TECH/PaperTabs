@@ -1,6 +1,5 @@
 package xyz.liecosys.papertabs.ui.editor
 
-import androidx.compose.ui.test.pinch
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
@@ -34,6 +34,7 @@ import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.repository.createNewNote
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -171,7 +172,12 @@ class PictureScreenTest {
         rule.onNodeWithContentDescription("Line thickness").performTouchInput { click(center) }
         rule.waitForIdle()
         rule.onRoot().performTouchInput {
-            pinch(center.copy(x = center.x - 40f), center.copy(x = center.x - 200f), center.copy(x = center.x + 40f), center.copy(x = center.x + 200f))
+            pinch(
+                center.copy(x = center.x - 40f),
+                center.copy(x = center.x - 200f),
+                center.copy(x = center.x + 40f),
+                center.copy(x = center.x + 200f)
+            )
         }
         rule.waitForIdle()
         across()
@@ -228,5 +234,26 @@ class PictureScreenTest {
         }
         look("add")
         assertTrue(picture() != null)
+    }
+
+    @Test
+    fun anUnsavedDrawingOnAPictureComesBackAfterAndroidClosesTheApp() {
+        open()
+        press("Picture")
+        press("Draw")
+        rule.onRoot().performTouchInput { swipe(center.copy(x = center.x - 120f), center.copy(x = center.x + 120f), 300) }
+        rule.waitForIdle()
+        viewModel.draftSketch()
+        assertEquals("nothing is saved to the note", 0, picture()!!.strokes.size)
+        val file = File(app.filesDir, "retouched")
+        assertTrue(file.isFile)
+        assertTrue("it is encrypted", picture()!!.key !in file.readText())
+        val again = stopAtEnd(NoteEditorViewModel(viewModel.noteId, app.repository))
+        waitUntil("loaded again") { again.uiState.value.isLoaded }
+        val key = offMain { again.findRetouch() }
+        assertEquals(again.uiState.value.lines.single { it.isPicture }.clientKey, key)
+        assertEquals(1, again.retouch!!.picture.strokes.size)
+        press("Done")
+        waitUntil("drawn", runTimers = true) { rule.waitForIdle(); picture()?.strokes?.size == 1 && !file.exists() }
     }
 }

@@ -79,7 +79,7 @@ jobs:
     needs: check
     if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     outputs:
@@ -122,7 +122,7 @@ jobs:
           else
             TASKS=(:app:lintDebug :app:assembleDebug --no-build-cache)
           fi
-          ./gradlew :app:kspDebugKotlin --rerun "${TASKS[@]}" --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
+          bash .github/scripts/gradle_retry.sh :app:kspDebugKotlin --rerun "${TASKS[@]}" --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
           RAW_APK=$(find "app/build/outputs/apk/$BUILD_TYPE" -name "*.apk" | head -n 1)
           test -f "$RAW_APK"
           mkdir -p "$RUNNER_TEMP/handover"
@@ -171,7 +171,7 @@ jobs:
     needs: check
     if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
@@ -212,13 +212,9 @@ jobs:
         run: |
           python3 -I .github/scripts/test_share.py "$SHARE" 5 > "$RUNNER_TEMP/share"
           mapfile -t TESTS < "$RUNNER_TEMP/share"
-          for attempt in 1 2 3 4; do
-            if ./gradlew :app:fetchTestImages --no-daemon; then break; fi
-            if [ "$attempt" = 4 ]; then exit 1; fi
-            sleep $((attempt * 30))
-          done
+          bash .github/scripts/gradle_retry.sh :app:fetchTestImages --no-daemon
           run_tests() {
-            ./gradlew :app:testDebugUnitTest "${TESTS[@]}" --no-build-cache --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
+            bash .github/scripts/gradle_retry.sh :app:testDebugUnitTest "${TESTS[@]}" --no-build-cache --no-daemon "-PversionName=$VNAME" "-PversionCode=$VCODE"
           }
           if ! run_tests; then
             python3 .github/scripts/failed_tests.py warning || exit 1

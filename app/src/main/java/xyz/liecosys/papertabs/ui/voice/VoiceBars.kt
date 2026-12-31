@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,18 +38,16 @@ import xyz.liecosys.papertabs.data.voice.Playing
 import xyz.liecosys.papertabs.data.voice.Recording
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
-import xyz.liecosys.papertabs.data.voice.lengthText
+import xyz.liecosys.papertabs.data.voice.VoiceWaves
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperRoundButton
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
-import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.leaveAppOnce
 import xyz.liecosys.papertabs.ui.components.paperBarSurface
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 @Composable
 internal fun rememberMicrophone(): (() -> Unit) -> Unit {
@@ -94,7 +93,7 @@ internal fun RecorderBar(recording: Recording, onDiscard: () -> Unit, modifier: 
             onClick = { if (recording.isPaused) VoiceRecorder.resume() else VoiceRecorder.pause() }
         )
         LiveWave(recording.levels, recording.elapsedMs, Modifier.weight(1f).height(28.dp))
-        Text(lengthText(recording.elapsedMs), style = MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))
+        VoiceTime(recording.elapsedMs, MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))
         PaperRoundButton(
             PaperIcons.MorphCheck,
             stringResource(R.string.voice_stop),
@@ -110,11 +109,14 @@ internal fun VoicePill(playing: Playing?, recording: Recording?, onOpen: (Long) 
     val open by rememberUpdatedState(onOpen)
     val away = remember(playing?.blob, recording?.blob) { mutableFloatStateOf(0f) }
     var moved by away
+    var raised by remember(playing?.blob, recording?.blob) { mutableFloatStateOf(0f) }
     val noteId = recording?.noteId ?: playing?.noteId ?: return
     Row(
         modifier = modifier
-            .offset { IntOffset(moved.roundToInt(), 0) }
-            .graphicsLayer { alpha = (1f - abs(moved) / (size.width.coerceAtLeast(1f))).coerceIn(0f, 1f) }
+            .offset { IntOffset(moved.roundToInt(), raised.roundToInt()) }
+            .graphicsLayer {
+                alpha = (1f - maxOf(abs(moved) / size.width.coerceAtLeast(1f), -raised / (size.height * 2f).coerceAtLeast(1f))).coerceIn(0f, 1f)
+            }
             .widthIn(max = 320.dp)
             .pointerInput(recording == null) {
                 if (recording != null) return@pointerInput
@@ -126,6 +128,16 @@ internal fun VoicePill(playing: Playing?, recording: Recording?, onOpen: (Long) 
                     change.consume()
                 }
             }
+            .pointerInput(recording == null) {
+                if (recording != null) return@pointerInput
+                detectVerticalDragGestures(
+                    onDragEnd = { if (-raised > size.height / 3f) VoicePlayer.stop() else raised = 0f },
+                    onDragCancel = { raised = 0f }
+                ) { change, by ->
+                    raised = (raised + by).coerceAtMost(0f)
+                    change.consume()
+                }
+            }
             .paperPress(onClickLabel = stringResource(R.string.voice_open_note)) { open(noteId) }
             .paperBarSurface(RoundedCornerShape(28.dp))
             .height(56.dp)
@@ -134,19 +146,34 @@ internal fun VoicePill(playing: Playing?, recording: Recording?, onOpen: (Long) 
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (recording != null) {
-            PaperRoundButton(PaperIcons.MorphCheck, stringResource(R.string.voice_stop), VoiceRecorder::stop, outer = Modifier.padding(start = 4.dp))
+            PaperRoundButton(
+                PaperIcons.MorphCheck,
+                stringResource(R.string.voice_stop),
+                VoiceRecorder::stop,
+                outer = Modifier.padding(start = 4.dp)
+            )
             LiveWave(recording.levels, recording.elapsedMs, Modifier.weight(1f).height(24.dp))
-            Text(lengthText(recording.elapsedMs), style = MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))
+            VoiceTime(recording.elapsedMs, MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))
         } else if (playing != null) {
-            PlayButton(playing.isPlaying, stringResource(if (playing.isPlaying) R.string.voice_pause else R.string.voice_play), VoicePlayer::toggle)
+            PlayButton(
+                playing.isPlaying,
+                stringResource(if (playing.isPlaying) R.string.voice_pause else R.string.voice_play),
+                VoicePlayer::toggle
+            )
             VoiceWave(
-                bars = playing.bars,
+                bars = VoiceWaves.barsOf(playing.blob, playing.bars),
                 share = playing.positionMs.toFloat() / playing.durationMs.coerceAtLeast(1L),
                 shown = rememberSmoothPlace(playing.blob, playing.positionMs, playing.isPlaying, playing.durationMs),
                 description = stringResource(R.string.voice_note),
-                modifier = Modifier.weight(1f).height(32.dp)
+                modifier = Modifier.weight(1f).height(32.dp),
+                seeksOnTap = false,
+                onSeek = { VoicePlayer.seek((it * playing.durationMs).toLong().coerceIn(1L, (playing.durationMs - 1L).coerceAtLeast(1L))) }
             )
-            Text(lengthText(playing.positionMs), style = MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))
+            VoiceTime(
+                playing.positionMs,
+                MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk),
+                longestMs = playing.durationMs
+            )
         }
     }
 }

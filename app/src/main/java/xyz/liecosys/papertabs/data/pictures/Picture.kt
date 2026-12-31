@@ -71,7 +71,13 @@ data class Picture(
         val head = listOf(version, blob, key, width, height, bytes, turns, left, top, right, bottom).joinToString(FIELD)
         if (voice != null) {
             val moments = voice.moments.entries.joinToString(",") { "${it.key}=${it.value}" }
-            return head + PART + listOf(voice.durationMs, voice.bars, voice.marks.joinToString(","), voice.joins.joinToString(","), moments).joinToString(FIELD)
+            return head + PART + listOf(
+                voice.durationMs,
+                voice.bars,
+                voice.marks.joinToString(","),
+                voice.joins.joinToString(","),
+                moments
+            ).joinToString(FIELD)
         }
         val drawn = strokes.joinToString(PART) { stroke ->
             val kind = if (stroke.isEraser) 2 else if (stroke.isMarker) 1 else 0
@@ -113,7 +119,8 @@ data class Picture(
             }
             Picture(
                 f[1], f[2], f[3].toInt(), f[4].toInt(), f[5].toLong(), Math.floorMod(f[6].toInt(), 4),
-                f[7].toFloat(), f[8].toFloat(), f[9].toFloat(), f[10].toFloat(), strokes, f[0] == SKETCH || f[0] == NEW_SKETCH, isNewSketch = f[0] == NEW_SKETCH
+                f[7].toFloat(), f[8].toFloat(), f[9].toFloat(), f[10].toFloat(), strokes, f[0] == SKETCH ||
+                    f[0] == NEW_SKETCH, isNewSketch = f[0] == NEW_SKETCH
             )
         }.getOrNull()
 
@@ -128,7 +135,11 @@ internal object PictureLine {
     private const val NAME_END = MARK.length + 32
 
     fun blobOf(stored: String): String? =
-        if (stored.length > NAME_END && stored.startsWith(MARK) && stored[NAME_END] == ':') stored.substring(MARK.length, NAME_END) else null
+        if (
+            stored.length > NAME_END &&
+            stored.startsWith(MARK) &&
+            stored[NAME_END] == ':'
+        ) stored.substring(MARK.length, NAME_END) else null
 
     fun body(stored: String): String = if (blobOf(stored) == null) stored else stored.substring(NAME_END + 1)
 

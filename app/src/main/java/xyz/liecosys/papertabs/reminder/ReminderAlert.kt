@@ -13,10 +13,11 @@ import xyz.liecosys.papertabs.OwnIntents
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.brandColored
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.widget.PhoneTheme
 
 object ReminderAlert {
@@ -42,14 +43,13 @@ object ReminderAlert {
 
     private fun show(context: Context, item: NoteWithLines, dueAt: Long) {
         ReminderNotices.ensureChannels(context)
-        FontStyleStore.init(context)
+        AppSettings.init(context)
         val note = item.note
         val name = note.title.trim().ifEmpty { context.getString(R.string.app_name) }
-        val isTitleHidden = note.isLocked && FontStyleStore.hideLockedTitles.value
-        val isAppLocked = FontStyleStore.appLockEnabled.value
+        val isTitleHidden = note.isLocked && AppSettings.hideLockedTitles.value
+        val isAppLocked = AppSettings.appLockEnabled.value
         val title = when {
             isTitleHidden -> context.getString(R.string.private_note)
-            note.isLocked -> name
             isAppLocked -> context.getString(R.string.reminder_notice)
             else -> name
         }

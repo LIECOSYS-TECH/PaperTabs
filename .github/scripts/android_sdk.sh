@@ -25,7 +25,15 @@ case "${1:-}" in
     set +o pipefail
     yes | "$SDKMANAGER" --licenses > /dev/null
     set -o pipefail
-    "$SDKMANAGER" --install "build-tools;$BUILD_TOOLS" "platforms;$PLATFORM" > /dev/null
+    for ATTEMPT in 1 2 3; do
+      if "$SDKMANAGER" --install "build-tools;$BUILD_TOOLS" "platforms;$PLATFORM" > /dev/null; then break; fi
+      if [ "$ATTEMPT" = 3 ]; then
+        echo "::error::The Android SDK could not be downloaded."
+        exit 1
+      fi
+      echo "The Android SDK could not be downloaded. Attempt $((ATTEMPT + 1)) of 3 starts in $((ATTEMPT * ${RETRY_PAUSE:-30})) seconds."
+      sleep $((ATTEMPT * ${RETRY_PAUSE:-30}))
+    done
     test -x "$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt2"
     echo "Android SDK ready: $PLATFORM, build-tools $BUILD_TOOLS"
     ;;

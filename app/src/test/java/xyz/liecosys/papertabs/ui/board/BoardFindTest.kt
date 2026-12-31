@@ -1,21 +1,20 @@
 package xyz.liecosys.papertabs.ui.board
 
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.filter
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import xyz.liecosys.papertabs.support.waitFor
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.click
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -33,16 +32,21 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.setNoteFolder
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -75,7 +79,12 @@ class BoardFindTest {
 
     private fun note(title: String, folder: Long? = null, lines: List<String> = listOf("text")): Long = offMain {
         val id = app.repository.createNewNote()
-        app.repository.saveNote(id, title, "#CBE1F5", lines.mapIndexed { index, line -> NoteLineEntity(noteId = id, text = line, lineOrder = index) })
+        app.repository.saveNote(
+            id,
+            title,
+            "#CBE1F5",
+            lines.mapIndexed { index, line -> NoteLineEntity(noteId = id, text = line, lineOrder = index) }
+        )
         if (folder != null) app.repository.setNoteFolder(id, folder)
         id
     }
@@ -179,20 +188,20 @@ class BoardFindTest {
     fun holdingTheCornerOffersManual() {
         note("One")
         note("Two")
-        FontStyleStore.setBoardSort(app, "TITLE_AZ")
+        AppSettings.setBoardSort(app, "TITLE_AZ")
         show(2)
         rule.onNodeWithText("Two", substring = true).performTouchInput { longClick(percentOffset(0.95f, 0.08f)) }
         rule.waitForIdle()
         rule.onNodeWithText("Switch to Manual to reorder").assertExists()
         rule.runOnIdle { PaperSonarController.toasts.value.first().onAction!!() }
-        assertEquals("MANUAL", FontStyleStore.boardSort.value)
+        assertEquals("MANUAL", AppSettings.boardSort.value)
     }
 
     @Test
     fun orderInAFolderLeavesTheOthersAlone() {
         val work = offMain { app.repository.createFolder("Work") }
         val ids = listOf("a" to null, "b" to work, "c" to null, "d" to work, "e" to null).map { (title, folder) -> note(title, folder) }
-        FontStyleStore.setBoardSort(app, "MANUAL")
+        AppSettings.setBoardSort(app, "MANUAL")
         show(5)
         fun stored() = offMain { app.database.noteDao().getAllNotesWithLinesOnce() }.map { it.note.id }
         val before = stored()
@@ -205,7 +214,10 @@ class BoardFindTest {
         rule.waitFor(20_000) { stored() != before }
         val after = stored()
         assertEquals(inWork.reversed(), after.filter { it in inWork })
-        assertEquals(before.indices.filter { before[it] !in inWork }.map { before[it] }, before.indices.filter { before[it] !in inWork }.map { after[it] })
+        assertEquals(
+            before.indices.filter { before[it] !in inWork }.map { before[it] },
+            before.indices.filter { before[it] !in inWork }.map { after[it] }
+        )
     }
 
     @Test
@@ -253,7 +265,9 @@ class BoardFindTest {
         offMain { app.repository.saveNote(ids[0], "Changed", "#CBE1F5", lines) }
         rule.waitFor { shown().first() == ids[0] }
         assertEquals(after - ids[0], shown() - ids[0])
-        offMain { app.repository.saveNote(before.first(), "Note 5", "#F5C6D6", app.repository.getNoteWithLines(before.first())!!.sortedLines()) }
+        offMain {
+            app.repository.saveNote(before.first(), "Note 5", "#F5C6D6", app.repository.getNoteWithLines(before.first())!!.sortedLines())
+        }
         rule.waitForIdle()
         assertEquals(after - ids[0], shown() - ids[0])
     }

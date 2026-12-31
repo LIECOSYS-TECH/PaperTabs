@@ -10,6 +10,7 @@ import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
 import xyz.liecosys.papertabs.data.pictures.PictureImport
 import xyz.liecosys.papertabs.data.pictures.PictureStore
+import xyz.liecosys.papertabs.data.sketch.ExportLook
 import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchExport
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
@@ -29,16 +30,19 @@ internal fun exportedOf(store: PictureStore, picture: Picture, format: SketchFor
     val isPng = stored.size > 1 && stored[0] == 0x89.toByte() && stored[1] == 'P'.code.toByte()
     fun made(bytes: ByteArray) = if (isPng) ExportedPicture(bytes, "png", "image/png") else ExportedPicture(bytes, "jpg", "image/jpeg")
     if (!picture.isEdited) return made(stored)
-    val bitmap = listOf(1, 2, 4).firstNotNullOfOrNull { PictureBitmaps.load(store, picture, PictureImport.LARGEST_SIDE / it) } ?: return null
+    val bitmap = listOf(1, 2, 4).firstNotNullOfOrNull {
+        PictureBitmaps.load(store, picture, PictureImport.LARGEST_SIDE / it)
+    } ?: return null
     val shape = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
     return made(ByteArrayOutputStream().also { check(bitmap.compress(shape, EXPORT_QUALITY, it)) }.toByteArray())
 }
 
-internal fun exportedOf(store: PictureStore, sketch: Sketch, format: SketchFormat) =
-    ExportedPicture(SketchExport.write(store.context, sketch, format), format.extension, format.type)
+internal fun exportedOf(store: PictureStore, sketch: Sketch, format: SketchFormat, look: ExportLook = ExportLook()) =
+    ExportedPicture(SketchExport.write(store.context, sketch, format, look), format.extension, format.type)
 
 internal fun writeNoteWithPictures(
-    zip: ZipOutputStream, store: PictureStore, base: String, title: String, lines: List<NoteLineEntity>, format: SketchFormat = SketchFormat.Png
+    zip: ZipOutputStream, store: PictureStore, base: String, title: String, lines: List<NoteLineEntity>,
+    format: SketchFormat = SketchFormat.Png
 ): Int {
     var number = 0
     var missing = 0
@@ -48,7 +52,10 @@ internal fun writeNoteWithPictures(
         val exported = runCatching { exportedOf(store, picture, format) }.getOrNull()
         if (exported == null) {
             missing++
-            return@mapNotNull MarkedLine(NoteLineEntity.TYPE_TEXT, if (picture.isVoice) "[Voice note: can't be read]" else "[Picture: can't be read]")
+            return@mapNotNull MarkedLine(
+                NoteLineEntity.TYPE_TEXT,
+                if (picture.isVoice) "[Voice note: can't be read]" else "[Picture: can't be read]"
+            )
         }
         val name = "$base-${++number}.${exported.extension}"
         zip.putNextEntry(ZipEntry(name))

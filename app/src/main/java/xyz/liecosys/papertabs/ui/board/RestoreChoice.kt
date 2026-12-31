@@ -3,7 +3,7 @@ package xyz.liecosys.papertabs.ui.board
 
 import android.content.res.Resources
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.ImportResult
 
 data class RestoreChoice(
     val onlyMissing: Boolean = true,
@@ -11,7 +11,7 @@ data class RestoreChoice(
     val skipLocked: Boolean = false
 )
 
-internal fun restoreMessage(resources: Resources, result: NoteRepository.ImportResult): String {
+internal fun restoreMessage(resources: Resources, result: ImportResult): String {
     fun count(plural: Int, number: Int) = resources.getQuantityString(plural, number, number).takeIf { number > 0 }
     val added = count(R.plurals.restored_notes, result.imported)
     val parts = listOfNotNull(

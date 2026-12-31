@@ -59,7 +59,12 @@ internal fun QuickTileOffer() {
     var isAdded by rememberSaveable { mutableStateOf(false) }
     if (isAdded) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            MorphIcon(PaperIcons.MorphCheck, null, tint = PaperPalette.ChecklistActiveTint, modifier = Modifier.size(PaperTokens.IconMedium))
+            MorphIcon(
+                PaperIcons.MorphCheck,
+                null,
+                tint = PaperPalette.ChecklistActiveTint,
+                modifier = Modifier.size(PaperTokens.IconMedium)
+            )
             Text(stringResource(R.string.tile_is_added), style = MaterialTheme.typography.titleSmall, color = PaperPalette.PrimaryInk)
         }
     } else {

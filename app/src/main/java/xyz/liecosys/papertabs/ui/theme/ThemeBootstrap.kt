@@ -3,6 +3,7 @@ package xyz.liecosys.papertabs.ui.theme
 
 import android.app.UiModeManager
 import android.content.Context
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 
 object ThemeBootstrap {
 

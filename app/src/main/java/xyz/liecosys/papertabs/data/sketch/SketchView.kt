@@ -2,9 +2,14 @@
 package xyz.liecosys.papertabs.data.sketch
 
 import kotlin.math.abs
+import kotlin.math.asinh
+import kotlin.math.cosh
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.tanh
 
 data class SketchView(val x: Double, val y: Double, val scale: Double) {
     fun screenX(worldX: Double, width: Double) = (worldX - x) * scale + width / 2
@@ -33,7 +38,26 @@ data class SketchView(val x: Double, val y: Double, val scale: Double) {
         return SketchView(x + (to.x - x) * part, y + (to.y - y) * part, next)
     }
 
+    fun tour(to: SketchView, width: Double, height: Double): Tour {
+        val here = shown(width, height)
+        val there = to.shown(width, height)
+        val all = here.joined(there)
+        val both = min(width / all.width, height / all.height).coerceIn(FARTHEST, CLOSEST)
+        val isTogether = both >= min(scale, to.scale) * 0.98 || here.holds(to.x, to.y)
+        val zoomed = if (isTogether) abs(ln(to.scale / scale)) else ln(scale / both) + ln(to.scale / both)
+        val moved = if (isTogether) hypot(to.x - x, to.y - y) * max(scale, to.scale).coerceAtMost(min(scale, to.scale) * 4) / width else 1.0
+        return Tour(
+            this,
+            to,
+            (width / both).takeUnless { isTogether },
+            width,
+            (NEAR_MS + FAR_MS * (zoomed / 9 + moved * 0.25).coerceAtMost(1.7)).toInt()
+        )
+    }
+
     companion object {
+        private const val NEAR_MS = 1_500
+        private const val FAR_MS = 1_700
         const val FARTHEST = 1e-5
         const val CLOSEST = 1e5
         private const val EDGE = 1e9
@@ -46,5 +70,33 @@ data class SketchView(val x: Double, val y: Double, val scale: Double) {
             val scale = min(roomX / used.width.coerceAtLeast(1e-9), roomY / used.height.coerceAtLeast(1e-9))
             return SketchView(used.centerX, used.centerY, scale.coerceIn(FARTHEST, minOf(CLOSEST, most)))
         }
+    }
+}
+
+class Tour(private val from: SketchView, private val to: SketchView, widest: Double?, private val width: Double, val lasts: Int) {
+    private val far = hypot(to.x - from.x, to.y - from.y)
+    private val start = width / from.scale
+    private val end = width / to.scale
+    private val bend = if (widest == null) 0.0 else 2 * widest / far
+    private val rise = -asinh((end * end - start * start + bend * bend * far * far) / (2 * start * bend * far))
+    private val fall = -asinh((end * end - start * start - bend * bend * far * far) / (2 * end * bend * far))
+
+    fun at(share: Double): SketchView {
+        if (share <= 0.0) return from
+        if (share >= 1.0) return to
+        val gone = eased(share)
+        if (bend == 0.0) return from.toward(to, gone)
+        val now = rise + (fall - rise) * gone
+        val part = (start / bend * cosh(rise) * (tanh(now) - tanh(rise)) / far).coerceIn(0.0, 1.0)
+        return SketchView(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part, width / (start * cosh(rise) / cosh(now)))
+    }
+
+    private fun eased(share: Double): Double = if (share > 0.5) 1 - eased(1 - share) else {
+        val t = (share / RAMP).coerceAtMost(1.0)
+        (RAMP * t * t * t * (1 - t / 2) + (share - RAMP).coerceAtLeast(0.0)) / (1 - RAMP)
+    }
+
+    private companion object {
+        const val RAMP = 0.4
     }
 }

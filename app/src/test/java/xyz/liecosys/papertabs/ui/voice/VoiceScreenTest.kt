@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
@@ -37,6 +39,11 @@ import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.moveToTrash
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
 import xyz.liecosys.papertabs.data.voice.lengthText
@@ -111,7 +118,12 @@ class VoiceScreenTest {
 
     private fun note(title: String, vararg texts: String): Long = offMain {
         app.repository.createNewNote().also { id ->
-            app.repository.saveNote(id, title, "#CBE1F5", texts.mapIndexed { at, text -> NoteLineEntity(noteId = id, text = text, lineOrder = at) })
+            app.repository.saveNote(
+                id,
+                title,
+                "#CBE1F5",
+                texts.mapIndexed { at, text -> NoteLineEntity(noteId = id, text = text, lineOrder = at) }
+            )
         }
     }
 
@@ -147,7 +159,13 @@ class VoiceScreenTest {
             machine.isSpeakerHeld = true
             press("Play")
             shown("controls") { isThere("Louder") }
+            press("Loop")
+            assertTrue(VoicePlayer.now.value!!.isLooping)
+            rule.onNodeWithContentDescription("Loop").assertIsSelected()
             look("playing")
+            VoicePlayer.nextSpeed()
+            rule.waitForIdle()
+            look("playing-fast")
             shown("saved") { voices(id).size == 1 }
             val moment = voices(id).single().voice!!.moments.values.single()
             press("Pause")
@@ -167,11 +185,39 @@ class VoiceScreenTest {
     }
 
     @Test
+    fun theLineOnThePillIsDraggedAndASwipeUpStopsIt() {
+        val id = recorded("Trip", "one", "two")
+        offMain { app.repository.setPinned(id, false) }
+        ActivityScenario.launch<MainActivity>(openAppIntent(app, id)).use {
+            xyz.liecosys.papertabs.data.settings.AppSettings.voiceOnCards.set(app, false)
+            try {
+                machine.isSpeakerHeld = true
+                press("Play")
+                press("Back")
+                shown("pill") { isThere("Pause") && rule.onAllNodesWithText("Search notes").fetchSemanticsNodes().isNotEmpty() }
+                val line = rule.onNodeWithContentDescription("Voice note", useUnmergedTree = true)
+                line.performTouchInput { swipe(centerLeft, center, 300) }
+                rule.waitForIdle()
+                val now = VoicePlayer.now.value!!
+                assertEquals(0.5f, now.positionMs.toFloat() / now.durationMs, 0.03f)
+                VoicePlayer.pause()
+                line.performTouchInput { swipe(center, centerLeft - androidx.compose.ui.geometry.Offset(width * 0.2f, 0f), 300) }
+                rule.waitForIdle()
+                assertEquals(1L, VoicePlayer.now.value!!.positionMs)
+                line.performTouchInput { swipe(center, center - androidx.compose.ui.geometry.Offset(0f, height * 3f), 300) }
+                shown("gone") { VoicePlayer.now.value == null }
+            } finally {
+                xyz.liecosys.papertabs.data.settings.AppSettings.voiceOnCards.set(app, true)
+            }
+        }
+    }
+
+    @Test
     fun thePillFollowsToTheBoardAtTheTopAndASwipeStopsIt() {
         val id = recorded("Trip", "one", "two")
         offMain { app.repository.setPinned(id, false) }
         ActivityScenario.launch<MainActivity>(openAppIntent(app, id)).use {
-            xyz.liecosys.papertabs.ui.theme.FontStyleStore.setVoiceOnCards(app, false)
+            xyz.liecosys.papertabs.data.settings.AppSettings.voiceOnCards.set(app, false)
             machine.isSpeakerHeld = true
             press("Play")
             press("Back")
@@ -183,7 +229,7 @@ class VoiceScreenTest {
             rule.onNodeWithContentDescription("Pause").performTouchInput { swipeLeft(startX = right, endX = -width * 6f) }
             shown("gone") { VoicePlayer.now.value == null }
             shown("pill gone") { !isThere("Pause") }
-            xyz.liecosys.papertabs.ui.theme.FontStyleStore.setVoiceOnCards(app, true)
+            xyz.liecosys.papertabs.data.settings.AppSettings.voiceOnCards.set(app, true)
         }
     }
 

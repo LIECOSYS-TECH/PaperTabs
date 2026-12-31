@@ -1,19 +1,21 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.theme.PaperTokens
-import xyz.liecosys.papertabs.R
-import androidx.compose.ui.res.stringResource
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -21,13 +23,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.ui.components.CopiedTextCleaner
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperFieldShape
 import xyz.liecosys.papertabs.ui.components.PaperIconButton
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperKeyboard
+import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
+import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 internal fun hasOuterSpace(passphrase: String): Boolean = passphrase != passphrase.trim()
 
@@ -44,7 +51,14 @@ internal fun PassphraseField(
     onAction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    PaperKeyboard {
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val short = remember(clipboard) {
+        SensitiveClipboard(clipboard, context.getSystemService(ClipboardManager::class.java)) {
+            CopiedTextCleaner.schedule(context.applicationContext)
+        }
+    }
+    CompositionLocalProvider(LocalClipboard provides short) { PaperKeyboard {
         OutlinedTextField(
             value = value,
             onValueChange = { text -> onValueChange(text.filterNot { it == '\n' || it == '\r' }) },
@@ -53,8 +67,10 @@ internal fun PassphraseField(
             trailingIcon = {
                 PaperIconButton(
                     onClick = { onShownChange(!isShown) },
-                    contentDescription = if (isShown) stringResource(R.string.hide_passphrase) else stringResource(R.string.show_passphrase),
-                    stateDescription = if (isShown) stringResource(R.string.passphrase_visible) else stringResource(R.string.passphrase_hidden),
+                    contentDescription =
+                        if (isShown) stringResource(R.string.hide_passphrase) else stringResource(R.string.show_passphrase),
+                    stateDescription =
+                        if (isShown) stringResource(R.string.passphrase_visible) else stringResource(R.string.passphrase_hidden),
                     selected = isShown,
                     size = 36.dp,
                     modifier = Modifier.padding(end = 8.dp)
@@ -85,5 +101,5 @@ internal fun PassphraseField(
                 .fillMaxWidth()
                 .semantics { this.contentType = contentType }
         )
-    }
+    } }
 }

@@ -9,8 +9,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
@@ -33,19 +33,21 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.board.TextFile
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
-import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.support.waitFor
+import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -70,8 +72,8 @@ class QuickCaptureTest {
 
     @After
     fun forget() {
-        FontStyleStore.setQuickFolder(app, null)
-        FontStyleStore.setAppLockEnabled(app, false)
+        AppSettings.quickFolder.set(app, null)
+        AppSettings.setAppLockEnabled(app, false)
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()
@@ -88,7 +90,7 @@ class QuickCaptureTest {
             readFile = { Result.success(TextFile("list.txt", "one\r\ntwo\r\nthree")) },
             onSaveFailed = { failures++ },
             onSaved = { savedNotes++ },
-            rememberFolder = { FontStyleStore.setQuickFolder(app, it) }
+            rememberFolder = { AppSettings.quickFolder.set(app, it) }
         )).also {
             it.open(incoming)
         }
@@ -313,7 +315,7 @@ class QuickCaptureTest {
         rule.onNodeWithContentDescription("Folder: No folder").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Work").performClick()
-        rule.waitFor { FontStyleStore.quickFolder.value == work }
+        rule.waitFor { AppSettings.quickFolder.value == work }
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Folder: Work").assertExists()
         type(model, "milk")
@@ -329,19 +331,46 @@ class QuickCaptureTest {
     fun aDeletedFolderMeansNoFolderAndAppLockHidesTheName() {
         val model = model()
         val work = offMain { app.repository.createFolder("Work") }
-        FontStyleStore.setQuickFolder(app, work)
+        AppSettings.quickFolder.set(app, work)
         AppLockSession.hide()
-        FontStyleStore.setAppLockEnabled(app, true)
+        AppSettings.setAppLockEnabled(app, true)
         AppLockSession.hide()
         show(model)
         rule.onNodeWithContentDescription("Folder: Last folder").assertExists()
         rule.onNodeWithText("Work").assertDoesNotExist()
-        FontStyleStore.setQuickFolder(app, 999L)
+        AppSettings.quickFolder.set(app, 999L)
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Folder: No folder").assertExists()
         type(model, "milk")
         model.save()
         waitUntil("saved") { savedNotes == 1 }
         assertNull(offMain { app.repository.getAllNotesOnce() }.single().note.folderId)
+    }
+
+    @Test
+    fun somethingSharedRightAfterSavingStartsANewCard() {
+        val model = model()
+        type(model, "first")
+        model.save()
+        waitUntil("closed") { model.state.value.isClosed }
+        model.open(Incoming("", "second"))
+        waitUntil("open again") { !model.state.value.isClosed && texts(model) == listOf("second") }
+        waitUntil("first is saved") { savedNotes == 1 }
+        model.save()
+        waitUntil("second is saved") { savedNotes == 2 }
+        assertEquals(
+            setOf("first", "second"),
+            offMain { app.repository.getAllNotesOnce() }.map { it.lines.first { line -> line.text.isNotEmpty() }.text }.toSet()
+        )
+        assertEquals(0, failures)
+    }
+
+    @Test
+    fun moreLinesThanANoteHoldsAreRefused() {
+        val model = model()
+        type(model, "kept")
+        model.updateTitle((0..xyz.liecosys.papertabs.data.TextLimits.LINES + 1).joinToString("\n") { "$it" })
+        assertEquals(listOf("kept"), texts(model))
+        assertNotNull(model.state.value.error)
     }
 }

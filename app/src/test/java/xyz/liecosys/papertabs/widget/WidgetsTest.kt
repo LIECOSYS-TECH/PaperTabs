@@ -44,16 +44,20 @@ import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.repository.NewNote
-import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.importNotes
+import xyz.liecosys.papertabs.data.repository.moveToTrash
+import xyz.liecosys.papertabs.data.repository.permanentlyDelete
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w360dp-h780dp-xhdpi")
@@ -77,9 +81,9 @@ class WidgetsTest {
     fun forget() {
         watching.cancel()
         WidgetTextRenderer.forget()
-        FontStyleStore.setAppLockEnabled(app, false)
-        FontStyleStore.setAutoSortChecked(app, false)
-        FontStyleStore.setStyle(app, PaperFontStyle.COMIC_NEUE)
+        AppSettings.setAppLockEnabled(app, false)
+        AppSettings.autoSortChecked.set(app, false)
+        AppSettings.setStyle(app, PaperFontStyle.COMIC_NEUE)
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()
@@ -87,7 +91,7 @@ class WidgetsTest {
 
     private fun add(title: String, vararg lines: String, type: String = NoteLineEntity.TYPE_TEXT): Long = offMain {
         app.repository.importNotes(
-            listOf(NewNote(title, lines.map { NoteRepository.QuickCaptureLineInput(it, type) })), null
+            listOf(NewNote(title, lines.map { QuickCaptureLineInput(it, type) })), null
         ).single()
     }
 
@@ -115,7 +119,7 @@ class WidgetsTest {
         waitUntil("gone") { view() == WidgetView.Gone }
         PaperNoteWidgetPrefs.setSelectedNoteId(app, 5, PaperNoteWidgetPrefs.MOST_RECENT_NOTE_ID)
         waitUntil("the latest") { (view() as? WidgetView.Shown)?.item?.note?.title == "Doctor questions" }
-        FontStyleStore.setAppLockEnabled(app, true)
+        AppSettings.setAppLockEnabled(app, true)
         waitUntil("app lock") { view() == WidgetView.AppLocked }
     }
 
@@ -138,7 +142,15 @@ class WidgetsTest {
             repeat(500) { n ->
                 val id = dao.insertNote(NoteEntity(title = "t$n", colorHex = "#CBE1F5", sortOrder = n))
                 dao.insertLines(
-                    List(5) { NoteLineEntity(noteId = id, text = if (it == 0) "" else "l$it", isChecklist = it > 1, isChecked = it == 2, lineOrder = it) }
+                    List(5) {
+                        NoteLineEntity(
+                            noteId = id,
+                            text = if (it == 0) "" else "l$it",
+                            isChecklist = it > 1,
+                            isChecked = it == 2,
+                            lineOrder = it
+                        )
+                    }
                 )
             }
         }
@@ -161,7 +173,7 @@ class WidgetsTest {
         assertEquals(listOf("a", "b", "c"), lines(id).map { it.text })
         assertFalse(offMain { app.repository.setWidgetLineChecked(id, first, true) })
         offMain { app.repository.setWidgetLineChecked(id, first, false) }
-        FontStyleStore.setAutoSortChecked(app, true)
+        AppSettings.autoSortChecked.set(app, true)
         offMain { app.repository.setWidgetLineChecked(id, first, true) }
         assertEquals(listOf("b", "c", "a"), lines(id).map { it.text })
         offMain { app.repository.setWidgetLineChecked(id, first, false) }
@@ -199,9 +211,9 @@ class WidgetsTest {
         assertEquals(Bitmap.Config.ARGB_8888, WidgetTextRenderer.draw(app, "milk \uD83E\uDD5B", look).bitmap.config)
         assertTrue(WidgetTextRenderer.cachedBytes > 0)
         val before = WidgetTextRenderer.draw(app, "plain 123 #", look)
-        FontStyleStore.setStyle(app, PaperFontStyle.HANDWRITING)
+        AppSettings.setStyle(app, PaperFontStyle.HANDWRITING)
         assertFalse(before === WidgetTextRenderer.draw(app, "plain 123 #", look))
-        FontStyleStore.setAppLockEnabled(app, true)
+        AppSettings.setAppLockEnabled(app, true)
         assertEquals(0, WidgetTextRenderer.cachedBytes)
         val budget = PictureBudget(before.bitmap.allocationByteCount)
         assertTrue(budget.takes(before))
@@ -210,13 +222,11 @@ class WidgetsTest {
 
     @Test
     fun readingTheSettingsAgainChangesNothing() {
-        FontStyleStore.setAutoSortChecked(app, true)
+        AppSettings.autoSortChecked.set(app, true)
         app.getSharedPreferences(xyz.liecosys.papertabs.data.AppStorage.PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
-        FontStyleStore.init(app)
-        assertTrue(FontStyleStore.autoSortChecked.value)
+        AppSettings.init(app)
+        assertTrue(AppSettings.autoSortChecked.value)
     }
-
-    private object SomeId : GlanceId
 
     private fun show(width: Int, height: Int, content: @Composable () -> Unit): View {
         val widget = object : GlanceAppWidget() {

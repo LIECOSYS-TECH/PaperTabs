@@ -18,7 +18,7 @@ data class QuickDraft(
     val title: String,
     val colorHex: String,
     val listMode: String,
-    val lines: List<NoteRepository.QuickCaptureLineInput>
+    val lines: List<QuickCaptureLineInput>
 ) {
     val isBlank: Boolean
         get() = title.isBlank() && lines.all { it.text.isBlank() }
@@ -83,7 +83,7 @@ class QuickDrafts(private val noteDao: NoteDao, private val appContext: Context)
             listMode = root.optString("mode", NoteLineEntity.TYPE_TEXT),
             lines = List(lines.length()) { index ->
                 val line = lines.getJSONObject(index)
-                NoteRepository.QuickCaptureLineInput(
+                QuickCaptureLineInput(
                     text = line.getString("text"),
                     lineType = line.getString("type"),
                     isChecked = line.getBoolean("done")

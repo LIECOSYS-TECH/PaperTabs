@@ -9,7 +9,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-class Outline(private val tolerance: Double, private val near: Bounds?) {
+class Outline(val tolerance: Double, private val near: Bounds?) {
     val contours = ArrayList<DoubleArray>()
 
     fun fill(curves: Curves) = add(curves.flat(tolerance, near), isFilled = true)
@@ -18,14 +18,20 @@ class Outline(private val tolerance: Double, private val near: Bounds?) {
 
     fun stroke(trace: Trace) {
         val half = trace.width / 2
-        val flat = trace.curves.flatten(tolerance, near?.grown(half * WIDEST))
+        val flat = trace.curves.flatten(tolerance, near?.grown(half * WIDEST), near?.let { Brush(it, half, tolerance) })
+        if (near != null && flat.isCovering) {
+            contours += doubleArrayOf(near.left, near.top, near.right, near.top, near.right, near.bottom, near.left, near.bottom)
+            return
+        }
         val last = flat.size - 1
         for (i in 0..last) {
             val isBeside = flat.isNear(i) || (i < last && flat.isNear(i + 1))
             if (!isBeside) continue
             val isRepeat = i == last && trace.curves.isClosed
             if (!isRepeat && (i == 0 || i == last || turns(flat, i, half))) circle(flat.x(i), flat.y(i), half * flat.weight(i))
-            if (i < last && flat.isNear(i + 1)) segment(flat.x(i), flat.y(i), half * flat.weight(i), flat.x(i + 1), flat.y(i + 1), half * flat.weight(i + 1))
+            if (i < last && flat.isNear(i + 1)) {
+                segment(flat.x(i), flat.y(i), half * flat.weight(i), flat.x(i + 1), flat.y(i + 1), half * flat.weight(i + 1))
+            }
         }
     }
 

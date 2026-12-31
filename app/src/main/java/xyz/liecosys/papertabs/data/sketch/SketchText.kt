@@ -8,12 +8,14 @@ import android.graphics.PathMeasure
 import android.text.Layout
 import android.text.Spanned
 import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.style.CharacterStyle
 import kotlin.math.ceil
 import kotlin.math.max
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.brandDrawn
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
 import xyz.liecosys.papertabs.ui.theme.PaperTypefaces
 
 internal object SketchText {
@@ -21,20 +23,30 @@ internal object SketchText {
     private const val TRACED_SIZE = 1000f
     private const val TRACE_ERROR = 0.05f
 
-    private fun paint(context: Context, size: Float, color: Int): TextPaint {
-        val font = FontStyleStore.currentStyle.value
+    fun fontOf(words: Words): PaperFontStyle =
+        PaperFontStyle.entries.firstOrNull { it.key == words.extra.font } ?: AppSettings.currentStyle.value
+
+    fun isRightToLeft(text: String) = TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(text, 0, text.length)
+
+    private fun paint(context: Context, size: Float, color: Int, words: Words): TextPaint {
+        val font = fontOf(words)
         return TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
             this.color = color
             textSize = size * PaperTypefaces.scaleOf(font)
-            typeface = PaperTypefaces.of(context, font, isBold = false)
+            typeface = PaperTypefaces.of(context, font, isBold = words.extra.isBold)
         }
     }
 
     fun layout(context: Context, words: Words, color: Int, isDark: Boolean): StaticLayout {
-        val text = brandDrawn(context, words.text, isDark, PaperTypefaces.scaleOf(FontStyleStore.currentStyle.value))
+        val text = brandDrawn(context, words.text, isDark, PaperTypefaces.scaleOf(fontOf(words)))
         val width = ceil(words.wide / words.size * DRAWN_SIZE).coerceIn(1.0, 100_000.0).toInt() + 1
-        return StaticLayout.Builder.obtain(text, 0, text.length, paint(context, DRAWN_SIZE, color), width)
-            .setAlignment(if (words.isCentered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint(context, DRAWN_SIZE, color, words), width)
+            .setAlignment(when {
+                words.isCentered && words.extra.side == Side.Start -> Layout.Alignment.ALIGN_CENTER
+                words.extra.side == Side.Middle -> Layout.Alignment.ALIGN_CENTER
+                words.extra.side == Side.End -> Layout.Alignment.ALIGN_OPPOSITE
+                else -> Layout.Alignment.ALIGN_NORMAL
+            })
             .setUseLineSpacingFromFallbacks(true)
             .setIncludePad(false)
             .build()
@@ -44,7 +56,10 @@ internal object SketchText {
         val layout = layout(context, words.copy(wide = widest), words.color, false)
         val used = (0 until layout.lineCount).maxOfOrNull { layout.getLineMax(it) } ?: 0f
         val unit = words.size / DRAWN_SIZE
-        return words.copy(wide = max((ceil(used) + 2) * unit, words.size / 2), tall = layout.height * unit)
+        return words.copy(
+            wide = if (words.extra.isWrapped) widest else max((ceil(used) + 2) * unit, words.size / 2),
+            tall = layout.height * unit
+        )
     }
 
     fun top(words: Words, layout: StaticLayout) =
@@ -70,7 +85,11 @@ internal object SketchText {
                 val next = (text as? Spanned)?.nextSpanTransition(at, end, CharacterStyle::class.java) ?: end
                 val spans = (text as? Spanned)?.getSpans(at, next, CharacterStyle::class.java).orEmpty()
                 val look = TextPaint(paint).also { spans.forEach { span -> span.updateDrawState(it) } }
-                val left = if (spans.isEmpty() && at == layout.getLineStart(line) && next == end) layout.getLineLeft(line) else layout.getPrimaryHorizontal(at)
+                val left = if (
+                    spans.isEmpty() &&
+                    at == layout.getLineStart(line) &&
+                    next == end
+                ) layout.getLineLeft(line) else layout.getPrimaryHorizontal(at)
                 val piece = text.subSequence(at, next).toString()
                 all += look.color to outlines(words, piece, look, left * grow, layout.getLineBaseline(line) * grow, top, unit)
                 at = next
@@ -79,7 +98,15 @@ internal object SketchText {
         return all
     }
 
-    private fun outlines(words: Words, text: String, paint: TextPaint, left: Float, base: Float, top: Double, unit: Double): List<DoubleArray> {
+    private fun outlines(
+        words: Words,
+        text: String,
+        paint: TextPaint,
+        left: Float,
+        base: Float,
+        top: Double,
+        unit: Double
+    ): List<DoubleArray> {
         val out = ArrayList<DoubleArray>()
         val path = Path()
         paint.getTextPath(text, 0, text.length, left, base, path)

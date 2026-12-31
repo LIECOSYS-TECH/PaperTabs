@@ -1,64 +1,63 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.trash
 
-import xyz.liecosys.papertabs.data.voice.lengthText
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.data.pictures.Picture
-import xyz.liecosys.papertabs.ui.pictures.rememberPicture
-import android.content.ClipData
 import android.content.ClipboardManager
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
-import kotlinx.coroutines.launch
-import xyz.liecosys.papertabs.ui.components.CopiedTextCleaner
-import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
-import xyz.liecosys.papertabs.ui.editor.LinkCard
-import xyz.liecosys.papertabs.ui.editor.SmartSpan
-import xyz.liecosys.papertabs.ui.editor.marked
-import xyz.liecosys.papertabs.ui.editor.rememberSpans
-import xyz.liecosys.papertabs.ui.editor.tapOnSpan
-import xyz.liecosys.papertabs.ui.components.rememberStrike
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.numberLines
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.voice.lengthText
+import xyz.liecosys.papertabs.ui.components.CopiedTextCleaner
 import xyz.liecosys.papertabs.ui.components.LineDirection
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperCheckbox
 import xyz.liecosys.papertabs.ui.components.PaperSheet
+import xyz.liecosys.papertabs.ui.components.SensitiveClipboard
 import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.putText
+import xyz.liecosys.papertabs.ui.components.rememberStrike
+import xyz.liecosys.papertabs.ui.editor.LinkCard
+import xyz.liecosys.papertabs.ui.editor.SmartSpan
+import xyz.liecosys.papertabs.ui.editor.marked
+import xyz.liecosys.papertabs.ui.editor.rememberSpans
+import xyz.liecosys.papertabs.ui.editor.tapOnSpan
+import xyz.liecosys.papertabs.ui.pictures.rememberPicture
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
@@ -85,7 +84,6 @@ internal fun TrashedNoteSheet(
     var tapped by remember { mutableStateOf<SmartSpan?>(null) }
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
-    val appName = stringResource(R.string.app_name)
     val scope = rememberCoroutineScope()
     tapped?.let { span ->
         LinkCard(
@@ -99,7 +97,7 @@ internal fun TrashedNoteSheet(
                 } else {
                     clipboard
                 }
-                scope.launch { target.setClipEntry(ClipEntry(ClipData.newPlainText(appName, text))) }
+                scope.launch { target.putText(context, text) }
             },
             onDismiss = { tapped = null }
         )
@@ -126,7 +124,10 @@ internal fun TrashedNoteSheet(
         ) {
             if (lines.none { it.text.isNotBlank() || it.picture != null }) {
                 item {
-                    Text(stringResource(R.string.empty_note), style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.EmptyNoteInk))
+                    Text(
+                        stringResource(R.string.empty_note),
+                        style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.EmptyNoteInk)
+                    )
                 }
             } else {
                 itemsIndexed(lines, key = { _, line -> line.id }) { index, line -> TrashedLine(line, numbers[index]) { tapped = it } }
@@ -150,7 +151,9 @@ private fun TrashedLine(line: NoteLineEntity, number: Int, onTap: (SmartSpan) ->
     if (line.lineType == NoteLineEntity.TYPE_PICTURE) {
         line.picture?.let(Picture::read)?.let { picture ->
             val voice = picture.voice
-            if (voice == null) TrashedPicture(picture) else Text("\u266A " + stringResource(R.string.voice_note) + " " + lengthText(voice.durationMs))
+            if (voice == null) TrashedPicture(picture) else Text(
+                "\u266A " + stringResource(R.string.voice_note) + " " + lengthText(voice.durationMs)
+            )
         }
         return
     }

@@ -1,17 +1,17 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
-import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Composable
 import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 
 internal const val BURST_MS = 800L
 
@@ -74,7 +74,8 @@ internal fun Modifier.oneTapPerChange(): Modifier = pointerInput(Unit) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val down = event.changes.singleOrNull { it.changedToDownIgnoreConsumed() }
             if (down != null && event.changes.size == 1) {
-                val goesOn = place.isSpecified && down.uptimeMillis - last < SAME_BURST_MS && (down.position - place).getDistance() < 48.dp.toPx()
+                val goesOn = place.isSpecified && down.uptimeMillis - last < SAME_BURST_MS &&
+                    (down.position - place).getDistance() < 48.dp.toPx()
                 if (!goesOn) changes = UnderTheFinger.changes
                 isDeaf = goesOn && changes != UnderTheFinger.changes
                 place = down.position

@@ -1,10 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
-import xyz.liecosys.papertabs.ui.components.plainError
-import xyz.liecosys.papertabs.data.cutTo
-import xyz.liecosys.papertabs.data.cleanText
-import xyz.liecosys.papertabs.data.TextLimits
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,9 +9,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import xyz.liecosys.papertabs.data.local.FolderEntity
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
@@ -27,11 +23,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.LongText
+import xyz.liecosys.papertabs.data.TextLimits
+import xyz.liecosys.papertabs.data.cleanText
+import xyz.liecosys.papertabs.data.cutTo
+import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
 import xyz.liecosys.papertabs.data.repository.QuickDraft
 import xyz.liecosys.papertabs.data.repository.StoredDraft
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNoteFromQuickCaptureLines
+import xyz.liecosys.papertabs.data.repository.observeAllFolders
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.board.TextFile
+import xyz.liecosys.papertabs.ui.components.plainError
 import xyz.liecosys.papertabs.ui.editor.EditableLine
 import xyz.liecosys.papertabs.ui.editor.EnterCarry
 import xyz.liecosys.papertabs.ui.editor.JoinResult
@@ -42,7 +48,6 @@ import xyz.liecosys.papertabs.ui.editor.cleanBreaks
 import xyz.liecosys.papertabs.ui.editor.pasteIntoTitle
 import xyz.liecosys.papertabs.ui.editor.pasteMarkedRows
 import xyz.liecosys.papertabs.ui.editor.rowsOf
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 internal data class Incoming(
     val subject: String = "",
@@ -84,7 +89,7 @@ internal data class QuickCaptureState(
         title = title,
         colorHex = colorHex,
         listMode = listMode,
-        lines = lines.map { NoteRepository.QuickCaptureLineInput(it.text, it.lineType, it.isChecked) }
+        lines = lines.map { QuickCaptureLineInput(it.text, it.lineType, it.isChecked) }
     )
 }
 
@@ -128,7 +133,7 @@ internal class QuickCaptureViewModel(
     private fun blank(): QuickCaptureState {
         val line = EditableLine(clientKey = newKey())
         return QuickCaptureState(
-            colorHex = FontStyleStore.defaultNoteColor.value,
+            colorHex = AppSettings.defaultNoteColor.value,
             lines = listOf(line),
             pendingFocusKey = line.clientKey
         )
@@ -136,6 +141,8 @@ internal class QuickCaptureViewModel(
 
     private fun edit(change: (QuickCaptureState) -> QuickCaptureState) {
         if (_state.value.isSaving) return
+        val before = _state.value.lines.size
+        if (change(_state.value).lines.size.let { it > TextLimits.LINES && it > before }) return showError(text(R.string.lines_limit))
         _state.update { change(it).copy(error = null) }
         changes.value++
     }
@@ -144,6 +151,10 @@ internal class QuickCaptureViewModel(
         viewModelScope.launch {
             opening.withLock {
                 if (!isVaultReady()) return@withLock
+                if (isOver && incoming != null) {
+                    leaving?.join()
+                    startAgain()
+                }
                 if (_state.value.isBlank && !isAppLocked()) {
                     repository.drafts.latest(draftId)?.let { if (_state.value.isBlank) show(it.draft, it.id) }
                 }
@@ -151,6 +162,16 @@ internal class QuickCaptureViewModel(
                 lookForOtherDraft()
             }
         }
+    }
+
+    private var leaving: Job? = null
+
+    private suspend fun startAgain() = storing.withLock {
+        draftId = null
+        stored = null
+        carry.clear()
+        _state.value = blank()
+        isOver = false
     }
 
     private suspend fun lookForOtherDraft() {
@@ -175,10 +196,10 @@ internal class QuickCaptureViewModel(
         }
         val draft = QuickDraft(
             title = title.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty(),
-            colorHex = FontStyleStore.defaultNoteColor.value,
+            colorHex = AppSettings.defaultNoteColor.value,
             listMode = NoteLineEntity.TYPE_TEXT,
             lines = LongText.split(cleanBreaks(body).text).map {
-                NoteRepository.QuickCaptureLineInput(it, NoteLineEntity.TYPE_TEXT)
+                QuickCaptureLineInput(it, NoteLineEntity.TYPE_TEXT)
             }
         )
         when {
@@ -297,10 +318,10 @@ internal class QuickCaptureViewModel(
         if (current.isSaving || isOver) return
         _state.update { it.copy(isSaving = true, error = null, arrived = null) }
         repository.saves.begin()
-        appScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        leaving = appScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val draft = current.toDraft()
-                val folderId = FontStyleStore.quickFolder.value
+                val folderId = AppSettings.quickFolder.value
                 val kept = isVaultReady() && write(draft)
                 val id = draftId
                 withContext(Dispatchers.Main) {
@@ -327,7 +348,7 @@ internal class QuickCaptureViewModel(
 
     fun discard() {
         finish()
-        appScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        leaving = appScope.launch(start = CoroutineStart.UNDISPATCHED) {
             storing.withLock {
                 draftId?.let { id -> runCatching { repository.drafts.delete(id) } }
             }

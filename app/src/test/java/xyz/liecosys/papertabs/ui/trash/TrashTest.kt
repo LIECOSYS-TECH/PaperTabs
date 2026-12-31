@@ -1,8 +1,8 @@
 package xyz.liecosys.papertabs.ui.trash
 
+import android.app.KeyguardManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
-import android.app.KeyguardManager
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -29,6 +29,13 @@ import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.repository.NotesGo
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.deleteFolder
+import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
+import xyz.liecosys.papertabs.data.repository.moveToTrash
+import xyz.liecosys.papertabs.data.repository.restoreFolder
+import xyz.liecosys.papertabs.data.repository.setLocked
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
@@ -38,6 +45,7 @@ import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
+import xyz.liecosys.papertabs.ui.board.readTrashed
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.security.AppLockSession
@@ -76,7 +84,12 @@ class TrashTest {
 
     private fun note(title: String, folder: Long? = null, vararg lines: String = arrayOf("text of $title")): Long = offMain {
         repo.createNewNote(folder).also { id ->
-            repo.saveNote(id, title, "#CBE1F5", lines.mapIndexed { index, line -> NoteLineEntity(noteId = id, text = line, lineOrder = index) })
+            repo.saveNote(
+                id,
+                title,
+                "#CBE1F5",
+                lines.mapIndexed { index, line -> NoteLineEntity(noteId = id, text = line, lineOrder = index) }
+            )
         }
     }
 

@@ -26,7 +26,7 @@ private const val BODY_AT = NONCE_2_AT + 12
 class BackupFormatTest {
     private val golden: ByteArray by lazy { checkNotNull(javaClass.getResourceAsStream("/backup-v3.ptabs")).use { it.readBytes() } }
 
-    private fun open(blob: ByteArray, passphrase: String = PASSPHRASE) = BackupCryptoManager.decryptBackupWithFolders(blob, passphrase)
+    private fun open(blob: ByteArray, passphrase: String = PASSPHRASE) = BackupCipher.decrypt(blob, passphrase)
 
     private fun refuses(what: String, blob: ByteArray, passphrase: String = PASSPHRASE) {
         val problem = runCatching { open(blob, passphrase) }.exceptionOrNull()
@@ -66,7 +66,9 @@ class BackupFormatTest {
 
     @Test
     fun aCutFileIsRefused() {
-        listOf(0, 1, 5, BODY_AT, BODY_AT + 16, BODY_AT + 33, golden.size / 2, golden.size - 1).forEach { refuses("$it bytes", golden.copyOf(it)) }
+        listOf(0, 1, 5, BODY_AT, BODY_AT + 16, BODY_AT + 33, golden.size / 2, golden.size - 1).forEach {
+            refuses("$it bytes", golden.copyOf(it))
+        }
         refuses("one byte more", golden + 0)
     }
 
@@ -81,7 +83,7 @@ class BackupFormatTest {
 
     @Test
     fun aFileThatIsTooLargeIsRefusedBeforeTheSlowPart() {
-        refuses("too large", golden.copyOf(BackupCryptoManager.MAX_BACKUP_BYTES + 1))
+        refuses("too large", golden.copyOf(BackupCipher.MAX_BACKUP_BYTES + 1))
     }
 
     @Test
@@ -91,7 +93,7 @@ class BackupFormatTest {
 
     @Test
     fun bothUnicodeFormsOfAPassphraseOpenTheSameFile() {
-        val blob = BackupCryptoManager.encryptBackup(emptyList(), "caf\u00e9 caf\u00e9 caf\u00e9", emptyList(), null)
+        val blob = BackupCipher.encrypt(emptyList(), "caf\u00e9 caf\u00e9 caf\u00e9", emptyList(), null)
         open(blob, "cafe\u0301 cafe\u0301 cafe\u0301")
     }
 
@@ -107,9 +109,9 @@ class BackupFormatTest {
                     .withSalt(salt).withMemoryAsKB(65536).withIterations(3).withParallelism(1).build()
             )
         }.generateBytes(PASSPHRASE.toByteArray(), keys)
-        fun call(name: String, vararg parts: ByteArray) = BackupCryptoManager::class.java
+        fun call(name: String, vararg parts: ByteArray) = BackupCipher::class.java
             .getDeclaredMethod(name, *Array(parts.size) { ByteArray::class.java }).apply { isAccessible = true }
-            .invoke(BackupCryptoManager, *parts) as ByteArray
+            .invoke(BackupCipher, *parts) as ByteArray
         val inner = call("xchacha20Poly1305Encrypt", keys.copyOf(32), nonce1, content.toByteArray(), magic)
         return magic + salt + nonce1 + nonce2 + call("aesGcmEncrypt", keys.copyOfRange(32, 64), nonce2, inner, magic + salt + nonce1)
     }
@@ -137,7 +139,7 @@ class BackupFormatTest {
         assertEquals(0L, note.createdAt)
         assertEquals(0, note.destructNotifyMinutes)
         assertTrue(note.updatedAt < latest)
-        assertEquals(listOf("One", "Two"), BackupCryptoManager.normalizeFolders(backup.folders).map { it.name })
+        assertEquals(listOf("One", "Two"), BackupJson.normalizeFolders(backup.folders).map { it.name })
         assertTrue(backup.folders.all { it.createdAt < latest })
     }
 

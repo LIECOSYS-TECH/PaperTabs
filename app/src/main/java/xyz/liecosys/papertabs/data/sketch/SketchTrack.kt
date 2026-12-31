@@ -43,13 +43,49 @@ class Track(val points: DoubleArray, val half: Double) {
         return least
     }
 
-    fun isNear(x1: Double, y1: Double, x2: Double, y2: Double, reach: Double, isWanted: (Double, Double) -> Boolean = { _, _ -> true }): Boolean {
+    fun nearest(x: Double, y: Double, most: Double): DoubleArray? {
+        var least = most
+        var found: DoubleArray? = null
+        for (group in 0 until groups) {
+            val dx = max(max(boxes[group * 4] - x, x - boxes[group * 4 + 2]), 0.0)
+            val dy = max(max(boxes[group * 4 + 1] - y, y - boxes[group * 4 + 3]), 0.0)
+            if (dx > least || dy > least) continue
+            for (i in group * GROUP until min((group + 1) * GROUP, sides)) {
+                val j = end(i)
+                val sideX = points[j * 2] - points[i * 2]
+                val sideY = points[j * 2 + 1] - points[i * 2 + 1]
+                val whole = sideX * sideX + sideY * sideY
+                val share = if (whole == 0.0) 0.0 else (
+                    ((x - points[i * 2]) * sideX + (y - points[i * 2 + 1]) * sideY) / whole
+                ).coerceIn(0.0, 1.0)
+                val px = points[i * 2] + sideX * share
+                val py = points[i * 2 + 1] + sideY * share
+                val away = hypot(px - x, py - y)
+                if (away <= least) {
+                    least = away
+                    found = doubleArrayOf(px, py)
+                }
+            }
+        }
+        return found
+    }
+
+    fun isNear(
+        x1: Double,
+        y1: Double,
+        x2: Double,
+        y2: Double,
+        reach: Double,
+        isWanted: (Double, Double) -> Boolean = { _, _ -> true }
+    ): Boolean {
         val left = min(x1, x2) - reach
         val right = max(x1, x2) + reach
         val top = min(y1, y2) - reach
         val bottom = max(y1, y2) + reach
         for (group in 0 until groups) {
-            if (boxes[group * 4] > right || boxes[group * 4 + 2] < left || boxes[group * 4 + 1] > bottom || boxes[group * 4 + 3] < top) continue
+            if (boxes[group * 4] > right || boxes[group * 4 + 2] < left || boxes[group * 4 + 1] > bottom || boxes[group * 4 + 3] < top) {
+                continue
+            }
             for (i in group * GROUP until min((group + 1) * GROUP, sides)) {
                 val j = end(i)
                 val ax = points[i * 2]
@@ -77,14 +113,24 @@ class Track(val points: DoubleArray, val half: Double) {
                 ) continue
                 for (i in group * GROUP until min((group + 1) * GROUP, sides)) {
                     val j = end(i)
-                    if (other.isNearGroup(theirs, points[i * 2], points[i * 2 + 1], points[j * 2], points[j * 2 + 1], reach, isWanted)) return true
+                    if (other.isNearGroup(theirs, points[i * 2], points[i * 2 + 1], points[j * 2], points[j * 2 + 1], reach, isWanted)) {
+                        return true
+                    }
                 }
             }
         }
         return false
     }
 
-    private fun isNearGroup(group: Int, x1: Double, y1: Double, x2: Double, y2: Double, reach: Double, isWanted: (Double, Double) -> Boolean): Boolean {
+    private fun isNearGroup(
+        group: Int,
+        x1: Double,
+        y1: Double,
+        x2: Double,
+        y2: Double,
+        reach: Double,
+        isWanted: (Double, Double) -> Boolean
+    ): Boolean {
         for (i in group * GROUP until min((group + 1) * GROUP, sides)) {
             val j = end(i)
             val ax = points[i * 2]
@@ -119,7 +165,9 @@ class Track(val points: DoubleArray, val half: Double) {
                 long = hypot(points[end(side) * 2] - points[side * 2], points[end(side) * 2 + 1] - points[side * 2 + 1])
             }
             val share = if (long > 0) ((want - passed) / long).coerceIn(0.0, 1.0) else 0.0
-            for (axis in 0..1) out[k * 2 + axis] = points[side * 2 + axis] + (points[end(side) * 2 + axis] - points[side * 2 + axis]) * share
+            for (axis in 0..1) out[k * 2 + axis] = points[side * 2 + axis] + (
+                points[end(side) * 2 + axis] - points[side * 2 + axis]
+            ) * share
         }
         return out
     }
@@ -130,6 +178,7 @@ class Track(val points: DoubleArray, val half: Double) {
         fun side(ax: Double, ay: Double, bx: Double, by: Double, x: Double, y: Double) = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
 
         fun isCrossing(ax: Double, ay: Double, bx: Double, by: Double, cx: Double, cy: Double, dx: Double, dy: Double) =
-            (side(ax, ay, bx, by, cx, cy) > 0) != (side(ax, ay, bx, by, dx, dy) > 0) && (side(cx, cy, dx, dy, ax, ay) > 0) != (side(cx, cy, dx, dy, bx, by) > 0)
+            (side(ax, ay, bx, by, cx, cy) > 0) != (side(ax, ay, bx, by, dx, dy) > 0) &&
+                (side(cx, cy, dx, dy, ax, ay) > 0) != (side(cx, cy, dx, dy, bx, by) > 0)
     }
 }

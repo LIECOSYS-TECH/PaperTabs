@@ -18,7 +18,6 @@ object PaperTokens {
     val Space2 = 8.dp
     val Space3 = 12.dp
     val Space4 = 16.dp
-    val Space6 = 24.dp
 
     val Touch = 48.dp
 }

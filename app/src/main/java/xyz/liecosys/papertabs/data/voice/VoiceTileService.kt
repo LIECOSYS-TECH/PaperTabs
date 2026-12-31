@@ -2,6 +2,7 @@
 package xyz.liecosys.papertabs.data.voice
 
 import android.app.PendingIntent
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import xyz.liecosys.papertabs.R
@@ -24,8 +25,13 @@ class VoiceTileService : TileService() {
     }
 
     private fun record() {
-        val open = PendingIntent.getActivity(this, 1002, recordIntent(this), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val open = PendingIntent.getActivity(
+            this,
+            1002,
+            recordIntent(this),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(open)
         } else {
             @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")

@@ -2,7 +2,6 @@
 package xyz.liecosys.papertabs.ui.security
 
 import android.content.Context
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -10,13 +9,14 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.AppStorage
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 object FirstLockWarning {
     private const val KEY_SHOWN = "lock_warning_shown"
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
+        AppStorage.settings(context)
 
     fun isNeeded(context: Context): Boolean = !prefs(context).getBoolean(KEY_SHOWN, false)
 

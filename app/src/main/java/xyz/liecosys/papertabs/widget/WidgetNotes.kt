@@ -1,13 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
-import xyz.liecosys.papertabs.data.pictures.PictureLine
-import kotlinx.coroutines.flow.combine
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -20,8 +19,9 @@ import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
+import xyz.liecosys.papertabs.data.pictures.PictureLine
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
 
 const val WIDGET_MAX_LINES = 30
 internal const val WIDGET_MAX_NOTES = 12
@@ -97,7 +97,7 @@ internal fun widgetNoteFlow(
     decrypt: Decrypt = decryptWith(context)
 ): Flow<WidgetView> {
     val chosen = PaperNoteWidgetPrefs.observeSelectedNoteId(context, appWidgetId)
-    return FontStyleStore.appLockEnabled.flatMapLatest {
+    return AppSettings.appLockEnabled.flatMapLatest {
         chosen.flatMapLatest { noteId ->
             when {
                 WidgetLock.isLockedFor(context, appWidgetId) -> flowOf(WidgetView.AppLocked)
@@ -114,7 +114,7 @@ internal fun widgetNoteFlow(
 internal suspend fun loadStoredBoard(
     dao: NoteDao,
     limit: Int,
-    byEdit: Boolean = FontStyleStore.boardSort.value != FontStyleStore.SORT_MANUAL
+    byEdit: Boolean = AppSettings.boardSort.value != AppSettings.SORT_MANUAL
 ): StoredBoard {
     val notes = dao.getFirstOpenNotes(limit, byEdit)
     val ids = notes.map { it.id }
@@ -150,12 +150,12 @@ internal fun widgetBoardFlow(
     context: Context,
     database: PaperTabsDatabase = PaperTabsDatabase.getInstance(context),
     decrypt: Decrypt = decryptWith(context)
-): Flow<WidgetBoard> = FontStyleStore.appLockEnabled.flatMapLatest { isLocked ->
+): Flow<WidgetBoard> = AppSettings.appLockEnabled.flatMapLatest { isLocked ->
     if (isLocked) {
         flowOf(WidgetBoard())
     } else {
-        combine(database.invalidationTracker.createFlow("notes", "note_lines"), FontStyleStore.boardSort) { _, sort ->
-            loadStoredBoard(database.noteDao(), WIDGET_MAX_NOTES, byEdit = sort != FontStyleStore.SORT_MANUAL)
+        combine(database.invalidationTracker.createFlow("notes", "note_lines"), AppSettings.boardSort) { _, sort ->
+            loadStoredBoard(database.noteDao(), WIDGET_MAX_NOTES, byEdit = sort != AppSettings.SORT_MANUAL)
         }
             .distinctUntilChanged()
             .map { readBoard(it, decrypt) }

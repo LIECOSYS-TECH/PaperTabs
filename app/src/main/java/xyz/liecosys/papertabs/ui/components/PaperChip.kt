@@ -1,23 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import xyz.liecosys.papertabs.ui.theme.fadingColor
-import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.EnterExitState
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -27,18 +17,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 import xyz.liecosys.papertabs.ui.theme.paperTypographyFor
 
 private const val FILL_MS = 200
@@ -74,7 +74,11 @@ fun PaperChip(
                 val reach = Offset(maxOf(from.x, size.width - from.x), maxOf(from.y, size.height - from.y)).getDistance()
                 drawCircle(PaperPalette.ChosenFill, reach * grown.value, from)
             }
-            .paperBorder(if (isSelected) 1.5.dp else 1.dp, if (isSelected) PaperPalette.AccentTint else PaperPalette.ControlBorder, ChipShape)
+            .paperBorder(
+                if (isSelected) 1.5.dp else 1.dp,
+                if (isSelected) PaperPalette.AccentTint else PaperPalette.ControlBorder,
+                ChipShape
+            )
             .heightIn(min = 36.dp)
             .padding(horizontal = PaperTokens.Space3, vertical = 7.dp),
         horizontalArrangement = Arrangement.Center,
@@ -121,12 +125,17 @@ fun PaperActiveChip(label: String, clearLabel: String, onClear: () -> Unit, modi
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
         )
-        MorphIcon(PaperIcons.MorphCloseX, contentDescription = null, tint = PaperPalette.AccentTint, modifier = Modifier.size(PaperTokens.IconSmall))
+        MorphIcon(
+            PaperIcons.MorphCloseX,
+            contentDescription = null,
+            tint = PaperPalette.AccentTint,
+            modifier = Modifier.size(PaperTokens.IconSmall)
+        )
     }
 }
 
 @Composable
 fun PaperChips(content: @Composable () -> Unit) = FlowRow(
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp)
+    horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space2),
+    verticalArrangement = Arrangement.spacedBy(PaperTokens.Space2)
 ) { content() }

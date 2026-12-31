@@ -7,13 +7,18 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.repository.addVoice
+import xyz.liecosys.papertabs.data.repository.forgetPictures
+import xyz.liecosys.papertabs.data.repository.hasPicture
+import xyz.liecosys.papertabs.data.repository.wasBurned
 import xyz.liecosys.papertabs.data.security.DecryptResult
 import xyz.liecosys.papertabs.data.security.NoteCryptoVault
 import xyz.liecosys.papertabs.data.security.VaultInitState
@@ -26,6 +31,7 @@ internal interface VoiceHolder {
 
 internal object VoiceInbox {
     private const val PREFS = "papertabs_voice_waiting"
+    private const val LOCKED = "L"
     private val turn = Mutex()
     private val holders = CopyOnWriteArrayList<Pair<Long, VoiceHolder>>()
 
@@ -39,17 +45,33 @@ internal object VoiceInbox {
 
     fun blobs(context: Context): Set<String> = prefs(context).all.keys.toSet()
 
-    private fun noteOf(value: String): Long? = value.substringBefore('|').substringBefore(',').toLongOrNull()
+    private class Waiting(val noteId: Long, val replaces: String?, val wasLocked: Boolean, val sealed: String)
 
-    private fun replacedBy(value: String): String? = value.substringBefore('|').substringAfter(',', "").ifEmpty { null }
+    private fun waiting(value: Any?): Waiting? {
+        val (head, sealed) = (value as? String)?.split('|', limit = 2)?.takeIf { it.size == 2 } ?: return null
+        val parts = head.split(',')
+        return Waiting(parts[0].toLongOrNull() ?: return null, parts.getOrNull(1)?.ifEmpty { null }, parts.getOrNull(2) == LOCKED, sealed)
+    }
 
-    fun isWaitingFor(context: Context, noteId: Long): Boolean =
-        prefs(context).all.values.any { (it as? String)?.let(::noteOf) == noteId }
+    fun isWaitingFor(context: Context, noteId: Long): Boolean = noteId in notes(context)
+
+    fun notes(context: Context): Set<Long> = prefs(context).all.values.mapNotNullTo(HashSet()) { waiting(it)?.noteId }
+
+    fun isHeld(noteId: Long, except: VoiceHolder): Boolean = holders.any { it.first == noteId && it.second !== except }
+
+    fun dropFor(context: Context, noteId: Long): List<String> {
+        val gone = prefs(context).all.filterValues { waiting(it)?.noteId == noteId }.keys.toList()
+        if (gone.isNotEmpty()) prefs(context).edit().apply { gone.forEach(::remove) }.commit()
+        return gone
+    }
 
     fun keep(context: Context, noteId: Long, written: String, replaces: String? = null) {
         val picture = Picture.read(written) ?: return
         val sealed = NoteCryptoVault.getInstance(context).encrypt(written, "voice:${picture.blob}")
-        prefs(context).edit().putString(picture.blob, "$noteId,${replaces.orEmpty()}|$sealed").commit()
+        val repository = (context.applicationContext as PaperTabsApp).repository
+        val isLocked = runCatching { runBlocking { repository.lockOf(noteId) } }.getOrNull()
+            ?: (waiting(prefs(context).all[picture.blob])?.wasLocked == true)
+        prefs(context).edit().putString(picture.blob, "$noteId,${replaces.orEmpty()},${if (isLocked) LOCKED else ""}|$sealed").commit()
     }
 
     fun drop(context: Context, blob: String) {
@@ -77,25 +99,33 @@ internal object VoiceInbox {
             val vault = NoteCryptoVault.getInstance(app)
             prefs(app).all.entries.sortedBy { app.repository.pictures.file(it.key).lastModified() }.forEach { (blob, value) ->
                 if (blob == VoiceRecorder.live.value?.blob) return@forEach
-                val text = value as? String ?: return@forEach
-                val noteId = noteOf(text) ?: return@forEach
-                val replaces = replacedBy(text)
-                val written = (vault.decryptChecked(text.substringAfter('|'), "voice:$blob") as? DecryptResult.Success)?.text ?: return@forEach
+                val waiting = waiting(value) ?: return@forEach
+                val noteId = waiting.noteId
+                if (app.repository.wasBurned(noteId)) return@forEach throwAway(app, blob)
+                val replaces = waiting.replaces
+                val written = (vault.decryptChecked(waiting.sealed, "voice:$blob") as? DecryptResult.Success)?.text ?: return@forEach
                 val picture = recovered(app, written) ?: return@forEach drop(app, blob)
                 val whole = picture.write()
                 val holder = holders.lastOrNull { it.first == noteId }?.second
                 val isTaken = if (holder != null) {
                     withContext(Dispatchers.Main) { holder.take(whole, replaces) }
                 } else {
-                    runCatching { app.repository.addVoice(noteId, whole, replaces) }.getOrDefault(false)
+                    runCatching { app.repository.addVoice(noteId, whole, replaces, waiting.wasLocked) }.getOrDefault(false)
                 }
                 if (isTaken && holder != null) {
                     app.appScope.launch { runCatching { dropWhenSaved(app, blob, holder) } }
                 } else if (isTaken) {
-                    drop(app, blob)
-                } else if (saysWaiting) PaperSonarController.show(app.getString(if (picture.voice == null) R.string.picture_waits_for_unlock else R.string.voice_waits_for_unlock), key = "voice-waits")
+                    throwAway(app, blob)
+                } else if (saysWaiting) PaperSonarController.show(app.getString(
+                    if (picture.voice == null) R.string.picture_waits_for_unlock else R.string.voice_waits_for_unlock
+                ), key = "voice-waits")
             }
         }
+    }
+
+    private suspend fun throwAway(app: PaperTabsApp, blob: String) {
+        drop(app, blob)
+        app.repository.forgetPictures(listOf(blob))
     }
 
     private suspend fun dropWhenSaved(app: PaperTabsApp, blob: String, holder: VoiceHolder) {

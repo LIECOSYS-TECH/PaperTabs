@@ -11,7 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -33,10 +33,10 @@ class PaperKeyboardTest {
     fun theKeyboardIsAskedNotToLearnWhileTheSettingIsOn() {
         val flag = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         assertEquals(flag or EditorInfo.IME_ACTION_NEXT, connect("").first.imeOptions)
-        FontStyleStore.setPrivateKeyboard(app, false)
+        AppSettings.privateKeyboard.set(app, false)
         assertEquals(EditorInfo.IME_ACTION_NEXT, connect("").first.imeOptions)
         assertEquals(flag or EditorInfo.IME_ACTION_NEXT, connect("", always = true).first.imeOptions)
-        FontStyleStore.setPrivateKeyboard(app, true)
+        AppSettings.privateKeyboard.set(app, true)
     }
 
     @Test

@@ -1,11 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
-import xyz.liecosys.papertabs.ui.components.LastTap
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.geometry.Rect
-import xyz.liecosys.papertabs.ui.components.rememberNow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,11 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -29,14 +25,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.ui.components.LastTap
+import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.daysUntil
 import xyz.liecosys.papertabs.ui.components.momentText
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.components.rememberNow
 import xyz.liecosys.papertabs.ui.components.untilText
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.ui.theme.written
@@ -77,7 +77,7 @@ fun RemindersOverviewDialog(
 ) {
     val sheets = LocalPaperSheets.current
     val now = rememberNow()
-    val hideLocked by FontStyleStore.hideLockedTitles.collectAsStateWithLifecycle()
+    val hideLocked by AppSettings.hideLockedTitles.collectAsStateWithLifecycle()
     val groups = groupReminders(notes, now)
 
     PaperAlertDialog(
@@ -159,7 +159,9 @@ private fun ReminderRow(
     val isSnoozed = note.isSnoozed(now)
     val times = if (note.isLocked && hideLocked) emptyList() else listOfNotNull(
         note.snoozeUntil?.takeIf { isSnoozed }?.let { stringResource(R.string.snoozed_until, untilText(context, it)) }
-            ?: note.reminderAt?.let { stringResource(if (isOverdue) R.string.reminder_since else R.string.reminder_at, momentText(context, it)) },
+            ?: note.reminderAt?.let {
+                stringResource(if (isOverdue) R.string.reminder_since else R.string.reminder_at, momentText(context, it))
+            },
         note.destructAt?.let { stringResource(R.string.self_destructs, momentText(context, it)) }
     )
 
@@ -189,7 +191,8 @@ private fun ReminderRow(
         if (isOverdue || isSnoozed) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 8.dp)
             ) {
                 if (isOverdue) {
                     PaperButton(onClick = onDone) { Text(stringResource(R.string.done)) }

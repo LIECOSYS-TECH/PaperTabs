@@ -13,7 +13,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
 
 val LocalAlwaysPrivateKeyboard = staticCompositionLocalOf { false }
 
@@ -40,7 +40,7 @@ internal fun privateRequest(
 ) = object : PlatformTextInputMethodRequest {
     override fun createInputConnection(outAttributes: EditorInfo): InputConnection {
         val inner = request.createInputConnection(outAttributes)
-        if (always || FontStyleStore.privateKeyboard.value) {
+        if (always || AppSettings.privateKeyboard.value) {
             outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
         return object : InputConnectionWrapper(inner, false) {

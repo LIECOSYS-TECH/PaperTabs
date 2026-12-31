@@ -1,13 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.voice
 
-import android.media.AudioRecordingConfiguration
-import android.media.AudioManager
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -71,7 +71,13 @@ private object AndroidVoiceMachine : VoiceMachine {
     @SuppressLint("MissingPermission")
     override fun input(): VoiceInput {
         val least = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val record = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(least, SAMPLE_RATE))
+        val record = AudioRecord(
+            MediaRecorder.AudioSource.MIC,
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(least, SAMPLE_RATE)
+        )
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
             throw IOException("The microphone is busy.")
@@ -104,7 +110,8 @@ private object AndroidVoiceMachine : VoiceMachine {
             .setUsage(if (atEar) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
-        val format = AudioFormat.Builder().setSampleRate(SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
+        val format = AudioFormat.Builder().setSampleRate(SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
         val least = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val track = AudioTrack(attributes, format, maxOf(least * 4, SAMPLE_RATE / 2), AudioTrack.MODE_STREAM, 0)
         track.play()
@@ -139,7 +146,13 @@ private object AndroidVoiceMachine : VoiceMachine {
         }
     }
 
-    private fun drain(codec: MediaCodec, info: MediaCodec.BufferInfo, wait: Long, waitsForAll: Boolean = false, onBuffer: (ByteBuffer) -> Unit) {
+    private fun drain(
+        codec: MediaCodec,
+        info: MediaCodec.BufferInfo,
+        wait: Long,
+        waitsForAll: Boolean = false,
+        onBuffer: (ByteBuffer) -> Unit
+    ) {
         var patience = wait
         while (true) {
             val at = codec.dequeueOutputBuffer(info, patience)
@@ -255,7 +268,7 @@ private object AndroidVoiceMachine : VoiceMachine {
             decoder.start()
             var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            var resampler = Resampler(rate, channels)
+            var resampler = Resampler.of(rate, channels)
             val info = MediaCodec.BufferInfo()
             var isFed = false
             var quiet = 0
@@ -277,7 +290,7 @@ private object AndroidVoiceMachine : VoiceMachine {
                 if (out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     rate = decoder.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     channels = decoder.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                    resampler = Resampler(rate, channels)
+                    resampler = Resampler.of(rate, channels)
                 } else if (out >= 0) {
                     quiet = 0
                     val buffer = decoder.getOutputBuffer(out)!!
@@ -325,5 +338,16 @@ internal class Resampler(private val from: Int, private val channels: Int) {
         last = one[count - 1]
         out = out.copyOf(size)
         return out
+    }
+
+    companion object {
+        private const val LOWEST = 4_000
+        private const val HIGHEST = 768_000
+        private const val MOST_CHANNELS = 32
+
+        fun of(rate: Int, channels: Int): Resampler {
+            if (rate !in LOWEST..HIGHEST || channels !in 1..MOST_CHANNELS) throw IOException("The sound of this file can't be read.")
+            return Resampler(rate, channels)
+        }
     }
 }

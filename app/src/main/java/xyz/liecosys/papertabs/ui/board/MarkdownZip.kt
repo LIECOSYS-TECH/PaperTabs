@@ -1,14 +1,16 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.repository.NoteRepository
+import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.ui.editor.MarkedLine
 import xyz.liecosys.papertabs.ui.editor.NoteText
@@ -55,7 +57,14 @@ internal suspend fun writeMarkdownZip(
                 .map { if (it == 1) "$base.md" else "${base}_$it.md" }
                 .first { used.add(it.lowercase()) }
             if (withPictures) {
-                missing += writeNoteWithPictures(zip, repository.pictures, name.removeSuffix(".md"), item.note.title, item.sortedLines(), format)
+                missing += writeNoteWithPictures(
+                    zip,
+                    repository.pictures,
+                    name.removeSuffix(".md"),
+                    item.note.title,
+                    item.sortedLines(),
+                    format
+                )
             } else {
                 val lines = item.sortedLines().filter { it.lineType != NoteLineEntity.TYPE_PICTURE }
                     .map { MarkedLine(it.lineType, it.text, it.isChecked) }

@@ -1,20 +1,20 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.settings
 
-import xyz.liecosys.papertabs.ui.components.leaveAppOnce
-import android.content.pm.PackageManager
-import androidx.core.content.pm.PackageInfoCompat
-import xyz.liecosys.papertabs.R
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.os.Build
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
+import androidx.core.content.pm.PackageInfoCompat
 import java.security.MessageDigest
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.ui.components.leaveAppOnce
 
 object ExternalLinks {
     const val SITE_URL = "https://papertabs.liecosys.xyz"

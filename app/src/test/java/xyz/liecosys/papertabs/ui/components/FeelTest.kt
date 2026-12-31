@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -65,14 +65,14 @@ class FeelTest {
     @Test
     fun nothingIsFeltWithVibrationOff() {
         val app = ApplicationProvider.getApplicationContext<PaperTabsApp>()
-        FontStyleStore.setHapticsEnabled(app, false)
+        AppSettings.hapticsEnabled.set(app, false)
         try {
             show()
             rule.onNodeWithContentDescription("Milk").performClick()
             rule.waitForIdle()
             assertTrue(felt.isEmpty())
         } finally {
-            FontStyleStore.setHapticsEnabled(app, true)
+            AppSettings.hapticsEnabled.set(app, true)
         }
     }
 

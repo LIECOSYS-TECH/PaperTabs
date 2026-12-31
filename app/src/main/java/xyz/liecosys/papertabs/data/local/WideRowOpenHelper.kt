@@ -25,14 +25,27 @@ class WideRowOpenHelperFactory : SupportSQLiteOpenHelper.Factory {
     private val framework = FrameworkSQLiteOpenHelperFactory()
 
     override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper =
-        WideRowOpenHelper(framework.create(configuration))
+        WideRowOpenHelper(
+            framework.create(
+                SupportSQLiteOpenHelper.Configuration.builder(configuration.context)
+                    .name(configuration.name)
+                    .callback(KeepsDamagedFile(configuration.context, configuration.callback))
+                    .noBackupDirectory(configuration.useNoBackupDirectory)
+                    .build()
+            )
+        )
 }
 
 private class WideRowOpenHelper(
     private val helper: SupportSQLiteOpenHelper
 ) : SupportSQLiteOpenHelper by helper {
-    override val writableDatabase: SupportSQLiteDatabase get() = WideRowDatabase(helper.writableDatabase)
-    override val readableDatabase: SupportSQLiteDatabase get() = WideRowDatabase(helper.readableDatabase)
+    override val writableDatabase: SupportSQLiteDatabase get() = open { helper.writableDatabase }
+    override val readableDatabase: SupportSQLiteDatabase get() = open { helper.readableDatabase }
+
+    private inline fun open(database: () -> SupportSQLiteDatabase): SupportSQLiteDatabase {
+        DamagedNotes.refuseIfFound()
+        return WideRowDatabase(database())
+    }
 }
 
 private class WideRowDatabase(

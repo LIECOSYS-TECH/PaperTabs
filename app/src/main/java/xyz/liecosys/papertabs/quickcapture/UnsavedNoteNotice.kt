@@ -1,12 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
-import xyz.liecosys.papertabs.reminder.NOTICE_BLUE
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.reminder.NOTICE_BLUE
 
 internal object UnsavedNoteNotice {
     private const val CHANNEL_ID = "quick_capture"

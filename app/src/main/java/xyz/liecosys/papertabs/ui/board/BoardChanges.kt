@@ -94,7 +94,9 @@ internal class BoardChanges {
         if (changes.all { it.folders.isEmpty() }) return base
         return base.mapNotNull { folder ->
             val patches = changes.mapNotNull { it.folders[folder.id] }
-            if (patches.any { it.hidden }) null else folder.copy(sortOrder = patches.lastOrNull { it.place != null }?.place ?: folder.sortOrder)
+            if (patches.any { it.hidden }) null else folder.copy(
+                sortOrder = patches.lastOrNull { it.place != null }?.place ?: folder.sortOrder
+            )
         }.sortedWith(compareBy({ it.sortOrder }, { it.createdAt }))
     }
 

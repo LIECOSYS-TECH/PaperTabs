@@ -28,9 +28,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.board.BoardTopRow
 import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
@@ -47,11 +47,11 @@ class SplashNameTest {
     @After
     fun reset() {
         SplashName.flown(null)
-        FontStyleStore.setStyle(app, PaperFontStyle.COMIC_NEUE)
+        AppSettings.setStyle(app, PaperFontStyle.COMIC_NEUE)
     }
 
     private fun show(title: String = "PaperTabs", font: PaperFontStyle = PaperFontStyle.COMIC_NEUE) {
-        FontStyleStore.setStyle(app, font)
+        AppSettings.setStyle(app, font)
         rule.setContent {
             PaperTabsTheme(fontStyle = font) {
                 Box(Modifier.fillMaxSize().background(PaperPalette.BoardCanvas)) { BoardTopRow(title, "3 notes", start = null, end = {}) }

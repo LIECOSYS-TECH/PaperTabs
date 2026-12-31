@@ -1,8 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import androidx.compose.runtime.rememberUpdatedState
-import xyz.liecosys.papertabs.ui.components.DragBin
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -17,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import xyz.liecosys.papertabs.ui.components.DragBin
 import xyz.liecosys.papertabs.ui.components.awaitHold
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 
@@ -134,7 +134,9 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
         leftIndex = -1
         val rect = Rect(place, me.size.toSize())
         val group = mates(id)
-        val others = grid.layoutInfo.visibleItemsInfo.mapNotNull { item -> (item.key as? Long)?.takeIf { it != id && it in group }?.let { key -> item.spot(key) } }
+        val others = grid.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+            (item.key as? Long)?.takeIf { it != id && it in group }?.let { key -> item.spot(key) }
+        }
         if (others.none { it.id == notBack && it.rect.contains(rect.center) }) notBack = null
         val target = swapTarget(me.spot(id), rect, others, isList, notBack) ?: return
         leftIndex = me.index
@@ -187,7 +189,8 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
             val bottom = (layout.viewportEndOffset - layout.afterContentPadding).toFloat()
             val top = layout.viewportStartOffset.toFloat()
             val way = edgeSpeed(Rect(place, slot.size.toSize()), top, bottom, edge) * fastest * seconds
-            val hasRoom = if (way > 0f) slot.offset.y - way > top - slot.size.height / 2f else slot.offset.y - way < bottom - slot.size.height / 2f
+            val hasRoom =
+                if (way > 0f) slot.offset.y - way > top - slot.size.height / 2f else slot.offset.y - way < bottom - slot.size.height / 2f
             if (way != 0f && hasRoom && grid.scrollBy(way) != 0f) swapIfOver()
         }
     }

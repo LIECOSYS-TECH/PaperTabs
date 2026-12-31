@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureStore
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.data.security.BackupCipher
 import xyz.liecosys.papertabs.data.security.NewerBackupException
 import xyz.liecosys.papertabs.support.SketchParts
 
@@ -33,7 +33,7 @@ class SketchLayoutTest {
 
     private fun shared(body: ByteArray, passphrase: String? = null): ByteArray {
         val head = SketchShare.write(sketch, passphrase).copyOf(SketchShare.HEAD_BYTES)
-        if (passphrase != null) return BackupCryptoManager.lock(head, body, passphrase)
+        if (passphrase != null) return BackupCipher.lock(head, body, passphrase)
         return head + MessageDigest.getInstance("SHA-256").digest(head + body) + body
     }
 
@@ -118,7 +118,10 @@ class SketchLayoutTest {
     fun theStoredNumbersNeverChange() {
         assertEquals(listOf("Dots" to 0, "Plain" to 1, "Lines" to 2, "Squares" to 3), Paper.entries.map { it.name to it.number })
         assertEquals(listOf("Solid" to 0, "Dashed" to 1, "Dotted" to 2), Dash.entries.map { it.name to it.number })
-        assertEquals(listOf("Polygon" to 0, "Oval" to 1, "Bubble" to 2, "Cloud" to 3, "Cylinder" to 4), Form.entries.map { it.name to it.number })
+        assertEquals(
+            listOf("Polygon" to 0, "Oval" to 1, "Bubble" to 2, "Cloud" to 3, "Cylinder" to 4),
+            Form.entries.map { it.name to it.number }
+        )
     }
 
     @Test
@@ -155,7 +158,12 @@ class SketchLayoutTest {
         assertArrayEquals(later, store.read(picture))
         assertArrayEquals(later, open(SketchShare.write(store.sketch(picture), null)).original)
         assertArrayEquals(later, open(SketchShare.write(store.sketch(picture), "river lamp stone"), "river lamp stone").original)
-        val draft = SketchParts.add(SketchFile.write(sketch, isDraft = true, saved = Sketch(listOf(line))), 40, canSkip = true, ByteArray(3))
+        val draft = SketchParts.add(
+            SketchFile.write(sketch, isDraft = true, saved = Sketch(listOf(line))),
+            40,
+            canSkip = true,
+            ByteArray(3)
+        )
         assertThrows(NewerDrawing::class.java) { SketchShare.write(SketchFile.read(draft), null) }
     }
 

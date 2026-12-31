@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.sketch
 
-import xyz.liecosys.papertabs.ui.components.paperBarSurface
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,6 +25,7 @@ import java.text.NumberFormat
 import java.util.Locale
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.paperBarSurface
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
@@ -55,6 +55,11 @@ internal fun ZoomPill(session: SketchSession, modifier: Modifier = Modifier) {
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = PaperPalette.PrimaryInk, modifier = Modifier.clearAndSetSemantics { })
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            color = PaperPalette.PrimaryInk,
+            modifier = Modifier.clearAndSetSemantics { }
+        )
     }
 }

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
-import androidx.compose.ui.draw.drawWithContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -20,6 +19,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.repository.waitUntilTime
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.BURN_FADE_MS
 import xyz.liecosys.papertabs.ui.components.BURN_PAGE_MS
 import xyz.liecosys.papertabs.ui.components.PagePhoto
@@ -38,7 +39,6 @@ import xyz.liecosys.papertabs.ui.components.fadeAnyway
 import xyz.liecosys.papertabs.ui.components.rememberFeel
 import xyz.liecosys.papertabs.ui.components.rememberReducedMotion
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 private const val PHOTO_BEFORE_MS = 400L
@@ -71,7 +71,7 @@ internal class PagePicture(private val photo: PagePhoto) {
 
     suspend fun prepare(destructAt: Long?, isLocked: Boolean) {
         picture = null
-        if (destructAt == null || isLocked || FontStyleStore.appLockEnabled.value) return
+        if (destructAt == null || isLocked || AppSettings.appLockEnabled.value) return
         waitUntilTime(destructAt - PHOTO_BEFORE_MS)
         if (System.currentTimeMillis() < destructAt) picture = photo.take()
     }

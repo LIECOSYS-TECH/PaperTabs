@@ -1,29 +1,23 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.start
 
-import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.sp
-import xyz.liecosys.papertabs.ui.settings.FontChips
-import xyz.liecosys.papertabs.ui.settings.ThemeChips
-import xyz.liecosys.papertabs.ui.theme.fadingColor
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -44,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -52,22 +48,26 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperChip
 import xyz.liecosys.papertabs.ui.components.PaperChips
 import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.Text
-import xyz.liecosys.papertabs.ui.security.BiometricHelper
+import xyz.liecosys.papertabs.ui.security.OwnerCheck
 import xyz.liecosys.papertabs.ui.security.switchAppLock
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.settings.FontChips
+import xyz.liecosys.papertabs.ui.settings.ThemeChips
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 
 private const val PICTURE_SHARE = 0.55f
 
@@ -89,8 +89,8 @@ internal fun IntroPages(isFirst: Boolean, onRestore: () -> Unit) {
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val hasScreenLock = remember(lifecycle) { BiometricHelper.canAuthenticate(context) }
-    val isLockOn by FontStyleStore.appLockEnabled.collectAsStateWithLifecycle()
+    val hasScreenLock = remember(lifecycle) { OwnerCheck.canAuthenticate(context) }
+    val isLockOn by AppSettings.appLockEnabled.collectAsStateWithLifecycle()
     val stored by FirstStart.backupReminder.collectAsStateWithLifecycle()
     var reminder by rememberSaveable { mutableStateOf(if (isFirst) BackupReminder.MONTHLY else stored) }
 
@@ -124,15 +124,7 @@ internal fun IntroPages(isFirst: Boolean, onRestore: () -> Unit) {
             val show = rememberShow(number == pager.currentPage, page.millis)
             val drift = { number - pager.currentPage - pager.currentPageOffsetFraction }
             PageOfIntro(page, picture = {
-                when (page) {
-                    IntroPage.WHAT -> WelcomeScene(show, drift)
-                    IntroPage.WRITE -> WriteScene(show, drift)
-                    IntroPage.ARRANGE -> ArrangeScene(show, drift)
-                    IntroPage.REACH -> ReachScene(show, drift)
-                    IntroPage.PROTECT -> ProtectScene(show, drift)
-                    IntroPage.LOOK -> LookScene(show, drift)
-                    IntroPage.KEEP -> KeepScene(show, drift)
-                }
+                SceneOf(page, show, drift)
             }) {
                 when (page) {
                     IntroPage.WHAT -> if (isFirst) PaperButton(onClick = onRestore) { Text(stringResource(R.string.intro_restore)) }
@@ -146,32 +138,27 @@ internal fun IntroPages(isFirst: Boolean, onRestore: () -> Unit) {
                             color = PaperPalette.PrimaryInk,
                             textAlign = TextAlign.Center
                         )
-                        PaperButton(onClick = { BiometricHelper.openScreenLockSettings(context) }) { Text(stringResource(R.string.intro_open_settings)) }
+                        PaperButton(onClick = { OwnerCheck.openScreenLockSettings(context) }) {
+                            Text(stringResource(R.string.intro_open_settings))
+                        }
                     }
                     IntroPage.LOOK -> {
                         ThemeChips()
                         FontChips()
                     }
                     IntroPage.KEEP -> {
-                        Text(stringResource(R.string.backup_reminder), style = MaterialTheme.typography.titleSmall, color = PaperPalette.PrimaryInk)
+                        Text(
+                            stringResource(R.string.backup_reminder),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = PaperPalette.PrimaryInk
+                        )
                         BackupReminderChips(reminder) { reminder = it }
                     }
                     else -> Unit
                 }
             }
         }
-        val place = stringResource(R.string.item_of, pager.currentPage + 1, pages.size)
-        Row(
-            modifier = Modifier.padding(vertical = 12.dp).semantics { contentDescription = place },
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            repeat(pages.size) { page ->
-                val isHere = page == pager.currentPage
-                val width by animateDpAsState(if (isHere) 22.dp else 8.dp, PaperMotion.move(), label = "introDot")
-                val fill by fadingColor(if (isHere) PaperPalette.PrimaryInk else PaperPalette.ControlBorder, PaperMotion.fade(), label = "introDotFill")
-                Box(Modifier.width(width).height(8.dp).clip(CircleShape).background(fill))
-            }
-        }
+        IntroDots(pager.currentPage, pages.size)
         val isLast = pager.currentPage == pages.lastIndex
         PaperButton(
             primary = true,
@@ -226,4 +213,37 @@ private fun WordsOfIntro(page: IntroPage, modifier: Modifier, content: @Composab
 @Composable
 internal fun BackupReminderChips(chosen: BackupReminder, onChoose: (BackupReminder) -> Unit) = PaperChips {
     BackupReminder.entries.forEach { choice -> PaperChip(stringResource(choice.label), choice == chosen, { onChoose(choice) }) }
+}
+
+@Composable
+private fun IntroDots(current: Int, count: Int) {
+    val place = stringResource(R.string.item_of, current + 1, count)
+    Row(
+        modifier = Modifier.padding(vertical = 12.dp).semantics { contentDescription = place },
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        repeat(count) { page ->
+            val isHere = page == current
+            val width by animateDpAsState(if (isHere) 22.dp else 8.dp, PaperMotion.move(), label = "introDot")
+            val fill by fadingColor(
+                if (isHere) PaperPalette.PrimaryInk else PaperPalette.ControlBorder,
+                PaperMotion.fade(),
+                label = "introDotFill"
+            )
+            Box(Modifier.width(width).height(8.dp).clip(CircleShape).background(fill))
+        }
+    }
+}
+
+@Composable
+private fun SceneOf(page: IntroPage, show: Show, drift: () -> Float) {
+    when (page) {
+        IntroPage.WHAT -> WelcomeScene(show, drift)
+        IntroPage.WRITE -> WriteScene(show, drift)
+        IntroPage.ARRANGE -> ArrangeScene(show, drift)
+        IntroPage.REACH -> ReachScene(show, drift)
+        IntroPage.PROTECT -> ProtectScene(show, drift)
+        IntroPage.LOOK -> LookScene(show, drift)
+        IntroPage.KEEP -> KeepScene(show, drift)
+    }
 }

@@ -20,7 +20,7 @@ import xyz.liecosys.papertabs.data.security.WrongPassphraseException
 import xyz.liecosys.papertabs.ui.components.PlainProblem
 import xyz.liecosys.papertabs.ui.components.plainError
 import xyz.liecosys.papertabs.ui.editor.NoteCount
-import xyz.liecosys.papertabs.ui.security.BiometricHelper
+import xyz.liecosys.papertabs.ui.security.OwnerCheck
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "en")
@@ -34,7 +34,10 @@ class WordsTest {
         val full = IOException("write failed", ErrnoException("write", OsConstants.ENOSPC))
         assertEquals("Your phone is full. Free up some space and try again.", say(full))
         assertEquals("Your phone is full. Free up some space and try again.", say(PlainProblem("Not saved", full)))
-        assertEquals("That passphrase doesn't open this backup. Check it and try again.", say(WrongPassphraseException(IOException("mac check failed"))))
+        assertEquals(
+            "That passphrase doesn't open this backup. Check it and try again.",
+            say(WrongPassphraseException(IOException("mac check failed")))
+        )
         assertEquals("Couldn't open that file. Choose another one.", say(FileNotFoundException("/data/x: open failed: ENOENT")))
         assertEquals("Couldn't open that file. Choose another one.", say(SecurityException("Permission Denial")))
         assertEquals("Something went wrong. Try again.", say(NullPointerException("null cannot be cast")))
@@ -43,13 +46,19 @@ class WordsTest {
 
     @Test
     fun oldWordsAreGone() {
-        val old = Regex("Recently Deleted|[Pp]urge|[Vv]ault|\\bPIN or\\b|[Bb]iometric|PaperTab\\b|[Cc]ould not|[Uu]nable to|[Ff]ailed to|\\.\\.\\.|cannot")
+        val old = Regex(
+            "Recently Deleted|[Pp]urge|[Vv]ault|\\bPIN or\\b|[Bb]iometric|PaperTab\\b|[Cc]ould not|[Uu]nable to|[Ff]ailed to|\\.\\.\\.|cannot"
+        )
         val texts = R.string::class.java.fields
             .filter { it.name.none(Char::isUpperCase) }
             .map { it.name to context.getString(it.getInt(null)) }
-            .filter { (name, _) -> context.resources.getResourceName(R.string::class.java.getField(name).getInt(null)).startsWith("xyz.liecosys") }
+            .filter { (name, _) ->
+                context.resources.getResourceName(R.string::class.java.getField(name).getInt(null)).startsWith("xyz.liecosys")
+            }
         assertTrue(texts.size > 300)
-        val ours = texts.filter { (name, text) -> old.containsMatchIn(text) && !name.startsWith("abc_") && !name.startsWith("m3") && !name.startsWith("mc") }
+        val ours = texts.filter { (name, text) ->
+            old.containsMatchIn(text) && !name.startsWith("abc_") && !name.startsWith("m3") && !name.startsWith("mc")
+        }
         assertEquals(emptyList<Pair<String, String>>(), ours)
     }
 
@@ -63,7 +72,7 @@ class WordsTest {
 
     @Test
     fun leavingThePromptSaysNothing() {
-        fun said(code: Int) = BiometricHelper.errorMessage(context, code, "")
+        fun said(code: Int) = OwnerCheck.errorMessage(context, code, "")
         assertNull(said(BiometricPrompt.ERROR_USER_CANCELED))
         assertNull(said(BiometricPrompt.ERROR_NEGATIVE_BUTTON))
         assertNotNull(said(BiometricPrompt.ERROR_LOCKOUT))

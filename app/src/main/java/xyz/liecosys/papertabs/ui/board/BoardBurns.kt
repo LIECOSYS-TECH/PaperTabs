@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -10,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,7 +37,14 @@ import xyz.liecosys.papertabs.ui.theme.PaperMotion
 private const val EARLY_MS = 1_500L
 private val AroundCard = 12.dp
 
-internal class BurningNote(val item: NoteWithLines, val at: Long, val section: String, val folder: FolderEntity?, val place: Int, val index: Int) {
+internal class BurningNote(
+    val item: NoteWithLines,
+    val at: Long,
+    val section: String,
+    val folder: FolderEntity?,
+    val place: Int,
+    val index: Int
+) {
     val id get() = item.note.id
 }
 

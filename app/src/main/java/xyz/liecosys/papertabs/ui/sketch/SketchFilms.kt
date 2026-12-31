@@ -1,69 +1,91 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.sketch
 
-import androidx.core.graphics.ColorUtils
-import kotlin.math.floor
+import android.app.ActivityManager
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.core.graphics.ColorUtils
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.data.PhoneMemory
 import xyz.liecosys.papertabs.data.sketch.Bounds
 import xyz.liecosys.papertabs.data.sketch.SketchItem
 import xyz.liecosys.papertabs.data.sketch.SketchPainter
 import xyz.liecosys.papertabs.data.sketch.SketchView
 
-internal class Film(val bitmap: Bitmap, val view: SketchView, val wide: Int, val tall: Int) {
-    val shown = view.shown(wide.toDouble(), tall.toDouble())
-    private val from = Rect(0, 0, wide, tall)
+private const val LIVE_NANOS = 5_000_000L
+private const val STRIP_POINTS = 100_000
+private const val BASE_POINTS = 600_000
+private const val LEAST_STEPS = 5
+private const val LIVE_POINTS = 6_500
+private const val NO_ROOM_MS = 1_000L
+private const val REST_MS = 90L
+private const val BEATS = 40
+private const val BETTER = 1.2
+private const val STALE = 0.7
+private const val SOON_GONE = 0.45
+private const val SOON_S = 0.14
+internal const val PAINT_STRIPS = 3
+internal const val FILM_ROOM = 1.3
+internal const val STEP_ROOM = 1.5
+internal const val SHARP_ENOUGH = 2.2
 
-    fun place(view: SketchView, width: Double, height: Double, into: RectF) = into.set(
-        view.screenX(shown.left, width).toFloat(), view.screenY(shown.top, height).toFloat(),
-        view.screenX(shown.right, width).toFloat(), view.screenY(shown.bottom, height).toFloat()
-    )
-
-    fun draw(canvas: Canvas, view: SketchView, width: Double, height: Double, into: RectF, paint: Paint) {
-        place(view, width, height, into)
-        if (view.scale == this.view.scale) into.offsetTo(into.left.roundToInt().toFloat(), into.top.roundToInt().toFloat())
-        canvas.drawBitmap(bitmap, from, into, paint)
-    }
-}
-
-internal class Shown(
-    val base: Film, val lift: Film?, val items: List<SketchItem>, val lifted: Set<Long>, val held: Set<Long>, val revision: Long, val isDark: Boolean,
-    val width: Int, val height: Int, val tookMs: Long
+internal class SketchFilms(
+    context: Context, internal val session: SketchSession, most: Long = picturesRoom(context), internal val liveNanos: Long = LIVE_NANOS
 ) {
-    val drawn: Map<Long, SketchItem> = items.filter { it.id !in lifted }.associateBy { it.id }
-}
+    @Volatile
+    internal var limit = most
 
-private class Overview(val film: Film, val items: List<SketchItem>, val isDark: Boolean)
-
-private class Want(
-    val items: List<SketchItem>, val lifted: Set<Long>, val held: Set<Long>, val revision: Long, val isDark: Boolean, val view: SketchView, val width: Int, val height: Int
-)
-
-internal class SketchFilms(context: Context, private val session: SketchSession) {
-    private val painter = SketchPainter(context.applicationContext)
-    private var spare: Bitmap? = null
-    private var overview by mutableStateOf<Overview?>(null)
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val place = RectF()
+    internal val painter = SketchPainter(context.applicationContext, BASE_POINTS)
+    internal val guides = List(PAINT_STRIPS) { SketchPainter(context.applicationContext, STRIP_POINTS) }
+    internal val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    internal val fading = Paint(Paint.FILTER_BITMAP_FLAG)
+    internal val adding = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
+    internal val taking = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+    internal val place = RectF()
     var shown by mutableStateOf<Shown?>(null)
+
+    var kept by mutableStateOf<List<Kept>>(emptyList())
         private set
+
+    internal var legs by mutableStateOf<List<Leg>>(emptyList())
+
+    @Volatile
+    internal var spare: List<Leg> = emptyList()
+
+    internal var travels by mutableStateOf<List<SketchItem>?>(null)
+    internal var isResting by mutableStateOf(true)
+    internal var beat by mutableLongStateOf(0L)
+    internal val wakes = Channel<Unit>(Channel.CONFLATED)
+    val isTravelling get() = travels != null
+    val keptBytes get() = kept.sumOf { it.film.bytes }
+
+    init {
+        session.film = { shown }
+    }
 
     private var countedFor: Pair<List<SketchItem>, Shown>? = null
     private var counted: List<SketchItem> = emptyList()
@@ -76,94 +98,234 @@ internal class SketchFilms(context: Context, private val session: SketchSession)
         return counted
     }
 
+    internal fun lookNow(isDark: Boolean) = Look(session.sketch.board, isDark, session.width.toInt(), session.height.toInt())
+
     private fun wanted(isDark: Boolean): Want? {
         val view = session.view ?: return null
+        if (travels === session.sketch.items) return null
         val width = session.width.toInt()
         val height = session.height.toInt()
         if (width <= 0 || height <= 0) return null
-        val want = Want(session.sketch.items, session.liftedIds, session.carried?.ids.orEmpty(), session.revision, isDark, view, width, height)
+        val want = Want(
+            session.sketch.items,
+            session.liftedIds,
+            session.carried?.ids.orEmpty(),
+            session.markerAt,
+            session.sketch.board,
+            session.revision,
+            isDark,
+            view,
+            width,
+            height
+        )
         val now = shown ?: return want
-        if (now.items !== want.items || now.lifted != want.lifted || now.isDark != isDark || now.width != width || now.height != height) return want
+        if (
+            now.items !== want.items ||
+            now.split != want.split ||
+            now.lifted != want.lifted ||
+            now.isDark != isDark ||
+            now.board != want.board ||
+            now.width != width ||
+            now.height != height
+        ) return want
         if (now.base.view == view) return null
-        if (!session.isMoving) return want
-        val ratio = view.scale / now.base.view.scale
-        val closest = if (now.tookMs <= QUICK_MS) 1.12 else 1.6
-        return want.takeIf { ratio !in 1 / closest..closest || !now.base.shown.holds(view.shown(width.toDouble(), height.toDouble())) }
+        return want.takeIf { !session.isMoving || isResting }
     }
 
-    suspend fun run(isDarkNow: () -> Boolean) {
+    suspend fun run(isDarkNow: () -> Boolean): Unit = PhoneMemory.whenTight(::giveBack).use { keepFresh(isDarkNow) }
+
+    private suspend fun keepFresh(isDarkNow: () -> Boolean): Unit = coroutineScope {
+        launch { snapshotFlow { session.view }.collectLatest { rest() } }
+        launch { beats() }
+        launch(Dispatchers.Default) { prepare(isDarkNow) }
         while (true) {
-            val want = snapshotFlow { wanted(isDarkNow()) ?: Unit.takeIf { isOverviewOld(isDarkNow()) } }.filterNotNull().first()
-            if (want is Want) {
-                val old = shown?.base?.bitmap
-                shown = withContext(Dispatchers.Default) { made(want) }
-                spare = old
-                withFrameNanos {}
-                withFrameNanos {}
-            } else {
-                val items = session.sketch.items
-                val isDark = isDarkNow()
-                overview = withContext(Dispatchers.Default) { overviewOf(items, isDark) }
+            val want = snapshotFlow { wanted(isDarkNow()) }.filterNotNull().first()
+            val next = try {
+                withContext(Dispatchers.Default) { made(want) }
+            } catch (_: OutOfMemoryError) {
+                PhoneMemory.giveBack()
+                delay(NO_ROOM_MS)
+                continue
             }
+            if (travels != null && travels === want.items) continue
+            shown = next
+            withFrameNanos {}
         }
     }
 
-    private fun isOverviewOld(isDark: Boolean): Boolean {
-        val items = session.sketch.items
-        val known = overview
-        return !session.isMoving && items.isNotEmpty() && session.live == null && session.trail == null && (known == null || known.items !== items || known.isDark != isDark)
+    private suspend fun rest() {
+        isResting = false
+        delay(REST_MS)
+        isResting = true
     }
 
-    private fun made(want: Want): Shown {
-        val from = System.nanoTime()
-        val wide = (want.width * ROOM).toInt() / 2 * 2 + want.width % 2
-        val tall = (want.height * ROOM).toInt() / 2 * 2 + want.height % 2
-        val bitmap = spare?.takeIf { it.width == wide && it.height == tall }?.also { it.eraseColor(Color.TRANSPARENT) }
-            ?: Bitmap.createBitmap(wide, tall, Bitmap.Config.ARGB_8888)
-        val base = Film(bitmap, want.view, wide, tall)
-        painter.draw(Canvas(bitmap), if (want.lifted.isEmpty()) want.items else want.items.filter { it.id !in want.lifted }, want.view, wide.toFloat(), tall.toFloat(), want.isDark)
-        val lift = if (want.held.isEmpty()) null else liftOf(want, base.shown)
-        return Shown(base, lift, want.items, want.lifted, want.held, want.revision, want.isDark, want.width, want.height, (System.nanoTime() - from) / 1_000_000L)
-    }
-
-    private fun liftOf(want: Want, room: Bounds): Film? {
-        val known = shown
-        if (known?.lift != null && known.held == want.held && known.items === want.items && known.isDark == want.isDark) return known.lift
-        val held = want.items.filter { it.id in want.held }
-        val used = Bounds.of(held)?.grown(2 / want.view.scale) ?: return null
-        val box = Bounds(max(used.left, room.left), max(used.top, room.top), min(used.right, room.right), min(used.bottom, room.bottom))
-        if (box.width <= 0 || box.height <= 0) return null
-        val wide = (box.width * want.view.scale).toInt().coerceIn(1, MOST_SIDE)
-        val tall = (box.height * want.view.scale).toInt().coerceIn(1, MOST_SIDE)
-        val view = SketchView(box.centerX, box.centerY, want.view.scale)
-        val bitmap = Bitmap.createBitmap(wide, tall, Bitmap.Config.ARGB_8888)
-        painter.draw(Canvas(bitmap), held, view, wide.toFloat(), tall.toFloat(), want.isDark)
-        return Film(bitmap, view, wide, tall)
-    }
-
-    private val small = SketchPainter(context.applicationContext)
-
-    private fun overviewOf(items: List<SketchItem>, isDark: Boolean): Overview? {
-        val used = Bounds.of(items) ?: return null
-        val scale = OVERVIEW_SIDE / max(used.width, used.height).coerceAtLeast(1e-9)
-        val wide = (used.width * scale).toInt().coerceIn(1, OVERVIEW_SIDE)
-        val tall = (used.height * scale).toInt().coerceIn(1, OVERVIEW_SIDE)
-        val view = SketchView(used.centerX, used.centerY, scale)
-        val bitmap = Bitmap.createBitmap(wide, tall, Bitmap.Config.ARGB_8888)
-        small.draw(Canvas(bitmap), items, view, wide.toFloat(), tall.toFloat(), isDark)
-        return Overview(Film(bitmap, view, wide, tall), items, isDark)
-    }
-
-    fun draw(canvas: Canvas, now: Shown, view: SketchView, width: Double, height: Double) {
-        if (!now.base.shown.holds(view.shown(width, height))) overview?.takeIf { it.isDark == now.isDark }?.let {
-            canvas.save()
-            now.base.place(view, width, height, place)
-            canvas.clipOutRect(place)
-            it.film.draw(canvas, view, width, height, place, paint)
-            canvas.restore()
+    private suspend fun beats() {
+        for (wake in wakes) {
+            var left = BEATS
+            do withFrameNanos { beat = it } while (isFading && --left > 0)
         }
-        now.base.draw(canvas, view, width, height, place, paint)
     }
+
+    private suspend fun prepare(isDarkNow: () -> Boolean) {
+        while (true) {
+            val job = snapshotFlow { nextJob(isDarkNow()) }.filterNotNull().first()
+            val isDark = isDarkNow()
+            val look = lookNow(isDark)
+            val items = session.sketch.items
+            var lastLook = System.nanoTime()
+            val goesOn = {
+                val time = System.nanoTime()
+                if (session.sketch.items !== items) false
+                else if (time - lastLook < 4_000_000) true
+                else {
+                    lastLook = time
+                    nextJob(isDark).let { it != null && (it.view == job.view || (!job.isAll && isStillGood(job))) }
+                }
+            }
+            val hasRoom = PhoneMemory.makeRoom(pictures = job.wide * job.tall * 4L)
+            if (!hasRoom && legs.isEmpty() && !job.isAll && job.patches == null) {
+                delay(NO_ROOM_MS)
+                continue
+            }
+            val from = System.nanoTime()
+            val film = try {
+                withContext(Dispatchers.Default) {
+                    val bitmap = job.patches?.let {
+                        patch(it.film, it.items, items, look.board, isDark, guides[0])
+                    } ?: painted(items, look.board, job.view, job.wide, job.tall, isDark, goesOn)
+                    bitmap?.let { filmed(it, job.view, job.wide, job.tall) }
+                }
+            } catch (_: PaintingStopped) {
+                withFrameNanos {}
+                continue
+            }
+            if (film == null) {
+                kept = kept.filter { it.isAll }
+                delay(NO_ROOM_MS)
+                continue
+            }
+            val next = Kept(film, items, look, (System.nanoTime() - from) / 1_000_000, job.isAll)
+            kept = roomFor(kept.filter { it !== job.patches && !(job.isAll && it.isAll) } + next, isDark, next)
+            withFrameNanos {}
+        }
+    }
+
+    internal fun giveBack() {
+        session.isShort = true
+        limit = max(limit / 2, (stepWide * stepTall * 4L) * LEAST_STEPS)
+        val held = source?.kept
+        val awaited = (legs.firstOrNull { it.to > shareNow } ?: legs.lastOrNull())?.view
+        kept = kept.filter { it.isAll || it === held || it.film.view == awaited }
+    }
+
+    internal val stepWide get() = (session.width * STEP_ROOM).toInt()
+    internal val stepTall get() = (session.height * STEP_ROOM).toInt()
+    internal val stepsAtMost get() = (limit / (stepWide * stepTall * 4L).coerceAtLeast(1)).toInt().coerceIn(3, 24) - 2
+
+    fun expect(view: SketchView?) {
+        if (view != null) legs = listOf(Leg(view, 0.0, 1.0, true)) else if (travels == null) legs = emptyList()
+    }
+
+    internal var trips = 0
+    internal var shareNow by mutableDoubleStateOf(0.0)
+
+    internal class Motion(val x: Double, val y: Double, val zoom: Double)
+
+    private val Still = Motion(0.0, 0.0, 0.0)
+
+    @Volatile
+    internal var motion = Still
+
+    internal var frameGap = 0L
+    private var lastView: SketchView? = null
+    private var lastTime = 0L
+    internal var source: Source? = null
+    internal var before: Source? = null
+    internal var fadesFrom = 0L
+    private val isFading get() = before != null
+    internal val motionNow get() = if (session.isMoving && !isResting) motion else Still
+
+    internal fun speedOf(motion: Motion) = session.view?.let {
+        hypot(motion.x, motion.y) * it.scale / session.width.coerceAtLeast(1.0)
+    } ?: 0.0
+
+    internal fun follow(view: SketchView, time: Long) {
+        val old = lastView
+        val gone = (time - lastTime) / 1e9
+        frameGap = time - lastTime
+        if (old == null || gone > 0.2) motion = Motion(0.0, 0.0, 0.0)
+        else if (gone > 0.002) {
+            val share = 0.4
+            fun mixed(was: Double, now: Double) = was + (now - was) * share
+            motion = Motion(
+                mixed(motion.x, (view.x - old.x) / gone),
+                mixed(motion.y, (view.y - old.y) / gone),
+                mixed(motion.zoom, ln(view.scale / old.scale) / gone)
+            )
+        } else return
+        lastView = view
+        lastTime = time
+    }
+
+    @Volatile
+    internal var light: Light? = null
+
+    @Volatile
+    internal var liveMost = LIVE_POINTS
+
+    private fun sharpness(it: Film, view: SketchView): Double {
+        val ratio = it.view.scale / view.scale
+        return if (ratio < 1) ratio else if (ratio < 2.3) 1.0 else 2.3 / ratio
+    }
+
+    internal fun covers(it: Kept, view: SketchView): Boolean {
+        if (it.isAll) return true
+        val used = session.sketch.used ?: return true
+        val seen = inside(view.shown(session.width, session.height), used) ?: return true
+        return it.film.shown.holds(seen)
+    }
+
+    internal fun pick(now: Shown, view: SketchView, isCalm: Boolean): Source {
+        val old = source
+        val base = baseOf(now)
+        if (now.base.view == view && isCalm) return if (old?.kept?.film === now.base) old else Source(base)
+        if (isLive(view)) return if (old != null && old.kept == null) old else Source(null)
+        val look = base.look
+        val films = kept.filter { it.look.isLike(look) } + base
+        val soon = SketchView(
+            view.x + motion.x * SOON_S,
+            view.y + motion.y * SOON_S,
+            (view.scale * exp(motion.zoom * SOON_S)).coerceIn(SketchView.FARTHEST, SketchView.CLOSEST)
+        )
+        fun rank(it: Kept) =
+            sharpness(it.film, view) * (if (covers(it, soon)) 1.0 else SOON_GONE) * (if (it.items === now.items) 1.0 else STALE)
+        val best = films.filter { covers(it, view) }.maxByOrNull(::rank) ?: session.firstLook?.takeIf { it.look.isDark == look.isDark }
+            ?: kept.firstOrNull { it.isAll } ?: base
+        val held = old?.kept?.takeIf { it in films && covers(it, view) } ?: return if (old?.kept === best) old else Source(best)
+        if (isFading && covers(held, soon)) return old
+        return if (held === best || rank(best) < rank(held) * BETTER) old else Source(best)
+    }
+
+    private var baseFor: Shown? = null
+    private var baseKept: Kept? = null
+
+    private fun baseOf(now: Shown): Kept {
+        baseKept?.takeIf { baseFor === now }?.let { return it }
+        return Kept(now.base, now.items, Look(now.board, now.isDark, now.width, now.height), now.tookMs, false).also {
+            baseFor = now
+            baseKept = it
+        }
+    }
+
+    internal var isOnlyAdded = false
+    internal var liveSlow = 0
+    internal var staleFor: Pair<List<SketchItem>, List<SketchItem>>? = null
+    internal var staleArea: Bounds? = null
+    internal var staleItems: List<SketchItem> = emptyList()
+
+    fun sourceNow(): Film? = source?.kept?.film
+
+    fun isLiveNow() = source.let { it != null && it.kept == null }
 
     fun colorAt(x: Float, y: Float, paper: Int): Int {
         val now = shown ?: return paper
@@ -174,13 +336,15 @@ internal class SketchFilms(context: Context, private val session: SketchSession)
         if (column !in 0 until base.wide || row !in 0 until base.tall) return paper
         return ColorUtils.compositeColors(base.bitmap.getPixel(column, row), paper)
     }
+}
 
-    fun drawLift(canvas: Canvas, film: Film, view: SketchView, width: Double, height: Double) = film.draw(canvas, view, width, height, place, paint)
+internal var usesChip = true
 
-    private companion object {
-        const val ROOM = 1.3
-        const val QUICK_MS = 12L
-        const val MOST_SIDE = 4_096
-        const val OVERVIEW_SIDE = 900
-    }
+internal fun picturesRoom(context: Context): Long {
+    val info = ActivityManager.MemoryInfo()
+    context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+    val screen = context.resources.displayMetrics.let { it.widthPixels.toLong() * it.heightPixels * 4 }
+    val step = screen * STEP_ROOM * STEP_ROOM
+    val most = (info.totalMem / 40).coerceIn(128L * 1024 * 1024, 224L * 1024 * 1024).coerceAtLeast((step * 8).toLong())
+    return if (info.totalMem == 0L) most else min(most, max(info.availMem / 5, (step * LEAST_STEPS).toLong()))
 }

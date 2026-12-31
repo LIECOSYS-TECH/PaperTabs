@@ -4,6 +4,7 @@ package xyz.liecosys.papertabs.ui.editor
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.BitSet
 
 internal sealed interface SpanKind {
     data class Web(val url: String) : SpanKind
@@ -14,10 +15,11 @@ internal sealed interface SpanKind {
 
 internal data class SmartSpan(val start: Int, val end: Int, val text: String, val kind: SpanKind)
 
-private val EMAIL = Regex("""[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}""")
+private const val MOST_PARTS = 30
+private val EMAIL = Regex("""[\p{L}\p{N}._%+-]++@[\p{L}\p{N}-]++(?:\.[\p{L}\p{N}-]+){0,$MOST_PARTS}\.\p{L}{2,}""")
 private const val ADDRESS_END = """[^\s<>"，。（）、！？]"""
 private val WEB = Regex(
-    """(?:https?://|(?<![\p{L}\p{N}_.@-])www\.)$ADDRESS_END+|(?<![\p{L}\p{N}_.@/-])(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|xyz|io|app|dev|info|me|co|pk|cn|ai|uk|in|de)(?![\p{L}\p{N}_-])(?:/$ADDRESS_END*)?""",
+    """(?:https?://|(?<![\p{L}\p{N}_.@-])www\.)$ADDRESS_END+|(?<![\p{L}\p{N}_.@/-])(?:[a-z0-9-]++\.){1,$MOST_PARTS}(?:com|org|net|edu|gov|xyz|io|app|dev|info|me|co|pk|cn|ai|uk|in|de)(?![\p{L}\p{N}_-])(?:/$ADDRESS_END*)?""",
     RegexOption.IGNORE_CASE
 )
 private val PHONE = Regex("""(?<![\p{L}\p{N}+./-])\+?\(?\d(?:[ -]?\(?\d\)?){6,16}(?![\p{L}\p{N}/-]|\.\d)""")
@@ -35,10 +37,13 @@ private val TIME = Regex("""(?:,? +(?:at +)?|T)(?:(\d{1,2})(?::([0-5]\d))? ?([ap
 internal fun findSpans(text: String, today: LocalDate, dayFirst: Boolean): List<SmartSpan> {
     if (text.length < 4 || text.none { it.isDigit() || it == '.' || it == '@' || it == ':' }) return emptyList()
     val found = mutableListOf<SmartSpan>()
+    val taken = BitSet()
     fun add(start: Int, end: Int, kind: SpanKind) {
-        if (found.none { start < it.end && end > it.start }) found += SmartSpan(start, end, text.substring(start, end), kind)
+        if (taken.nextSetBit(start).let { it != -1 && it < end }) return
+        taken.set(start, end)
+        found += SmartSpan(start, end, text.substring(start, end), kind)
     }
-    EMAIL.findAll(text).forEach { add(it.range.first, it.range.last + 1, SpanKind.Email(it.value)) }
+    emailsIn(text).forEach { add(it.range.first, it.range.last + 1, SpanKind.Email(it.value)) }
     WEB.findAll(text).forEach { match ->
         val address = trimmedAddress(match.value)
         if (address.substringAfter("://").isEmpty() || address.equals("www", ignoreCase = true)) return@forEach
@@ -85,25 +90,49 @@ internal fun findSpans(text: String, today: LocalDate, dayFirst: Boolean): List<
     return found.sortedBy { it.start }
 }
 
+private fun isInAddress(sign: Int) =
+    Character.isLetter(sign) || sign < 128 && sign.toChar() in "._%+-" || when (Character.getType(sign).toByte()) {
+    Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER -> true
+    else -> false
+}
+
+private fun emailsIn(text: String): List<MatchResult> {
+    val found = ArrayList<MatchResult>()
+    var from = 0
+    var at = text.indexOf('@')
+    while (at != -1) {
+        var start = at
+        while (start > from) {
+            val before = text.codePointBefore(start)
+            if (!isInAddress(before)) break
+            start -= Character.charCount(before)
+        }
+        val match = if (start < at) EMAIL.matchAt(text, start.coerceAtLeast(from)) else null
+        if (match != null) found += match
+        from = if (match == null) at + 1 else match.range.last + 1
+        at = text.indexOf('@', maxOf(from, at + 1))
+    }
+    return found
+}
+
+private const val OPENING = "([{"
+private const val CLOSING = ")]}"
+
 private fun trimmedAddress(value: String): String {
+    val extra = IntArray(CLOSING.length) { kind -> value.count { it == CLOSING[kind] } - value.count { it == OPENING[kind] } }
     var end = value.length
     while (end > 0) {
         val last = value[end - 1]
-        val open = when (last) {
-            ')' -> '('
-            ']' -> '['
-            '}' -> '{'
-            else -> null
-        }
-        val head = value.substring(0, end)
-        val isExtra = if (open != null) head.count { it == last } > head.count { it == open } else last in ".,;:!?'*_"
-        if (!isExtra) break
+        val kind = CLOSING.indexOf(last)
+        if (if (kind == -1) last !in ".,;:!?'*_" else extra[kind] <= 0) break
+        if (kind != -1) extra[kind]--
         end--
     }
     return value.substring(0, end)
 }
 
-private fun isMonth(word: String) = !(word.equals("may", true) || word.equals("mar", true) || word.equals("march", true)) || word[0].isUpperCase()
+private fun isMonth(word: String) =
+    !(word.equals("may", true) || word.equals("mar", true) || word.equals("march", true)) || word[0].isUpperCase()
 
 private fun monthOf(word: String) = "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(word.take(3).lowercase()) / 3 + 1
 

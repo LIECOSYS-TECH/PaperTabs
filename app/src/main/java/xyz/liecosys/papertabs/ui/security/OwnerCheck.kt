@@ -1,28 +1,27 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
-import xyz.liecosys.papertabs.ui.components.OnceInABurst
-import android.provider.Settings
 import android.app.admin.DevicePolicyManager
-import android.content.Intent
-import xyz.liecosys.papertabs.R
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import androidx.lifecycle.lifecycleScope
-import xyz.liecosys.papertabs.PaperTabsApp
-import xyz.liecosys.papertabs.data.security.LockedNoteVault
-import xyz.liecosys.papertabs.data.security.UnsealResult
-
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.data.security.UnsealResult
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.ui.components.OnceInABurst
+import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
-import xyz.liecosys.papertabs.ui.components.PaperIcons
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 
 enum class AuthStatus {
     READY,
@@ -31,7 +30,7 @@ enum class AuthStatus {
     UNAVAILABLE
 }
 
-object BiometricHelper {
+object OwnerCheck {
 
     private fun allowedAuthenticators(): Int =
         BiometricManager.Authenticators.BIOMETRIC_STRONG or
@@ -143,9 +142,15 @@ object BiometricHelper {
                         return
                     }
                     val appContext = activity.applicationContext
+                    val closings = AppLockSession.closings
                     activity.lifecycleScope.launch {
                         val opened = withContext(Dispatchers.IO) { LockedNoteVault.unseal(appContext) }
                         AppLockSession.endBriefExit()
+                        if (AppLockSession.closings != closings) {
+                            AppLockSession.sealer()
+                            refuse(activity.getString(R.string.verify_interrupted))
+                            return@launch
+                        }
                         if (opened == UnsealResult.Ready) (appContext as? PaperTabsApp)?.migrateLockedNotes()
                         if (opened == UnsealResult.Ready || !requireLockedKey) onSuccess() else refuse(keyProblem(activity, opened))
                     }
@@ -156,7 +161,7 @@ object BiometricHelper {
                     askOnce.again()
                     if (unlockNotes) AppLockSession.endBriefExit()
                     if (unlockNotes && errorCode == BiometricPrompt.ERROR_CANCELED &&
-                        FontStyleStore.appLockEnabled.value
+                        AppSettings.appLockEnabled.value
                     ) {
                         AppLockSession.hide()
                     }

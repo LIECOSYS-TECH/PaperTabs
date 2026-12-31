@@ -9,14 +9,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.glance.ExperimentalGlanceApi
-import androidx.glance.action.Action
 import androidx.glance.ColorFilter
+import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
@@ -35,11 +35,11 @@ import androidx.glance.unit.ColorProvider
 import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.OwnIntents
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.quickcapture.QuickCaptureActivity
 import xyz.liecosys.papertabs.quickcapture.withoutStartScreen
 import xyz.liecosys.papertabs.quickcapture.writeNoteIntent
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
 internal class WidgetInk(context: Context, mode: ThemeMode) {
     val isDark = if (mode == ThemeMode.SYSTEM) PhoneTheme.isDark(context) else mode == ThemeMode.DARK
@@ -153,7 +153,8 @@ internal fun WidgetMessage(
         modifier = GlanceModifier
             .fillMaxSize()
             .clickable(
-                if (onTap.component?.className == QuickCaptureActivity::class.java.name) startWriting(context) else actionStartActivity(onTap)
+                if (onTap.component?.className == QuickCaptureActivity::class.java.name) startWriting(context)
+                else actionStartActivity(onTap)
             )
             .semantics { contentDescription = listOfNotNull(title, aboutShown).joinToString(". ") },
         verticalAlignment = Alignment.CenterVertically,

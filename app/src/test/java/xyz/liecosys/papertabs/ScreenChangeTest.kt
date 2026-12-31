@@ -1,18 +1,14 @@
 package xyz.liecosys.papertabs
 
-import android.os.Looper
-import androidx.compose.ui.test.hasSetTextAction
-import kotlinx.coroutines.flow.first
-import org.junit.Assert.assertEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performTextInput
-import androidx.activity.OnBackPressedDispatcher
-import androidx.activity.BackEventCompat
-import xyz.liecosys.papertabs.support.waitFor
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,11 +17,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.flow.first
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -38,10 +37,14 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.observeAllNotes
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 
 @RunWith(RobolectricTestRunner::class)
@@ -93,7 +96,9 @@ class ScreenChangeTest {
         shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream("SNBK1".toByteArray() + ByteArray(200)) }
         val view = Intent(Intent.ACTION_VIEW).setClass(app, MainActivity::class.java).setDataAndType(uri, "application/octet-stream")
         ActivityScenario.launch<MainActivity>(view).use {
-            rule.waitFor(20_000) { rule.onAllNodesWithText("Next you see what is in the backup", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitFor(20_000) {
+                rule.onAllNodesWithText("Next you see what is in the backup", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
         }
     }
 
@@ -172,38 +177,39 @@ class ScreenChangeTest {
         }
     }
 
-    private fun openAndSwipe(staysOpen: Boolean, finish: (OnBackPressedDispatcher) -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { screen ->
-        rule.waitFor(20_000) { has("Note 0") }
-        rule.onNodeWithText("Note 0").performClick()
-        rule.waitFor(20_000) { isNoteOpen() }
-        rule.waitForIdle()
-        fun width() = rule.onNodeWithContentDescription("Back").fetchSemanticsNode().boundsInRoot.width
-        val full = width()
-        rule.mainClock.autoAdvance = false
-        lateinit var back: OnBackPressedDispatcher
-        screen.onActivity { back = it.onBackPressedDispatcher }
-        fun swipe(step: (OnBackPressedDispatcher) -> Unit, arrived: () -> Boolean = { true }) {
-            rule.runOnUiThread { step(back) }
-            var frames = 0
-            while (frames < 20 || (!arrived() && frames < 600)) {
-                shadowOf(Looper.getMainLooper()).idle()
-                rule.mainClock.advanceTimeByFrame()
-                rule.waitForIdle()
-                if (frames++ >= 20) Thread.sleep(5)
+    private fun openAndSwipe(staysOpen: Boolean, finish: (OnBackPressedDispatcher) -> Unit) =
+        ActivityScenario.launch(MainActivity::class.java).use { screen ->
+            rule.waitFor(20_000) { has("Note 0") }
+            rule.onNodeWithText("Note 0").performClick()
+            rule.waitFor(20_000) { isNoteOpen() }
+            rule.waitForIdle()
+            fun width() = rule.onNodeWithContentDescription("Back").fetchSemanticsNode().boundsInRoot.width
+            val full = width()
+            rule.mainClock.autoAdvance = false
+            lateinit var back: OnBackPressedDispatcher
+            screen.onActivity { back = it.onBackPressedDispatcher }
+            fun swipe(step: (OnBackPressedDispatcher) -> Unit, arrived: () -> Boolean = { true }) {
+                rule.runOnUiThread { step(back) }
+                var frames = 0
+                while (frames < 20 || (!arrived() && frames < 600)) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    rule.mainClock.advanceTimeByFrame()
+                    rule.waitForIdle()
+                    if (frames++ >= 20) Thread.sleep(5)
+                }
             }
+            swipe({ it.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT)) }) { has("Search notes") }
+            swipe({ it.dispatchOnBackProgressed(BackEventCompat(30f, 300f, 0.1f, BackEventCompat.EDGE_LEFT)) }) { width() < full * 0.97f }
+            val early = width()
+            swipe({ it.dispatchOnBackProgressed(BackEventCompat(200f, 300f, 0.6f, BackEventCompat.EDGE_LEFT)) }) { width() < early * 0.85f }
+            assertTrue("$early of $full", early > full * 0.92f && early < full * 0.97f)
+            assertTrue("${width()} after $early", width() < early * 0.85f)
+            swipe(finish)
+            rule.mainClock.advanceTimeBy(2_000)
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            assertEquals(staysOpen, isNoteOpen())
         }
-        swipe({ it.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT)) }) { has("Search notes") }
-        swipe({ it.dispatchOnBackProgressed(BackEventCompat(30f, 300f, 0.1f, BackEventCompat.EDGE_LEFT)) }) { width() < full * 0.97f }
-        val early = width()
-        swipe({ it.dispatchOnBackProgressed(BackEventCompat(200f, 300f, 0.6f, BackEventCompat.EDGE_LEFT)) }) { width() < early * 0.85f }
-        assertTrue("$early of $full", early > full * 0.92f && early < full * 0.97f)
-        assertTrue("${width()} after $early", width() < early * 0.85f)
-        swipe(finish)
-        rule.mainClock.advanceTimeBy(2_000)
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-        assertEquals(staysOpen, isNoteOpen())
-    }
 
     @Test
     fun theNoteFollowsABackSwipeAndLeaves() {

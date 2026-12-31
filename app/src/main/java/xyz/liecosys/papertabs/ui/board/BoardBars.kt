@@ -1,26 +1,12 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.ui.start.landsHere
-import androidx.compose.ui.graphics.CompositingStrategy
-import kotlin.math.roundToInt
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.State
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import xyz.liecosys.papertabs.ui.components.brandTyping
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
-import xyz.liecosys.papertabs.ui.components.SpokenField
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +21,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -46,20 +33,29 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.ui.components.BarHeight
 import xyz.liecosys.papertabs.ui.components.ColorDots
@@ -73,8 +69,12 @@ import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.PaperMenuRow
 import xyz.liecosys.papertabs.ui.components.PaperTapSurface
+import xyz.liecosys.papertabs.ui.components.SpokenField
+import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.brandTyping
 import xyz.liecosys.papertabs.ui.components.paperBarSurface
 import xyz.liecosys.papertabs.ui.components.paperPress
+import xyz.liecosys.papertabs.ui.start.landsHere
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
@@ -119,7 +119,9 @@ internal fun BoardTopRow(
                     style = style,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.then(if (shown == stringResource(R.string.board_title)) Modifier.landsHere(shown, style) else Modifier).semantics { heading() }
+                    modifier = Modifier.then(
+                        if (shown == stringResource(R.string.board_title)) Modifier.landsHere(shown, style) else Modifier
+                    ).semantics { heading() }
                 )
             }
             Text(
@@ -142,7 +144,7 @@ internal fun ActiveChips(chips: List<ActiveChip>) {
         FlowRow(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             chips.forEach { PaperActiveChip(it.label, it.clearLabel, it.onClear) }
         }
@@ -304,7 +306,12 @@ internal fun SearchPill(
             .padding(start = 20.dp, end = if (onClose == null) BarHeight + ButtonGap else if (isOpen) 4.dp else 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        MorphIcon(PaperIcons.MorphSearch, contentDescription = null, tint = PaperPalette.MutedOliveTaupe, modifier = Modifier.size(PaperTokens.IconMedium))
+        MorphIcon(
+            PaperIcons.MorphSearch,
+            contentDescription = null,
+            tint = PaperPalette.MutedOliveTaupe,
+            modifier = Modifier.size(PaperTokens.IconMedium)
+        )
         Spacer(Modifier.width(10.dp))
         Box(modifier = Modifier.weight(1f)) {
             if (!isOpen && open > 0.01f && last[0].isNotEmpty()) {
@@ -316,7 +323,14 @@ internal fun SearchPill(
                 )
             }
             if (query.isEmpty() || !isOpen) {
-                Text(hint, modifier = Modifier.graphicsLayer { alpha = if (isOpen || last[0].isEmpty()) 1f else (1f - open).coerceIn(0f, 1f) }, style = MaterialTheme.typography.bodyMedium.written(), color = PaperPalette.MutedOliveTaupe, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    hint,
+                    modifier = Modifier.graphicsLayer { alpha = if (isOpen || last[0].isEmpty()) 1f else (1f - open).coerceIn(0f, 1f) },
+                    style = MaterialTheme.typography.bodyMedium.written(),
+                    color = PaperPalette.MutedOliveTaupe,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (isOpen) {
                 PaperKeyboard {

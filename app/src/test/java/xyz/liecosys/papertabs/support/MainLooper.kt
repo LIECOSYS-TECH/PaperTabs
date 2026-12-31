@@ -1,7 +1,7 @@
 package xyz.liecosys.papertabs.support
 
-import androidx.compose.ui.test.junit4.ComposeTestRule
 import android.os.Looper
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

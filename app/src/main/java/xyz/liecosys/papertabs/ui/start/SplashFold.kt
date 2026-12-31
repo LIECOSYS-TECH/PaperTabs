@@ -1,23 +1,23 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.start
 
-import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import androidx.compose.ui.graphics.toArgb
-import android.widget.FrameLayout
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.graphics.RectF
 import android.animation.ObjectAnimator
 import android.app.Activity
 import android.content.Context
+import android.graphics.RectF
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
 import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
 import android.window.SplashScreenView
+import androidx.compose.ui.graphics.toArgb
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.settings.AppIconColor
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.ui.components.isReducedMotion
-import xyz.liecosys.papertabs.ui.theme.AppIconColor
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
 
 private const val FOLD_MS = 420L
 private const val PAPER_MS = 260L
@@ -27,11 +27,19 @@ internal enum class SplashGoes { ToName, ToPadlock, Nowhere }
 
 internal fun splashThemeOf(color: AppIconColor, mode: ThemeMode): Int = when (color) {
     AppIconColor.BLUE -> mode.pick(R.style.Theme_PaperTabs_Blue, R.style.Theme_PaperTabs_Blue_Light, R.style.Theme_PaperTabs_Blue_Dark)
-    AppIconColor.YELLOW -> mode.pick(R.style.Theme_PaperTabs_Yellow, R.style.Theme_PaperTabs_Yellow_Light, R.style.Theme_PaperTabs_Yellow_Dark)
+    AppIconColor.YELLOW -> mode.pick(
+        R.style.Theme_PaperTabs_Yellow,
+        R.style.Theme_PaperTabs_Yellow_Light,
+        R.style.Theme_PaperTabs_Yellow_Dark
+    )
     AppIconColor.PINK -> mode.pick(R.style.Theme_PaperTabs_Pink, R.style.Theme_PaperTabs_Pink_Light, R.style.Theme_PaperTabs_Pink_Dark)
     AppIconColor.MINT -> mode.pick(R.style.Theme_PaperTabs_Mint, R.style.Theme_PaperTabs_Mint_Light, R.style.Theme_PaperTabs_Mint_Dark)
     AppIconColor.PEACH -> mode.pick(R.style.Theme_PaperTabs_Peach, R.style.Theme_PaperTabs_Peach_Light, R.style.Theme_PaperTabs_Peach_Dark)
-    AppIconColor.LAVENDER -> mode.pick(R.style.Theme_PaperTabs_Lavender, R.style.Theme_PaperTabs_Lavender_Light, R.style.Theme_PaperTabs_Lavender_Dark)
+    AppIconColor.LAVENDER -> mode.pick(
+        R.style.Theme_PaperTabs_Lavender,
+        R.style.Theme_PaperTabs_Lavender_Light,
+        R.style.Theme_PaperTabs_Lavender_Dark
+    )
 }
 
 private fun ThemeMode.pick(system: Int, light: Int, dark: Int): Int = when (this) {
@@ -57,7 +65,7 @@ private fun fold(context: Context, splash: SplashScreenView, goes: SplashGoes) {
     }
     val spot = SplashName.spot?.takeIf { goes == SplashGoes.ToName && it.place.isAttached }
     if (spot != null) {
-        val color = PaperPalette.colorFromHex(FontStyleStore.iconColor.value.hex)
+        val color = PaperPalette.colorFromHex(AppSettings.iconColor.value.hex)
         val place = RectF(icon.left.toFloat(), icon.top.toFloat(), icon.right.toFloat(), icon.bottom.toFloat())
         val view = IconToNameView(context, spot, place, color.toArgb(), PaperPalette.edgeOf(color).toArgb()) {
             SplashName.flown(null)

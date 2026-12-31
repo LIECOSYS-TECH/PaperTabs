@@ -28,6 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
 import xyz.liecosys.papertabs.data.sketch.BLACK_INK
 import xyz.liecosys.papertabs.data.sketch.DamagedDrawing
 import xyz.liecosys.papertabs.data.sketch.Fill
@@ -164,5 +165,22 @@ class ReceivedDrawingTest {
             listOf("100%", "50%", "250%", "999%", "10\u00D7", "15\u00D7", "1,500\u00D7", "33,300\u00D7", "9.5%", "0.012%"),
             listOf(1.0, 0.5, 2.5, 9.99, 10.0, 15.2, 1_500.0, 33_333.0, 0.095, 0.00012).map { zoomText(it, Locale.ENGLISH) }
         )
+    }
+
+    @Test
+    fun aSpaceTypedAfterThePassphraseDoesNotMatter() {
+        assertEquals(1, readTyped(SketchShare.write(sketch, "river lamp stone"), "river lamp stone ").sketch.items.size)
+        assertEquals(1, readTyped(SketchShare.write(sketch, "river lamp stone "), "river lamp stone ").sketch.items.size)
+        org.junit.Assert.assertThrows(xyz.liecosys.papertabs.data.security.WrongPassphraseException::class.java) {
+            readTyped(SketchShare.write(sketch, "river lamp stone"), "river lamp ")
+        }
+    }
+
+    @Test
+    fun aDrawingMadeToDoHarmIsRefused() {
+        fun ink(id: Long, width: Double) = Sketch(listOf(Ink(id, BLACK_INK, width, false, doubleArrayOf(0.0, 0.0, 80.0, 40.0))))
+        assertTrue(SketchShare.isSafe(sketch))
+        assertTrue(!SketchShare.isSafe(ink(1, 0.0)))
+        assertTrue(!SketchShare.isSafe(ink(Long.MAX_VALUE, 3.0)))
     }
 }

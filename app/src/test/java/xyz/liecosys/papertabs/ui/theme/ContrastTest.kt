@@ -60,7 +60,11 @@ class ContrastTest {
                 check("$mode ${swatch.storedKey} $name in a box", ink, well, least)
             }
             listOf(note, well).forEach { under ->
-                check("$mode ${swatch.storedKey} search hit", PaperPalette.SearchHighlightInk, PaperPalette.SearchHighlightBg.compositeOver(under))
+                check(
+                    "$mode ${swatch.storedKey} search hit",
+                    PaperPalette.SearchHighlightInk,
+                    PaperPalette.SearchHighlightBg.compositeOver(under)
+                )
             }
             check("$mode ${swatch.storedKey} edge", PaperPalette.edgeOf(note), PaperPalette.BoardCanvas, atLeast = 1.3f)
         }
@@ -70,11 +74,16 @@ class ContrastTest {
     fun textAndControlsOnThePlainPagesCanBeRead() = inBothModes { mode ->
         listOf(PaperPalette.BoardCanvas, PaperPalette.SurfaceCard, PaperPalette.AddButtonFill).forEach { page ->
             check("$mode accent", PaperPalette.AccentTint, PaperPalette.AccentBg.compositeOver(page))
-            check("$mode red", PaperPalette.DeleteIconTint, PaperPalette.DeleteIconBg.compositeOver(page), if (mode == "dark") RED_ON_DARK else 4.5f)
+            check(
+                "$mode red",
+                PaperPalette.DeleteIconTint,
+                PaperPalette.DeleteIconBg.compositeOver(page),
+                if (mode == "dark") RED_ON_DARK else 4.5f
+            )
             check("$mode quiet", PaperPalette.MutedOliveTaupe, page)
             check("$mode chosen", PaperPalette.AccentTint, PaperPalette.ChosenFill.compositeOver(page))
         }
-        listOf(PaperPalette.PastelSkyBlue, PaperPalette.PastelLavender).forEach { card ->
+        listOf(PaperPalette.PastelSkyBlue, PaperPalette.colorFromHex("#DFC2E6")).forEach { card ->
             check("$mode chosen on a settings card", PaperPalette.AccentTint, PaperPalette.ChosenFill.compositeOver(card))
         }
         check("$mode tick", PaperPalette.CheckboxTick, PaperPalette.CheckboxCheckedFill)
@@ -105,8 +114,8 @@ class ContrastTest {
         val light = listOf(0xFFC6DFF7, 0xFFF7F0A8, 0xFFF6C1D3, 0xFFC3E7CA, 0xFFF9D9B6, 0xFFDEC0E8).map { Color(it) }
         val dark = listOf(0xFF144366, 0xFF544300, 0xFF622440, 0xFF034933, 0xFF673112, 0xFF462C60).map { Color(it) }
         assertEquals(light, old.map { PaperPalette.lightColorFromHex(it.lowercase()) })
-        assertEquals(dark, old.map(PaperPalette::darkColorFromHex))
-        assertEquals(dark[1], PaperPalette.darkColorFromHex("#F7F0A8"))
+        assertEquals(dark, old.map { PaperPalette.colorFromHex(it, isDark = true) })
+        assertEquals(dark[1], PaperPalette.colorFromHex("#F7F0A8", isDark = true))
         assertEquals(light[1], PaperPalette.lightColorFromHex("#544300"))
         assertEquals(light[0], PaperPalette.lightColorFromHex("nonsense"))
     }

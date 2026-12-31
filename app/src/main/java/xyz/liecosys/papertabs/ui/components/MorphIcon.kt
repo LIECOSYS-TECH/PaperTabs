@@ -1,21 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import xyz.liecosys.papertabs.ui.theme.fadingColor
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.mutableIntStateOf
-import xyz.liecosys.papertabs.ui.theme.PaperMotion
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,8 +18,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import xyz.liecosys.papertabs.ui.theme.PaperMotion
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 
 @Immutable
 data class MorphStroke(
@@ -41,7 +41,6 @@ data class MorphIconData(
     val viewportSize: Float = 24f
 )
 
-
 private val Nothing = MorphIconData("", emptyList())
 
 private val HandMade = listOf("Trash", "Lock")
@@ -50,7 +49,11 @@ internal fun arePair(old: MorphIconData, new: MorphIconData) =
     HandMade.any { old.name.startsWith(it, ignoreCase = true) && new.name.startsWith(it, ignoreCase = true) }
 
 private class IconChange(val from: MorphIconData, val to: MorphIconData, shape: List<IconLine>?) {
-    val morph = if (from === to) null else IconMorph(shape ?: from.strokes.map { it.points }, to.strokes.map { it.points }, shape == null && arePair(from, to))
+    val morph = if (from === to) null else IconMorph(
+        shape ?: from.strokes.map { it.points },
+        to.strokes.map { it.points },
+        shape == null && arePair(from, to)
+    )
 }
 
 private const val LID_MS = 400L
@@ -103,7 +106,8 @@ fun MorphIcon(
 
     val path = remember { Path() }
     val spoken = if (contentDescription == null) modifier else modifier.semantics { this.contentDescription = contentDescription }
-    val isMirrored = icon === PaperIcons.MorphBackArrow && LocalLayoutDirection.current == LayoutDirection.Rtl
+    val isMirrored = (icon === PaperIcons.MorphBackArrow || icon === PaperIcons.MorphUndoArrow || icon === PaperIcons.MorphRedoArrow) &&
+        LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Canvas(modifier = if (isMirrored) spoken.graphicsLayer { this.scaleX = -1f } else spoken) {
         val now = change
@@ -114,7 +118,9 @@ fun MorphIcon(
         if (now.morph == null || part >= 1f) {
             now.to.strokes.forEach { line ->
                 path.reset()
-                line.points.forEachIndexed { i, point -> if (i == 0) path.moveTo(point.x * wide, point.y * high) else path.lineTo(point.x * wide, point.y * high) }
+                line.points.forEachIndexed { i, point ->
+                    if (i == 0) path.moveTo(point.x * wide, point.y * high) else path.lineTo(point.x * wide, point.y * high)
+                }
                 drawPath(path, color.value, style = pen)
             }
             return@Canvas

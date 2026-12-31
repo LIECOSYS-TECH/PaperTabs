@@ -1,11 +1,7 @@
 package xyz.liecosys.papertabs.ui.editor
 
-import xyz.liecosys.papertabs.ui.components.PaperSheetList
-import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertFalse
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -17,6 +13,8 @@ import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.reminder.ReminderPlan
 import xyz.liecosys.papertabs.reminder.RepeatRule
 import xyz.liecosys.papertabs.reminder.toMillis
+import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
+import xyz.liecosys.papertabs.ui.components.PaperSheetList
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 

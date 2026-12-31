@@ -2,35 +2,32 @@ package xyz.liecosys.papertabs.ui.editor
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
-import xyz.liecosys.papertabs.ui.components.LocalPageOpening
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import xyz.liecosys.papertabs.support.waitFor
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,13 +41,18 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
+import xyz.liecosys.papertabs.ui.components.LocalPageOpening
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
@@ -72,7 +74,7 @@ class LineToolsTest {
 
     @After
     fun forget() {
-        FontStyleStore.setAutoSortChecked(app, false)
+        AppSettings.autoSortChecked.set(app, false)
         forgetVault()
         forgetDatabase()
         FakeAndroidKeyStore.keys.clear()
@@ -133,10 +135,12 @@ class LineToolsTest {
 
     @Test
     fun tickedLinesMoveOnlyAfterTheLastTick() {
-        FontStyleStore.setAutoSortChecked(app, true)
+        AppSettings.autoSortChecked.set(app, true)
         val viewModel = open(box("a"), box("b"), box("c"), box("d"))
         rule.runOnUiThread {
-            listOf("a", "b").forEach { text -> viewModel.toggleLineChecked(viewModel.uiState.value.lines.first { it.text == text }.clientKey) }
+            listOf("a", "b").forEach { text ->
+                viewModel.toggleLineChecked(viewModel.uiState.value.lines.first { it.text == text }.clientKey)
+            }
         }
         assertEquals(listOf("x a", "x b", "c", "d"), shown(viewModel))
         waitUntil("sorted", runTimers = true) { shown(viewModel) == listOf("c", "d", "x b", "x a") }
@@ -147,7 +151,7 @@ class LineToolsTest {
 
     @Test
     fun leavingSortsAtOnce() {
-        FontStyleStore.setAutoSortChecked(app, true)
+        AppSettings.autoSortChecked.set(app, true)
         val viewModel = open(box("a"), box("b"))
         rule.runOnIdle {
             viewModel.toggleLineChecked(viewModel.uiState.value.lines[0].clientKey)
@@ -341,7 +345,14 @@ class LineToolsTest {
             PaperTabsTheme {
                 PaperSheetProvider {
                     CompositionLocalProvider(LocalPageBurn provides burn) {
-                        NoteEditorScreen(viewModel, onNavigateBack = {}, onBackUp = {}, onDuplicated = {}, onDeleted = {}, onClosed = { closed += it })
+                        NoteEditorScreen(
+                            viewModel,
+                            onNavigateBack = {},
+                            onBackUp = {},
+                            onDuplicated = {},
+                            onDeleted = {},
+                            onClosed = { closed += it }
+                        )
                     }
                     BurnAbovePages(burn)
                 }

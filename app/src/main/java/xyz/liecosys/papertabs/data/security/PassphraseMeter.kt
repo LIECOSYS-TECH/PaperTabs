@@ -1,15 +1,15 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.security
 
-import androidx.annotation.StringRes
-import xyz.liecosys.papertabs.R
 import android.content.Context
+import androidx.annotation.StringRes
 import java.security.SecureRandom
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.R
 
 enum class PassphraseTier { EMPTY, WEAK, FAIR, GOOD, STRONG }
 
@@ -31,9 +31,9 @@ class PassphraseMeter(common: List<String>, private val words: List<String>) {
         List(SUGGESTED_WORDS) { words[random.nextInt(words.size)] }.joinToString("-")
 
     fun measure(passphrase: String): PassphraseStrength {
-        val text = BackupCryptoManager.normalizePassphrase(passphrase)
+        val text = BackupCipher.normalizePassphrase(passphrase)
         if (text.isEmpty()) return PassphraseStrength(PassphraseTier.EMPTY, 0f, null, null)
-        if (text.length < BackupCryptoManager.MIN_PASSPHRASE_LENGTH) {
+        if (text.length < BackupCipher.MIN_PASSPHRASE_LENGTH) {
             return PassphraseStrength(PassphraseTier.WEAK, 0.12f, R.string.passphrase_short, HINT)
         }
         val effort = effortBits(text)

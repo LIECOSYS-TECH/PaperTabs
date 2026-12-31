@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
-import xyz.liecosys.papertabs.ui.components.fadingFill
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import xyz.liecosys.papertabs.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,7 +31,9 @@ import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperChip
 import xyz.liecosys.papertabs.ui.components.PaperChips
 import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
+import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.dateText
+import xyz.liecosys.papertabs.ui.components.fadingFill
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.components.paperSelected
 import xyz.liecosys.papertabs.ui.components.rememberNoticeBlock
@@ -71,7 +71,9 @@ private fun lengthText(minutes: Int): String = when {
 
 @Composable
 private fun Chips(options: List<Pair<Int, String>>, selected: Int?, enabled: (Int) -> Boolean, onSelect: (Int) -> Unit) = PaperChips {
-    options.forEach { (value, label) -> PaperChip(label, value == selected, { onSelect(value) }, enabled = enabled(value), spoken = lengthText(value)) }
+    options.forEach { (value, label) ->
+        PaperChip(label, value == selected, { onSelect(value) }, enabled = enabled(value), spoken = lengthText(value))
+    }
 }
 
 @Composable
@@ -115,35 +117,12 @@ internal fun SelfDestructDialog(
                 val block by rememberNoticeBlock(ReminderNotices.SELF_DESTRUCT)
                 NoticeBlockedWarning(block, R.string.destruct_no_warning_possible, ReminderNotices.SELF_DESTRUCT)
                 Text(stringResource(R.string.destruct_when), style = small.copy(color = PaperPalette.MutedOliveTaupe))
-                Chips(
-                    options = listOf(
-                        15 to stringResource(R.string.chip_15_min),
-                        HOUR to stringResource(R.string.chip_1_hour),
-                        DAY to stringResource(R.string.chip_24_hours),
-                        7 * DAY to stringResource(R.string.chip_7_days)
-                    ),
-                    selected = delay.takeIf { picked == null },
-                    enabled = { true },
-                    onSelect = {
-                        moment = null
-                        delay = it
-                        isPast = false
-                    }
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .paperPress { showPicker = true }
-                        .clip(RoundedCornerShape(PaperTokens.CornerSmall))
-                        .background(fadingFill(if (picked != null) PaperPalette.ChosenFill else PaperPalette.CanvasWell))
-                        .paperSelected(picked != null)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                ) {
-                    Text(
-                        text = picked?.let { formatShortMoment(context, it) } ?: stringResource(R.string.pick_moment),
-                        style = MaterialTheme.typography.bodyMedium.copy(color = if (picked != null) PaperPalette.AccentTint else PaperPalette.PrimaryInk)
-                    )
+                DelayChips(delay.takeIf { picked == null }) {
+                    moment = null
+                    delay = it
+                    isPast = false
                 }
+                MomentBox(picked) { showPicker = true }
                 PaperSwitchRow(
                     title = stringResource(R.string.destruct_warn),
                     checked = warns
@@ -151,29 +130,9 @@ internal fun SelfDestructDialog(
                     warns = it
                 }
                 AnimatedVisibility(visible = warns) {
-                Chips(
-                    options = listOf(
-                        1 to stringResource(R.string.chip_1m),
-                        5 to stringResource(R.string.chip_5m),
-                        15 to stringResource(R.string.chip_15m),
-                        HOUR to stringResource(R.string.chip_1h),
-                        DAY to stringResource(R.string.chip_1d)
-                    ),
-                    selected = warning,
-                    enabled = { warningFits(it, remaining) },
-                    onSelect = { wantedWarning = it }
-                )
+                    WarningChips(warning, remaining) { wantedWarning = it }
                 }
-                Text(
-                    text = if (!warns) {
-                        stringResource(R.string.destruct_no_warning)
-                    } else if (!warningFits(warning, remaining)) {
-                        stringResource(R.string.destruct_warns_now)
-                    } else {
-                        stringResource(R.string.destruct_warns, lengthText(warning))
-                    },
-                    style = small.copy(color = PaperPalette.MutedOliveTaupe)
-                )
+                WarningHint(warns, warning, remaining)
                 if (isPast) {
                     Text(stringResource(R.string.pick_future_time), style = small.copy(color = PaperPalette.DeleteIconTint))
                 }
@@ -219,4 +178,69 @@ internal fun SelfDestructDialog(
             onDismiss = { showPicker = false }
         )
     }
+}
+
+@Composable
+private fun DelayChips(selected: Int?, onSelect: (Int) -> Unit) {
+    Chips(
+        options = listOf(
+            15 to stringResource(R.string.chip_15_min),
+            HOUR to stringResource(R.string.chip_1_hour),
+            DAY to stringResource(R.string.chip_24_hours),
+            7 * DAY to stringResource(R.string.chip_7_days)
+        ),
+        selected = selected,
+        enabled = { true },
+        onSelect = onSelect
+    )
+}
+
+@Composable
+private fun MomentBox(picked: Long?, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .paperPress(onClick = onClick)
+            .clip(RoundedCornerShape(PaperTokens.CornerSmall))
+            .background(fadingFill(if (picked != null) PaperPalette.ChosenFill else PaperPalette.CanvasWell))
+            .paperSelected(picked != null)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = picked?.let { formatShortMoment(LocalContext.current, it) } ?: stringResource(R.string.pick_moment),
+            style = MaterialTheme.typography.bodyMedium.copy(
+                color = if (picked != null) PaperPalette.AccentTint else PaperPalette.PrimaryInk
+            )
+        )
+    }
+}
+
+@Composable
+private fun WarningChips(warning: Int, remaining: Long, onSelect: (Int) -> Unit) {
+    Chips(
+        options = listOf(
+            1 to stringResource(R.string.chip_1m),
+            5 to stringResource(R.string.chip_5m),
+            15 to stringResource(R.string.chip_15m),
+            HOUR to stringResource(R.string.chip_1h),
+            DAY to stringResource(R.string.chip_1d)
+        ),
+        selected = warning,
+        enabled = { warningFits(it, remaining) },
+        onSelect = onSelect
+    )
+}
+
+@Composable
+private fun WarningHint(warns: Boolean, warning: Int, remaining: Long) {
+    Text(
+        text = if (!warns) {
+            stringResource(R.string.destruct_no_warning)
+        } else if (!warningFits(warning, remaining)) {
+            stringResource(R.string.destruct_warns_now)
+        } else {
+            stringResource(R.string.destruct_warns, lengthText(warning))
+        },
+        style = MaterialTheme.typography.labelSmall.copy(color = PaperPalette.MutedOliveTaupe)
+    )
 }

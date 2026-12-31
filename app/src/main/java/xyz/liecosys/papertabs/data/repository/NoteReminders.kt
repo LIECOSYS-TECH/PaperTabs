@@ -34,7 +34,7 @@ class NoteReminders(
     private val repository: NoteRepository
 ) {
     private val checking = Mutex()
-    private val prefs get() = context.getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs get() = AppStorage.settings(context)
 
     private val _asksAboutZone = MutableStateFlow(false)
     val asksAboutZone: StateFlow<Boolean> = _asksAboutZone.asStateFlow()
@@ -185,6 +185,7 @@ class NoteReminders(
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
         var zoneBefore: String? = null
+        val kept = prefs.getStringSet(KEY_KEPT_MOMENT, null).orEmpty().toMutableSet()
         dao.getNotesWithReminder().forEach { note ->
             val at = note.reminderAt ?: return@forEach
             val first = note.firstReminder
@@ -194,17 +195,26 @@ class NoteReminders(
                 val before = runCatching { ZoneId.of(note.reminderZone) }.getOrNull() ?: return@forEach
                 if (note.countsHours) {
                     dao.moveReminder(note.id, at, first.sameMomentIn(before, zone).toString(), zone.id)
+                    return@forEach
+                }
+                val moved = RepeatRule.next(first, note.reminderRepeat, zone, now) ?: first.toMillis(zone)
+                if (moved <= now || note.id.toString() in kept) {
+                    kept += note.id.toString()
+                    dao.moveReminder(note.id, at, first.sameMomentIn(before, zone).toString(), zone.id)
                 } else {
                     zoneBefore = zoneBefore ?: before.id
-                    val moved = RepeatRule.next(first, note.reminderRepeat, zone, now) ?: first.toMillis(zone)
                     dao.moveReminder(note.id, moved, first.toString(), zone.id)
                 }
             }
         }
         zoneBefore?.let { before -> if (prefs.getString(KEY_ZONE_BEFORE, null) == null) prefs.edit { putString(KEY_ZONE_BEFORE, before) } }
         val asked = prefs.getString(KEY_ZONE_BEFORE, null)
-        if (asked == zone.id) prefs.edit { remove(KEY_ZONE_BEFORE) }
-        _asksAboutZone.value = asked != null && asked != zone.id
+        val isAsking = asked != null && asked != zone.id
+        prefs.edit {
+            if (!isAsking) remove(KEY_ZONE_BEFORE)
+            if (isAsking && kept.isNotEmpty()) putStringSet(KEY_KEPT_MOMENT, kept) else remove(KEY_KEPT_MOMENT)
+        }
+        _asksAboutZone.value = isAsking
     }
 
     suspend fun answerZone(keepLocalTime: Boolean) = withContext(Dispatchers.IO) {
@@ -212,18 +222,22 @@ class NoteReminders(
             val before = prefs.getString(KEY_ZONE_BEFORE, null)?.let { runCatching { ZoneId.of(it) }.getOrNull() }
             val zone = ZoneId.systemDefault()
             val now = System.currentTimeMillis()
+            val kept = prefs.getStringSet(KEY_KEPT_MOMENT, null).orEmpty()
             if (!keepLocalTime && before != null) {
                 dao.getNotesWithReminder().forEach { note ->
                     val at = note.reminderAt ?: return@forEach
                     val first = note.firstReminder ?: return@forEach
-                    if (at <= now || note.countsHours) return@forEach
+                    if (at <= now || note.countsHours || note.id.toString() in kept) return@forEach
                     val moved = first.sameMomentIn(before, zone)
                     val movedAt = RepeatRule.next(moved, note.reminderRepeat, zone, now) ?: moved.toMillis(zone)
                     dao.moveReminder(note.id, movedAt, moved.toString(), zone.id)
                     NoteReminderScheduler.scheduleReminder(context, note.id, movedAt)
                 }
             }
-            prefs.edit { remove(KEY_ZONE_BEFORE) }
+            prefs.edit {
+                remove(KEY_ZONE_BEFORE)
+                remove(KEY_KEPT_MOMENT)
+            }
             _asksAboutZone.value = false
         }
     }
@@ -236,6 +250,7 @@ class NoteReminders(
     private companion object {
         const val KEY_CHECKED_AT = "reminders_checked_at"
         const val KEY_CHECK_ERROR = "reminders_check_error"
+        const val KEY_KEPT_MOMENT = "reminders_kept_moment"
         const val KEY_ZONE_BEFORE = "reminder_zone_before"
     }
 }

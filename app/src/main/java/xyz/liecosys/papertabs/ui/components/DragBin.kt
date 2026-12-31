@@ -1,19 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import xyz.liecosys.papertabs.ui.security.AppLockSession
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.SideEffect
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,10 +30,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -54,6 +51,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -62,11 +60,13 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.delay
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
@@ -200,11 +200,19 @@ internal fun DragBinLayer() {
     LaunchedEffect(id, isOver) {
         if (id == null) return@LaunchedEffect
         if (isOver) feel(HapticFeedbackType.GestureThresholdActivate)
-        animate(DragBin.hold, if (isOver) 1f else 0f, animationSpec = if (isReduced) snap() else PaperMotion.move()) { value, _ -> DragBin.hold = value }
+        animate(
+            DragBin.hold,
+            if (isOver) 1f else 0f,
+            animationSpec = if (isReduced) snap() else PaperMotion.move()
+        ) { value, _ -> DragBin.hold = value }
     }
     LaunchedEffect(falling) {
         if (falling == null) return@LaunchedEffect
-        animate(0f, 1f, animationSpec = if (isReduced) snap() else tween(SINK_MS, easing = FastOutSlowInEasing)) { value, _ -> DragBin.sink = value }
+        animate(
+            0f,
+            1f,
+            animationSpec = if (isReduced) snap() else tween(SINK_MS, easing = FastOutSlowInEasing)
+        ) { value, _ -> DragBin.sink = value }
         falling()
         delay(GONE_WITHIN_MS)
         DragBin.clear()
@@ -232,57 +240,76 @@ internal fun DragBinLayer() {
                 enter = scaleIn(PaperMotion.move(), 0.4f) + fadeIn(PaperMotion.fade()),
                 exit = scaleOut(PaperMotion.move(), 0.4f) + fadeOut(PaperMotion.fade())
             ) {
-                val height by animateDpAsState(if (isOpen) OPEN_HEIGHT else BarHeight, if (isReduced) snap() else spring(0.62f, 420f), label = "binHeight")
-                val grown by animateFloatAsState(if (isOpen) 1.45f else 1f, if (isReduced) snap() else spring(0.5f, 420f), label = "binIcon")
-                val fill by fadingColor(if (isOver) PaperPalette.DestroyFill else PaperPalette.AddButtonFill, PaperMotion.fade(), label = "binFill")
-                val ink by fadingColor(if (isOver) PaperPalette.DestroyInk else PaperPalette.DeleteIconTint, PaperMotion.fade(), label = "binInk")
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(height.coerceAtLeast(BarHeight * 0.8f))
-                        .shadow(5.dp, BinShape)
-                        .clip(BinShape)
-                        .background(fill)
-                        .paperBorder(1.dp, PaperPalette.AddButtonBorder, BinShape),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    Row(
-                        modifier = Modifier.height(BarHeight),
-                        horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space3, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MorphIcon(
-                            if (isOpen) PaperIcons.MorphTrashOpen else PaperIcons.MorphTrashIdle,
-                            null,
-                            tint = ink,
-                            modifier = Modifier
-                                .size(PaperTokens.IconMedium)
-                                .onGloballyPositioned { DragBin.mouth = it }
-                                .graphicsLayer {
-                                    scaleX = grown
-                                    scaleY = grown
-                                }
-                        )
-                        Text(stringResource(if (isOver) R.string.bin_let_go else R.string.bin_drop), style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
-                    }
-                }
+                OpenBin(isOver, isOpen, isReduced)
             }
         }
-        Canvas(Modifier.fillMaxSize()) {
-            val item = DragBin.item ?: return@Canvas
-            val sink = DragBin.sink
-            if (sink >= 1f) return@Canvas
-            val at = DragBin.fellFrom ?: item.rect()?.let(DragBin::held) ?: return@Canvas
-            val into = DragBin.mouth?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: DragBin.bounds?.center ?: at.center
-            val center = Offset(lerp(at.center.x, into.x, sink), lerp(at.center.y, into.y, sink))
-            val scale = at.width / item.layer.size.width.coerceAtLeast(1) * lerp(1f, 0.05f, sink)
-            item.layer.alpha = lerp(1f, 0.9f, DragBin.hold) * ((1f - sink) / 0.3f).coerceIn(0f, 1f)
-            withTransform({
-                translate(center.x - item.layer.size.width * scale / 2f, center.y - item.layer.size.height * scale / 2f)
-                scale(scale, scale, Offset.Zero)
-            }) { drawLayer(item.layer) }
-        }
+        FallingItem()
     }
 }
 
 private val BinShape = RoundedCornerShape(28.dp)
+
+@Composable
+private fun FallingItem() {
+    Canvas(Modifier.fillMaxSize()) {
+        val item = DragBin.item ?: return@Canvas
+        val sink = DragBin.sink
+        if (sink >= 1f) return@Canvas
+        val at = DragBin.fellFrom ?: item.rect()?.let(DragBin::held) ?: return@Canvas
+        val into = DragBin.mouth?.takeIf { it.isAttached }?.boundsInRoot()?.center ?: DragBin.bounds?.center ?: at.center
+        val center = Offset(lerp(at.center.x, into.x, sink), lerp(at.center.y, into.y, sink))
+        val scale = at.width / item.layer.size.width.coerceAtLeast(1) * lerp(1f, 0.05f, sink)
+        item.layer.alpha = lerp(1f, 0.9f, DragBin.hold) * ((1f - sink) / 0.3f).coerceIn(0f, 1f)
+        withTransform({
+            translate(center.x - item.layer.size.width * scale / 2f, center.y - item.layer.size.height * scale / 2f)
+            scale(scale, scale, Offset.Zero)
+        }) { drawLayer(item.layer) }
+    }
+}
+
+@Composable
+private fun OpenBin(isOver: Boolean, isOpen: Boolean, isReduced: Boolean) {
+    val height by animateDpAsState(
+        if (isOpen) OPEN_HEIGHT else BarHeight,
+        if (isReduced) snap() else spring(0.62f, 420f),
+        label = "binHeight"
+    )
+    val grown by animateFloatAsState(if (isOpen) 1.45f else 1f, if (isReduced) snap() else spring(0.5f, 420f), label = "binIcon")
+    val fill by fadingColor(if (isOver) PaperPalette.DestroyFill else PaperPalette.AddButtonFill, PaperMotion.fade(), label = "binFill")
+    val ink by fadingColor(if (isOver) PaperPalette.DestroyInk else PaperPalette.DeleteIconTint, PaperMotion.fade(), label = "binInk")
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height.coerceAtLeast(BarHeight * 0.8f))
+            .shadow(5.dp, BinShape)
+            .clip(BinShape)
+            .background(fill)
+            .paperBorder(1.dp, PaperPalette.AddButtonBorder, BinShape),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Row(
+            modifier = Modifier.height(BarHeight),
+            horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space3, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MorphIcon(
+                if (isOpen) PaperIcons.MorphTrashOpen else PaperIcons.MorphTrashIdle,
+                null,
+                tint = ink,
+                modifier = Modifier
+                    .size(PaperTokens.IconMedium)
+                    .onGloballyPositioned { DragBin.mouth = it }
+                    .graphicsLayer {
+                        scaleX = grown
+                        scaleY = grown
+                    }
+            )
+            Text(
+                stringResource(if (isOver) R.string.bin_let_go else R.string.bin_drop),
+                style = MaterialTheme.typography.labelLarge,
+                color = ink,
+                maxLines = 1
+            )
+        }
+    }
+}

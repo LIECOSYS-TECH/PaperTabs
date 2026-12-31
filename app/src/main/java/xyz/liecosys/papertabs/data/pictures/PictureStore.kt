@@ -1,13 +1,13 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.pictures
 
-import java.io.InputStream
-import java.io.OutputStream
-import java.security.MessageDigest
 import android.content.Context
 import android.util.Base64
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -15,6 +15,7 @@ import javax.crypto.spec.SecretKeySpec
 import org.bouncycastle.crypto.modes.ChaCha20Poly1305
 import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.KeyParameter
+import xyz.liecosys.papertabs.data.sketch.BoardPlaces
 import xyz.liecosys.papertabs.data.sketch.DamagedDrawing
 import xyz.liecosys.papertabs.data.sketch.Sketch
 import xyz.liecosys.papertabs.data.sketch.SketchFile
@@ -64,7 +65,8 @@ class PictureStore(context: Context) {
         }
     }
 
-    fun add(sketch: Sketch, isDraft: Boolean = false, saved: Sketch? = null): Picture = addSketch(SketchFile.write(sketch, isDraft, saved), sketch)
+    fun add(sketch: Sketch, isDraft: Boolean = false, saved: Sketch? = null): Picture =
+        addSketch(SketchFile.write(sketch, isDraft, saved), sketch)
 
     fun add(stored: StoredSketch): Picture = if (stored.original != null) addSketch(stored.original, stored.sketch) else add(stored.sketch)
 
@@ -86,7 +88,13 @@ class PictureStore(context: Context) {
         }
     }
 
-    fun put(blob: String, from: InputStream, size: Long, sha256: String) {
+    fun holds(blob: String, sha256: String): Boolean = file(blob).takeIf { it.isFile }?.let { found ->
+        val digest = MessageDigest.getInstance("SHA-256")
+        found.inputStream().use { copy(it, OutputStream.nullOutputStream(), found.length(), digest) }
+        hex(digest.digest()) == sha256
+    } == true
+
+    fun put(blob: String, from: InputStream, size: Long, sha256: String, keepsOld: Boolean = false) {
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("No room for pictures.")
         val half = File(folder, "$blob.part")
         val digest = MessageDigest.getInstance("SHA-256")
@@ -96,17 +104,19 @@ class PictureStore(context: Context) {
                 out.fd.sync()
             }
             if (hex(digest.digest()) != sha256) throw IOException("A picture in the backup is damaged.")
-            if (!half.renameTo(file(blob))) throw IOException("The picture could not be saved.")
+            if (!keepsOld && !half.renameTo(file(blob))) throw IOException("The picture could not be saved.")
         } finally {
             half.delete()
         }
     }
 
     fun delete(blobs: Collection<String>) {
+        BoardPlaces.forget(context) { it in blobs }
         blobs.filter(Picture::isBlobName).forEach { File(folder, it).delete() }
     }
 
     fun keepOnly(blobs: Set<String>, olderThanMs: Long = System.currentTimeMillis()) {
+        BoardPlaces.forget(context) { it !in blobs }
         folder.listFiles()?.filter { it.name !in blobs && it.lastModified() < olderThanMs }?.forEach { it.delete() }
     }
 

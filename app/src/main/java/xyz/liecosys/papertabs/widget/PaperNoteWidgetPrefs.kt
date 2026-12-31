@@ -2,13 +2,13 @@
 package xyz.liecosys.papertabs.widget
 
 import android.content.Context
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import xyz.liecosys.papertabs.data.AppStorage
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 
 object PaperNoteWidgetPrefs {
     private const val PREFS_NAME = AppStorage.WIDGET_PREFS_NAME
@@ -72,8 +72,8 @@ object PaperNoteWidgetPrefs {
         return if (raw != null) {
             ThemeMode.fromKey(raw)
         } else {
-            FontStyleStore.init(context)
-            FontStyleStore.themeMode.value
+            AppSettings.init(context)
+            AppSettings.themeMode.value
         }
     }
 

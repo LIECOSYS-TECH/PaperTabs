@@ -7,12 +7,6 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import org.bouncycastle.crypto.engines.SerpentEngine
-import org.bouncycastle.crypto.modes.GCMBlockCipher
-import org.bouncycastle.crypto.modes.XChaCha20Poly1305
-import org.bouncycastle.crypto.params.AEADParameters
-import org.bouncycastle.crypto.params.KeyParameter
-import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -23,9 +17,17 @@ import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.bouncycastle.crypto.engines.SerpentEngine
+import org.bouncycastle.crypto.modes.GCMBlockCipher
+import org.bouncycastle.crypto.modes.XChaCha20Poly1305
+import org.bouncycastle.crypto.params.AEADParameters
+import org.bouncycastle.crypto.params.KeyParameter
+import xyz.liecosys.papertabs.data.local.PaperTabsDatabase
+import xyz.liecosys.papertabs.data.repository.DecryptCache
 
 sealed interface VaultInitState {
     data object Ready : VaultInitState
+    data object NotesDamaged : VaultInitState
     data class KeystoreMismatch(val message: String) : VaultInitState
     data class CorruptCanary(val message: String) : VaultInitState
     data class TransientError(val message: String) : VaultInitState
@@ -353,7 +355,7 @@ class NoteCryptoVault private constructor(appContext: Context) {
 
         fun wipeVault(context: Context) {
             synchronized(this) {
-                xyz.liecosys.papertabs.data.repository.DecryptCache.clear()
+                DecryptCache.clear()
                 INSTANCE = null
                 initError = null
                 context.applicationContext

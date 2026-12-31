@@ -1,13 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.widget
 
-import xyz.liecosys.papertabs.quickcapture.writeNoteIntent
-import xyz.liecosys.papertabs.data.voice.lengthText
-import android.graphics.Bitmap
-import xyz.liecosys.papertabs.data.pictures.Picture
-import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
-import xyz.liecosys.papertabs.data.pictures.PictureStore
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,9 +57,14 @@ import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.numberLines
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.pictures.PictureBitmaps
+import xyz.liecosys.papertabs.data.pictures.PictureStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
+import xyz.liecosys.papertabs.data.voice.lengthText
+import xyz.liecosys.papertabs.quickcapture.writeNoteIntent
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
 private val KEY_NOTE_ID = ActionParameters.Key<Long>("noteId")
 private val KEY_LINE_ID = ActionParameters.Key<Long>("lineId")
@@ -112,14 +112,14 @@ class PaperNoteWidget : GlanceAppWidget() {
                 .collectAsState(PaperNoteWidgetPrefs.getWidgetAlpha(appContext, appWidgetId))
             val theme by remember { PaperNoteWidgetPrefs.observeWidgetTheme(appContext, appWidgetId) }
                 .collectAsState(PaperNoteWidgetPrefs.getWidgetTheme(appContext, appWidgetId))
-            val font by FontStyleStore.currentStyle.collectAsState()
+            val font by AppSettings.currentStyle.collectAsState()
             NoteWidgetContent(shown, appWidgetId, alpha, theme, font.key)
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        val theme = FontStyleStore.themeMode.value
-        val font = FontStyleStore.currentStyle.value.key
+        val theme = AppSettings.themeMode.value
+        val font = AppSettings.currentStyle.value.key
         provideContent { NoteWidgetContent(WidgetPreviews.note(context), 0, 1f, theme, font) }
     }
 }
@@ -229,7 +229,7 @@ private fun linePictures(
 ): List<LinePicture> {
     val budget = PictureBudget()
     val numbers = numberLines(lines)
-    val showsPictures = FontStyleStore.widgetPictures.value
+    val showsPictures = AppSettings.widgetPictures.value
     var images = 0
     return buildList {
         for ((index, line) in lines.withIndex()) {

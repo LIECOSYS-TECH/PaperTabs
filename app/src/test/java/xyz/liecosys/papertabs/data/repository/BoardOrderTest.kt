@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteDao
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
-import xyz.liecosys.papertabs.data.security.BackupNoteDto
+import xyz.liecosys.papertabs.data.security.BackupNote
 import xyz.liecosys.papertabs.data.security.BackupPayload
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
@@ -26,6 +26,13 @@ import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.editor.NoteEditorViewModel
 import xyz.liecosys.papertabs.ui.editor.NoteLeft
+import xyz.liecosys.papertabs.ui.editor.appendLineAtEnd
+import xyz.liecosys.papertabs.ui.editor.beginLineDrag
+import xyz.liecosys.papertabs.ui.editor.deleteNote
+import xyz.liecosys.papertabs.ui.editor.endLineDrag
+import xyz.liecosys.papertabs.ui.editor.flushSave
+import xyz.liecosys.papertabs.ui.editor.leave
+import xyz.liecosys.papertabs.ui.editor.moveLineDuringDrag
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -61,7 +68,6 @@ class BoardOrderTest {
         waitUntil("loaded") { editor.uiState.value.isLoaded }
     }
 
-    private fun NoteEditorViewModel.texts() = uiState.value.lines.map { it.text }
     private fun storedTexts(id: Long) = offMain { dao.getNoteWithLines(id)?.let { repo.getNoteWithLines(id) } }
         ?.sortedLines()?.map { it.text }
 
@@ -90,7 +96,7 @@ class BoardOrderTest {
         note("one", "x")
         val notes = offMain { repo.getAllNotesOnce() }
         val payload = BackupPayload(
-            notes = notes.map { BackupNoteDto(it.note.title, "#CBE1F5", false, createdAt = 1, updatedAt = 1, lines = emptyList()) }
+            notes = notes.map { BackupNote(it.note.title, "#CBE1F5", false, createdAt = 1, updatedAt = 1, lines = emptyList()) }
         )
         note("newest", "x")
         offMain { repo.importBackupPayload(payload) }

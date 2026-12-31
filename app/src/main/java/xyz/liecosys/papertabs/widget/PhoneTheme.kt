@@ -2,8 +2,8 @@
 package xyz.liecosys.papertabs.widget
 
 import android.app.UiModeManager
-import android.content.ComponentCallbacks
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter

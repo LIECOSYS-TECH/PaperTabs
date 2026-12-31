@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.board
 
-import xyz.liecosys.papertabs.reminder.NOTICE_BLUE
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.reminder.NOTICE_BLUE
 
 class BackupService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

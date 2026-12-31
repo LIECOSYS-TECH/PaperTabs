@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.security
 
-import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -11,7 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import xyz.liecosys.papertabs.data.repository.DecryptCache
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
+import xyz.liecosys.papertabs.data.voice.VoiceWaves
 
 object AppLockSession {
     const val BRIEF_EXIT_MS = 10_000L
@@ -24,6 +25,8 @@ object AppLockSession {
     private val _isLockedNoteOpen = MutableStateFlow(false)
     val isLockedNoteOpen: StateFlow<Boolean> = _isLockedNoteOpen.asStateFlow()
     private var openLockedNotes = 0
+    internal var closings = 0L
+        private set
 
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     private val delayedHide = Runnable { hideWhatIsDue() }
@@ -47,7 +50,7 @@ object AppLockSession {
         get() = SystemClock.elapsedRealtime() < briefExitUntil
 
     val hidesFromRecents: Boolean
-        get() = FontStyleStore.appLockEnabled.value || _isLockedNoteOpen.value
+        get() = AppSettings.appLockEnabled.value || _isLockedNoteOpen.value
 
     fun lockedNoteOpened() {
         openLockedNotes++
@@ -88,18 +91,20 @@ object AppLockSession {
     }
 
     fun whenUnlocked(action: () -> Unit) {
-        if (!FontStyleStore.appLockEnabled.value || _isUnlocked.value) action() else waitingForUnlock.addLast(action)
+        if (!AppSettings.appLockEnabled.value || _isUnlocked.value) action() else waitingForUnlock.addLast(action)
     }
 
     fun hide() {
         cancelDelayedHide()
         VoicePlayer.forgetIfLocked()
-        val appLock = FontStyleStore.appLockEnabled.value
+        VoiceWaves.forget()
+        val appLock = AppSettings.appLockEnabled.value
         if (appLock) _isUnlocked.value = false
         if (closeNotes() || appLock) covers.forEach { it() }
     }
 
     private fun closeNotes(): Boolean {
+        closings++
         var hidNote = false
         noteHolders.forEach { if (it()) hidNote = true }
         sealer()
@@ -111,7 +116,7 @@ object AppLockSession {
         cancelDelayedHide()
         val now = SystemClock.elapsedRealtime()
         val brief = (briefExitUntil - now).coerceAtLeast(0L)
-        val grace = if (FontStyleStore.appLockEnabled.value) FontStyleStore.lockAgain.value.graceMs else 0L
+        val grace = if (AppSettings.appLockEnabled.value) AppSettings.lockAgain.value.graceMs else 0L
         val wait = maxOf(brief, grace)
         if (wait == 0L) {
             hide()

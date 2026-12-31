@@ -27,6 +27,9 @@ class FakeVoiceMachine : VoiceMachine {
     @Volatile
     var isMicTaken = false
     private var heard = 0L
+    var fileLoudness: (Int) -> Int = { 5_000 }
+    var fileFrames = 100
+    var voiceLoudness: (Int) -> Int = { 9_000 }
     val micsOpen = AtomicInteger()
     val played = AtomicInteger()
     val speeds = java.util.concurrent.CopyOnWriteArrayList<Float>()
@@ -91,14 +94,20 @@ class FakeVoiceMachine : VoiceMachine {
     }
 
     override fun decoder() = object : VoiceDecoder {
-        override fun decode(frame: ByteArray) = ShortArray(FRAME_SAMPLES) { if (it % 20 < 10) 9_000 else -9_000 }
+        private var frames = 0
+
+        override fun decode(frame: ByteArray): ShortArray {
+            val loud = voiceLoudness(frames++)
+            return ShortArray(FRAME_SAMPLES) { (if (it % 20 < 10) loud else -loud).toShort() }
+        }
+
         override fun release() = Unit
     }
 
     override fun readFile(context: Context, uri: Uri, onSound: (ShortArray, Int) -> Unit) {
-        if (uri.toString().contains("broken")) throw java.io.IOException("no sound")
         while (isFileHeld) Thread.sleep(5)
-        repeat(100) { onSound(ShortArray(FRAME_SAMPLES) { 5_000 }, FRAME_SAMPLES) }
+        if (uri.toString().contains("broken")) throw java.io.IOException("no sound")
+        repeat(fileFrames) { frame -> onSound(ShortArray(FRAME_SAMPLES) { fileLoudness(frame).toShort() }, FRAME_SAMPLES) }
     }
 
     companion object {

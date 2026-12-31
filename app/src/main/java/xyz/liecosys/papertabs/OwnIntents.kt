@@ -22,7 +22,7 @@ object OwnIntents {
 
     @Synchronized
     private fun token(context: Context): String {
-        val prefs = context.getSharedPreferences(AppStorage.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = AppStorage.settings(context)
         prefs.getString(KEY_TOKEN, null)?.let { return it }
         val made = ByteArray(TOKEN_BYTES).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         prefs.edit(commit = true) { putString(KEY_TOKEN, made) }

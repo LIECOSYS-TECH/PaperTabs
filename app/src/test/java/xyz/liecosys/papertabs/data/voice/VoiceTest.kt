@@ -26,6 +26,14 @@ import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureLine
 import xyz.liecosys.papertabs.data.pictures.VoiceInfo
+import xyz.liecosys.papertabs.data.repository.cleanupExpiredDestructNotes
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.permanentlyDelete
+import xyz.liecosys.papertabs.data.repository.setDestruct
+import xyz.liecosys.papertabs.data.repository.setLocked
+import xyz.liecosys.papertabs.data.repository.tidyUp
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.FakeVoiceMachine
@@ -115,7 +123,14 @@ class VoiceTest {
     @Test
     fun aVoiceNoteSurvivesBeingWritten() {
         val info = VoiceInfo(61_000L, "0123", listOf(5L, 900L), listOf(30_000L), mapOf("a-b" to 1_200L))
-        val picture = Picture(repo.pictures.newName(), Base64.encodeToString(repo.pictures.newKey(), Base64.NO_WRAP), 1, 1, 99L, voice = info)
+        val picture = Picture(
+            repo.pictures.newName(),
+            Base64.encodeToString(repo.pictures.newKey(), Base64.NO_WRAP),
+            1,
+            1,
+            99L,
+            voice = info
+        )
         assertEquals(picture, Picture.read(picture.write()))
         assertTrue(Picture.read(picture.write())!!.isVoice)
     }
@@ -213,7 +228,9 @@ class VoiceTest {
         val before = VoiceRecorder.live.value!!.elapsedMs
         machine.isMicTaken = false
         machine.hear(20)
-        waitUntil("goes on") { machine.toHear == 0 && VoiceRecorder.live.value?.isWaiting == false && VoiceRecorder.live.value!!.elapsedMs > before }
+        waitUntil("goes on") {
+            machine.toHear == 0 && VoiceRecorder.live.value?.isWaiting == false && VoiceRecorder.live.value!!.elapsedMs > before
+        }
         VoiceRecorder.stop()
         waitUntil("ended") { VoiceRecorder.live.value == null }
         offMain { repo.saves.awaitIdle(10_000) }
@@ -263,7 +280,11 @@ class VoiceTest {
         offMain { VoiceInbox.deliverNow(app) }
         assertTrue(VoiceInbox.blobs(app).isEmpty())
         assertEquals(1, voices(id).size)
-        assertTrue(offMain { app.database.noteDao().getLinesForNote(id) }.filter { it.text.isNotEmpty() }.all { LockedNoteVault.isWrapped(PictureLine.body(it.text)) })
+        assertTrue(
+            offMain { app.database.noteDao().getLinesForNote(id) }.filter { it.text.isNotEmpty() }.all {
+                LockedNoteVault.isWrapped(PictureLine.body(it.text))
+            }
+        )
     }
 
     @Test
@@ -340,7 +361,9 @@ class VoiceTest {
     @Test
     fun anAudioFileIsReadAndABrokenOneLeavesNothing() {
         val before = folderSize()
-        assertThrows(Exception::class.java) { offMain { VoiceImport.read(app, repo.pictures, Uri.parse("content://x/broken"), CLEAR_BIT_RATE) } }
+        assertThrows(Exception::class.java) {
+            offMain { VoiceImport.read(app, repo.pictures, Uri.parse("content://x/broken"), CLEAR_BIT_RATE) }
+        }
         assertEquals(before, folderSize())
         val voice = Picture.read(offMain { VoiceImport.read(app, repo.pictures, Uri.parse("content://x/song"), CLEAR_BIT_RATE) })!!
         assertEquals(millisOf(100), voice.voice!!.durationMs)
@@ -371,5 +394,146 @@ class VoiceTest {
         val control = org.robolectric.Robolectric.buildService(VoiceService::class.java).create()
         control.get().onStartCommand(null, 0, 7)
         assertEquals(7, shadowOf(control.get()).stopSelfId)
+    }
+
+    private fun startRecording(id: Long) {
+        assertTrue(VoiceRecorder.start(app, id))
+        machine.hear(200)
+        waitUntil("heard") { machine.toHear == 0 && VoiceInbox.isWaitingFor(app, id) }
+    }
+
+    private fun allPictures() = offMain { repo.getAllNotesOnce() }.flatMap { it.lines }.count { it.picture != null }
+
+    private fun assertNothingLeft() {
+        waitUntil("ended") { VoiceRecorder.live.value == null }
+        offMain { repo.saves.awaitIdle(10_000) }
+        offMain { VoiceInbox.deliverNow(app) }
+        assertEquals(0, allPictures())
+        assertTrue(VoiceInbox.blobs(app).isEmpty())
+        assertEquals(0, folderSize())
+    }
+
+    @Test
+    fun aBurnedNoteTakesItsRunningRecordingWithIt() {
+        for (locked in listOf(false, true)) {
+            LockedNoteVault.unseal(app)
+            val id = note("secret", locked = locked)
+            startRecording(id)
+            offMain { repo.setDestruct(id, System.currentTimeMillis() - 1, null) }
+            offMain { repo.cleanupExpiredDestructNotes() }
+            assertNothingLeft()
+        }
+    }
+
+    @Test
+    fun aRecordingOfALockedNoteNeverComesBackUnlocked() {
+        LockedNoteVault.unseal(app)
+        val id = note("secret", locked = true)
+        startRecording(id)
+        offMain { repo.permanentlyDelete(id) }
+        assertNothingLeft()
+        val gone = note("secret", locked = true)
+        startRecording(gone)
+        offMain { app.database.noteDao().permanentlyDeleteById(gone) }
+        VoiceRecorder.stop()
+        assertNothingLeft()
+    }
+
+    @Test
+    fun lockingANoteWhilePlayingStopsItOnLeaving() {
+        val id = note("")
+        record(id, 100)
+        machine.isSpeakerHeld = true
+        VoicePlayer.toggle(app, voices(id).single(), id, false)
+        LockedNoteVault.unseal(app)
+        offMain { repo.setLocked(id, true) }
+        VoicePlayer.forgetIfLocked()
+        assertNull(VoicePlayer.now.value)
+        offMain { repo.setLocked(id, false) }
+        VoicePlayer.toggle(app, voices(id).single(), id, true)
+        offMain { repo.setLocked(id, true) }
+        offMain { repo.setLocked(id, false) }
+        VoicePlayer.forgetIfLocked()
+        assertNotNull(VoicePlayer.now.value)
+        machine.isSpeakerHeld = false
+    }
+
+    @Test
+    fun erasingEverythingWhileRecordingLeavesNothing() {
+        val id = note("one")
+        startRecording(id)
+        machine.hear(5_000)
+        offMain { app.performFullWipe(app) }
+        assertNull(VoiceRecorder.live.value)
+        assertTrue(VoiceInbox.blobs(app).isEmpty())
+        Thread.sleep(100)
+        assertFalse(app.filesDir.walk().any { it.isFile && it.length() > 0 && it.path.contains("pictures") })
+    }
+
+    @Test
+    fun impossibleSoundIsRefused() {
+        for (rate in listOf(-1, 0, 1, Int.MAX_VALUE)) assertThrows(java.io.IOException::class.java) { Resampler.of(rate, 1) }
+        for (channels in listOf(-1, 0, 200)) assertThrows(java.io.IOException::class.java) { Resampler.of(48_000, channels) }
+        for (rate in listOf(8_000, 44_100, 48_000, 192_000)) Resampler.of(rate, 2)
+    }
+
+    @Test
+    fun aFileThatNeedsTooMuchMemoryLeavesNothing() {
+        VoiceHardware.machine = object : VoiceMachine by machine {
+            override fun readFile(context: Context, uri: Uri, onSound: (ShortArray, Int) -> Unit) {
+                repeat(200) { onSound(ShortArray(FRAME_SAMPLES), FRAME_SAMPLES) }
+                throw OutOfMemoryError()
+            }
+        }
+        val before = folderSize()
+        assertThrows(Throwable::class.java) {
+            offMain { VoiceImport.read(app, repo.pictures, Uri.parse("content://x/song"), CLEAR_BIT_RATE) }
+        }
+        assertEquals(before, folderSize())
+    }
+
+    private fun playLooped(change: () -> Unit = {}): Picture {
+        val id = note("one")
+        record(id, 200)
+        val voice = voices(id).single()
+        machine.played.set(0)
+        VoicePlayer.load(app, voice, id, false)
+        VoicePlayer.switchLoop()
+        change()
+        VoicePlayer.play()
+        return voice
+    }
+
+    @Test
+    fun aLoopPlaysAgainWithoutStoppingAndEndsWhenSwitchedOff() {
+        val voice = playLooped()
+        val once = 200 * FRAME_SAMPLES
+        waitUntil("three times") { machine.played.get() > 3 * once }
+        assertTrue(VoicePlayer.now.value!!.isPlaying)
+        assertTrue("${machine.isFinishedWell}", machine.isFinishedWell.isEmpty())
+        assertTrue("${VoicePlayer.now.value}", VoicePlayer.now.value!!.positionMs in 0..voice.voice!!.durationMs)
+        VoicePlayer.pause()
+        assertTrue(VoicePlayer.now.value!!.isLooping)
+        VoicePlayer.play()
+        VoicePlayer.switchLoop()
+        waitUntil("ended", runTimers = true) { VoicePlayer.now.value?.isPlaying == false }
+        assertEquals(voice.voice.durationMs, VoicePlayer.now.value!!.positionMs)
+    }
+
+    @Test
+    fun aLoopOfOnlySilenceEndsWhenSilenceIsSkipped() {
+        machine.voiceLoudness = { 0 }
+        playLooped { VoicePlayer.switchSkipping() }
+        waitUntil("ended", runTimers = true) { VoicePlayer.now.value?.isPlaying == false }
+    }
+
+    @Test
+    fun anotherVoiceNoteStartsWithoutTheLoop() {
+        playLooped()
+        val id = note("two")
+        VoicePlayer.stop()
+        record(id, 100)
+        VoicePlayer.load(app, voices(id).single(), id, false)
+        assertFalse(VoicePlayer.now.value!!.isLooping)
     }
 }

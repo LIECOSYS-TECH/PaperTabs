@@ -1,7 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.components
 
-import xyz.liecosys.papertabs.ui.theme.fadingColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -20,8 +19,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.fadingColor
 
 private const val STRIKE_MS = 180
 private const val ABOVE_BASELINE = 0.3f
@@ -57,7 +58,7 @@ private fun rowsOf(text: TextLayoutResult): List<StruckRow> = List(text.lineCoun
 }
 
 internal fun struckRows(rows: List<StruckRow>, part: Float): List<StruckRow> {
-    fun width(row: StruckRow) = kotlin.math.abs(row.to - row.from)
+    fun width(row: StruckRow) = abs(row.to - row.from)
     var left = rows.sumOf { width(it).toDouble() }.toFloat() * part.coerceIn(0f, 1f)
     return buildList {
         for (row in rows) {

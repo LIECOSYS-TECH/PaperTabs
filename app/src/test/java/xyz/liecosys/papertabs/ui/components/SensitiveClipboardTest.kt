@@ -48,7 +48,9 @@ class SensitiveClipboardTest {
         var text by mutableStateOf("secret words")
         val manager = rule.activity.getSystemService(ClipboardManager::class.java)
         rule.setContent {
-            CompositionLocalProvider(LocalClipboard provides SensitiveClipboard(LocalClipboard.current, manager) { CopiedTextCleaner.schedule(rule.activity) }) {
+            CompositionLocalProvider(
+                LocalClipboard provides SensitiveClipboard(LocalClipboard.current, manager) { CopiedTextCleaner.schedule(rule.activity) }
+            ) {
                 BasicTextField(value = text, onValueChange = { text = it }, modifier = Modifier.testTag("box"))
             }
         }

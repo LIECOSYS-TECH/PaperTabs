@@ -6,13 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.ui.components.LocalNewLook
 import xyz.liecosys.papertabs.ui.components.NewLook
 import xyz.liecosys.papertabs.ui.components.PaperChip
 import xyz.liecosys.papertabs.ui.components.PaperChips
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperFontStyle
-import xyz.liecosys.papertabs.ui.theme.ThemeMode
 
 private fun NewLook?.pick(to: Any, now: Any, apply: () -> Unit) {
     if (to == now && this?.isBusy != true) return
@@ -23,10 +23,10 @@ private fun NewLook?.pick(to: Any, now: Any, apply: () -> Unit) {
 internal fun ThemeChips() {
     val context = LocalContext.current
     val look = LocalNewLook.current
-    val current by FontStyleStore.themeMode.collectAsStateWithLifecycle()
+    val current by AppSettings.themeMode.collectAsStateWithLifecycle()
     PaperChips {
         ThemeMode.entries.forEach { mode ->
-            PaperChip(stringResource(mode.label), mode == current, { look.pick(mode, current) { FontStyleStore.setThemeMode(context, mode) } })
+            PaperChip(stringResource(mode.label), mode == current, { look.pick(mode, current) { AppSettings.setThemeMode(context, mode) } })
         }
     }
 }
@@ -35,14 +35,14 @@ internal fun ThemeChips() {
 internal fun FontChips() {
     val context = LocalContext.current
     val look = LocalNewLook.current
-    val current by FontStyleStore.currentStyle.collectAsStateWithLifecycle()
+    val current by AppSettings.currentStyle.collectAsStateWithLifecycle()
     PaperChips {
         PaperFontStyle.entries.forEach { style ->
             PaperChip(
                 label = stringResource(style.label),
                 isSelected = style == current,
                 font = style,
-                onClick = { look.pick(style, current) { FontStyleStore.setStyle(context, style) } }
+                onClick = { look.pick(style, current) { AppSettings.setStyle(context, style) } }
             )
         }
     }

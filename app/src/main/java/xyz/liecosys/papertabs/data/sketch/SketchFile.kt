@@ -36,6 +36,19 @@ object SketchFile {
     private const val PAPER = 64
     private const val BOARD = 65
     private const val SPOTS = 66
+    private const val EXTRAS = 67
+    private const val SPOT_NAMES = 68
+
+    private const val HAS_LOCK = 1
+    private const val HAS_GROUP = 2
+    private const val HAS_ANGLE = 4
+    private const val HAS_STRENGTH = 8
+    private const val HAS_MIRROR = 16
+    private const val HAS_BOLD = 32
+    private const val HAS_SIDE = 64
+    private const val HAS_FONT = 128
+    private const val HAS_WRAP = 256
+    private const val ALL_KNOWN = 511
 
     private const val MOST_CONTOURS = 100_000
     const val MOST_ITEMS = 200_000
@@ -73,7 +86,15 @@ object SketchFile {
         return bytes.toByteArray()
     }
 
-    fun needsNew(sketch: Sketch) = sketch.board != 0 || sketch.items.any { it is Fill }
+    fun needsNew(sketch: Sketch) =
+        sketch.board != 0 || sketch.items.any { it is Fill || !extraOf(it).isPlain } || sketch.spots.any { it.name.isNotEmpty() }
+
+    private fun extraOf(item: SketchItem): Extra = if (item is Shape && item.label.isBlank()) item.extra.copy(
+        angle = 0.0,
+        isBold = false,
+        side = Side.Start,
+        font = ""
+    ) else item.extra
 
     fun isNew(bytes: ByteArray) = bytes.size > 3 && String(bytes, 0, 4, Charsets.ISO_8859_1) != "PTB1"
 
@@ -102,6 +123,38 @@ object SketchFile {
         if (sketch.board != 0) part(out, BOARD, CAN_SKIP) { it.writeInt(sketch.board) }
         if (sketch.spots.isNotEmpty()) part(out, SPOTS, CAN_SKIP) { write(it, sketch.spots) }
         sketch.items.forEach { item -> part(out, typeOf(item), CAN_SKIP) { write(it, item, images) } }
+        val extras = sketch.items.filter { !extraOf(it).isPlain }
+        if (extras.isNotEmpty()) part(out, EXTRAS, CAN_SKIP) { writeExtras(it, extras) }
+        val named = sketch.spots.withIndex().filter { it.value.name.isNotEmpty() }
+        if (named.isNotEmpty()) part(out, SPOT_NAMES, CAN_SKIP) {
+            it.writeInt(named.size)
+            named.forEach { (index, spot) ->
+                it.writeInt(index)
+                text(it, spot.name)
+            }
+        }
+    }
+
+    private fun writeExtras(out: DataOutputStream, items: List<SketchItem>) {
+        out.writeInt(items.size)
+        items.forEach { item ->
+            val extra = extraOf(item)
+            out.writeLong(item.id)
+            fun flag(isOn: Boolean, bit: Int) = if (isOn) bit else 0
+            out.writeInt(
+                flag(extra.isLocked, HAS_LOCK) or flag(extra.group != 0L, HAS_GROUP) or flag(extra.angle != 0.0, HAS_ANGLE) or flag(
+                    extra.strength != 255,
+                    HAS_STRENGTH
+                ) or
+                    flag(extra.isMirrored, HAS_MIRROR) or flag(extra.isBold, HAS_BOLD) or flag(extra.side != Side.Start, HAS_SIDE) or
+                    flag(extra.font.isNotEmpty(), HAS_FONT) or flag(extra.isWrapped, HAS_WRAP)
+            )
+            if (extra.group != 0L) out.writeLong(extra.group)
+            if (extra.angle != 0.0) out.writeDouble(extra.angle)
+            if (extra.strength != 255) out.writeByte(extra.strength)
+            if (extra.side != Side.Start) out.writeByte(extra.side.number)
+            if (extra.font.isNotEmpty()) text(out, extra.font)
+        }
     }
 
     private fun writeOld(out: DataOutputStream, sketch: Sketch, images: Map<SketchImage, Int>) {
@@ -276,8 +329,12 @@ object SketchFile {
             var board = 0
             var spots = emptyList<Spot>()
             val items = ArrayList<SketchItem>()
+            val extras = HashMap<Long, Extra>()
+            val names = HashMap<Int, String>()
             parts(input) { type, part ->
                 when (type) {
+                    EXTRAS -> extras(part, extras)
+                    SPOT_NAMES -> repeat(count(part, part.readInt(), 8)) { names[part.readInt()] = text(part) }
                     PAPER -> paper = paper(part)
                     BOARD -> board = part.readInt()
                     SPOTS -> spots = spots(part)
@@ -290,7 +347,39 @@ object SketchFile {
                 }
                 true
             }
-            return Sketch(items, spots, paper, board)
+            val known = if (extras.isEmpty()) items else items.map { item -> extras[item.id]?.let(item::with) ?: item }
+            val named = if (names.isEmpty()) spots else spots.mapIndexed { i, spot ->
+                names[i]?.let { Spot(spot.x, spot.y, spot.scale, spot.number, it) } ?: spot
+            }
+            return Sketch(known, named, paper, board)
+        }
+
+        private fun extras(part: Cut, into: HashMap<Long, Extra>) {
+            repeat(count(part, part.readInt(), 12)) {
+                val id = part.readLong()
+                val has = part.readInt()
+                if (has and ALL_KNOWN != has) {
+                    isUnknown = true
+                    part.skipBytes(part.available())
+                    return
+                }
+                into[id] = Extra(
+                    isLocked = has and HAS_LOCK != 0,
+                    group = if (has and HAS_GROUP != 0) part.readLong() else 0L,
+                    angle = if (has and HAS_ANGLE != 0) real(part) else 0.0,
+                    strength = if (has and HAS_STRENGTH != 0) part.readUnsignedByte() else 255,
+                    isMirrored = has and HAS_MIRROR != 0,
+                    isBold = has and HAS_BOLD != 0,
+                    side = if (has and HAS_SIDE != 0) side(part) else Side.Start,
+                    font = if (has and HAS_FONT != 0) text(part) else "",
+                    isWrapped = has and HAS_WRAP != 0
+                )
+            }
+        }
+
+        private fun side(input: DataInputStream): Side {
+            val number = input.readUnsignedByte()
+            return Side.entries.firstOrNull { it.number == number } ?: Side.Start.also { isUnknown = true }
         }
 
         private fun parts(input: Cut, read: (Int, Cut) -> Boolean) {
@@ -347,7 +436,9 @@ object SketchFile {
                     val isMarker = input.readBoolean()
                     val dash = dash(input)
                     val points = readPoints(input)
-                    val weights = if (input.readBoolean()) FloatArray(points.size / 2) { input.readFloat().also { w -> require(w in 0f..4f) } } else null
+                    val weights = if (input.readBoolean()) FloatArray(points.size / 2) {
+                        input.readFloat().also { w -> require(w in 0f..4f) }
+                    } else null
                     Ink(id, color, width, isMarker, points, weights, dash)
                 }
                 SHAPE -> shape(input, id, knowsLength)
@@ -372,7 +463,9 @@ object SketchFile {
                 }
                 FILL -> {
                     val color = input.readInt()
-                    val contours = List(count(input, input.readInt(), 28).also { require(it in 1..MOST_CONTOURS) }) { readPoints(input).also { p -> require(p.size >= 6) } }
+                    val contours = List(count(input, input.readInt(), 28).also { require(it in 1..MOST_CONTOURS) }) {
+                        readPoints(input).also { p -> require(p.size >= 6) }
+                    }
                     Fill(id, color, contours)
                 }
                 else -> throw IOException("damaged")

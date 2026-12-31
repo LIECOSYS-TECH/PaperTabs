@@ -1,24 +1,22 @@
 package xyz.liecosys.papertabs.ui.board
 
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.longClick
-import org.junit.Assert.assertTrue
-import xyz.liecosys.papertabs.ui.components.PaperFolds
-import xyz.liecosys.papertabs.support.waitFor
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Rule
@@ -28,15 +26,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.setNoteFolder
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.stopAtEnd
+import xyz.liecosys.papertabs.support.waitFor
 import xyz.liecosys.papertabs.support.waitForVault
+import xyz.liecosys.papertabs.ui.components.PaperFolds
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
 @RunWith(RobolectricTestRunner::class)
@@ -74,7 +76,7 @@ class BoardMotionTest {
 
     private fun open(count: Int) {
         repeat(count) { note("Note $it", null) }
-        FontStyleStore.setBoardSort(app, "MANUAL")
+        AppSettings.setBoardSort(app, "MANUAL")
         model = stopAtEnd(MainBoardViewModel(app.repository))
         rule.setContent { PaperTabsTheme { PaperSheetProvider(pill = true) { MainBoardScreen(model, {}, {}) } } }
         rule.waitFor(20_000) { model.uiState.value.notes.size == count }
@@ -88,7 +90,9 @@ class BoardMotionTest {
     private fun order() = model.uiState.value.notes.map { it.note.title }
 
     private fun tapTrash() {
-        val inBar = rule.onAllNodesWithText("Trash").fetchSemanticsNodes().indexOfFirst { it.boundsInRoot.width > 0f && it.boundsInRoot.left >= 0f }
+        val inBar = rule.onAllNodesWithText("Trash").fetchSemanticsNodes().indexOfFirst {
+            it.boundsInRoot.width > 0f && it.boundsInRoot.left >= 0f
+        }
         rule.onAllNodesWithText("Trash")[inBar].performClick()
     }
 
@@ -193,7 +197,7 @@ class BoardMotionTest {
     fun cardsChangeFromListToGridWithoutLosingTheirText() {
         open(3)
         val before = boundsOf(order()[0])
-        rule.runOnIdle { FontStyleStore.setListView(app, !FontStyleStore.isListView.value) }
+        rule.runOnIdle { AppSettings.isListView.set(app, !AppSettings.isListView.value) }
         rule.waitForIdle()
         assertTrue(boundsOf(order()[0]).width != before.width)
         order().forEach { rule.onNodeWithText(it).assertIsDisplayed() }

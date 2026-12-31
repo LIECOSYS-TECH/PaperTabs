@@ -17,11 +17,17 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 enum class SketchFormat(val extension: String, val type: String) {
-    Svg("svg", "image/svg+xml"), Pdf("pdf", "application/pdf"), Png("png", "image/png")
+    Png("png", "image/png"), Pdf("pdf", "application/pdf"), Svg("svg", "image/svg+xml")
+}
+
+class ExportLook(val hasBackground: Boolean = true, val hasPattern: Boolean = false, val window: Bounds? = null, val side: Int = LARGE) {
+    companion object {
+        const val LARGE = 3_200
+        const val SMALL = 1_600
+    }
 }
 
 internal object SketchExport {
-    private const val PNG_SIDE = 3_200
     private const val PAGE_SIDE = 1_400.0
     private const val PHOTO_SHARPNESS = 3.0
     private const val PHOTO_LEAST = 1_200.0
@@ -30,11 +36,11 @@ internal object SketchExport {
     private const val LOCAL_SIDE = 1_000.0
     private const val WEIGHT_STEPS = 48f
 
-    fun write(context: Context, sketch: Sketch, format: SketchFormat): ByteArray = when (format) {
-        SketchFormat.Svg -> svg(context, sketch).toByteArray()
-        SketchFormat.Pdf -> pdf(context, sketch)
+    fun write(context: Context, sketch: Sketch, format: SketchFormat, look: ExportLook = ExportLook()): ByteArray = when (format) {
+        SketchFormat.Svg -> svg(context, sketch, look).toByteArray()
+        SketchFormat.Pdf -> pdf(context, sketch, look)
         SketchFormat.Png -> ByteArrayOutputStream().also { out ->
-            val bitmap = SketchPicture.drawn(context, sketch, PNG_SIDE, isDark = false)
+            val bitmap = SketchPicture.drawn(context, sketch, look.side, isDark = false, look = look)
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
             bitmap.recycle()
         }.toByteArray()
@@ -94,35 +100,51 @@ internal object SketchExport {
         out.append("\" stroke-width=\"").append(number(line.width * local.grow)).append("\" ").append(look).append("/>\n")
     }
 
-    private fun svg(context: Context, sketch: Sketch): String {
-        val frame = SketchPicture.framed(sketch)
+    private fun svg(context: Context, sketch: Sketch, look: ExportLook): String {
+        val frame = SketchPicture.framed(sketch, look)
         val scale = SVG_SIDE / max(frame.width, frame.height)
         val width = number(frame.width * scale)
         val height = number(frame.height * scale)
         val out = StringBuilder()
         out.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $width $height\" width=\"$width\" height=\"$height\">\n")
-        out.append("<rect width=\"$width\" height=\"$height\" fill=\"${hex(if (sketch.board != 0) sketch.board else SketchPicture.LIGHT_PAPER)}\"/>\n")
+        if (look.hasBackground) {
+            out.append(
+                "<rect width=\"$width\" height=\"$height\" fill=\"${hex(if (sketch.board != 0) sketch.board else SketchPicture.LIGHT_PAPER)}\"/>\n"
+            )
+        }
+        if (look.hasPattern) Pattern.lines(sketch, frame).forEach { out.append(it.svg(frame, scale)) }
+        val markerAlpha = if (BoardColors.isDark(sketch.board)) DARK_MARKER_ALPHA else MARKER_ALPHA
+        fun seen(color: Int, name: String) = if (color ushr 24 == 255) "" else " $name=\"${number((color ushr 24) / 255.0)}\""
         sketch.items.forEachIndexed { index, item ->
+            if (!item.bounds.touches(frame)) return@forEachIndexed
             val local = localOf(item.bounds)
-            out.append("<g transform=\"translate(${(local.x - frame.left) * scale} ${(local.y - frame.top) * scale}) scale(${scale / local.grow})\"")
+            out.append(
+                "<g transform=\"translate(${(local.x - frame.left) * scale} ${(local.y - frame.top) * scale}) scale(${scale / local.grow})${turned(item, local)}\""
+            )
             if (item.rubs.isNotEmpty()) out.append(" mask=\"url(#r$index)\"")
             out.append(">\n")
             when (item) {
                 is Ink -> {
-                    val alpha = if (item.isMarker) " opacity=\"${number(MARKER_ALPHA / 255.0)}\"" else ""
-                    lines(out, linesOf(item.traces), local, "fill=\"none\" stroke=\"${hex(item.color)}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"$alpha")
+                    val alpha = if (item.isMarker) " opacity=\"${number(markerAlpha / 255.0)}\"" else seen(item.color, "opacity")
+                    lines(
+                        out,
+                        linesOf(item.traces),
+                        local,
+                        "fill=\"none\" stroke=\"${hex(item.color)}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"$alpha"
+                    )
                 }
                 is Shape, is Arrow -> {
                     if (item is Shape && item.fill != 0) {
                         out.append("<path d=\"")
                         curvesText(out, item.outlines[0].points, local)
                         out.append("Z\" fill=\"${hex(item.fill)}\"")
-                        if (!item.isSolid) out.append(" fill-opacity=\"${number(LIGHT_FILL_ALPHA / 255.0)}\"")
+                        val fill = (item.fill ushr 24) / 255.0 * if (item.isSolid) 1.0 else LIGHT_FILL_ALPHA / 255.0
+                        if (fill < 1.0) out.append(" fill-opacity=\"${number(fill)}\"")
                         out.append("/>\n")
                     }
                     lines(
                         out, linesOf(item.traces), local,
-                        "fill=\"none\" stroke=\"${hex(item.ink ?: BLACK_INK)}\" stroke-linecap=\"round\" stroke-linejoin=\"round\""
+                        "fill=\"none\" stroke=\"${hex(item.ink ?: BLACK_INK)}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"${seen(item.ink ?: BLACK_INK, "opacity")}"
                     )
                 }
                 is Fill -> {
@@ -130,18 +152,25 @@ internal object SketchExport {
                     item.contours.forEach { points ->
                         for (i in points.indices step 2) {
                             out.append(if (i == 0) 'M' else 'L')
-                            out.append(number((points[i] - local.x) * local.grow)).append(' ').append(number((points[i + 1] - local.y) * local.grow))
+                            out.append(number((points[i] - local.x) * local.grow)).append(' ').append(
+                                number((points[i + 1] - local.y) * local.grow)
+                            )
                         }
                         out.append('Z')
                     }
-                    out.append("\" fill=\"${hex(item.color)}\" fill-rule=\"evenodd\"/>\n")
+                    out.append("\" fill=\"${hex(item.color)}\"${seen(item.color, "fill-opacity")} fill-rule=\"evenodd\"/>\n")
                 }
                 is Words -> words(context, out, item, local)
                 is Photo -> {
                     val type = if (item.image.bytes.size > 1 && item.image.bytes[1] == 'P'.code.toByte()) "image/png" else "image/jpeg"
                     out.append("<image x=\"${number((item.x - local.x) * local.grow)}\" y=\"${number((item.y - local.y) * local.grow)}\"")
-                    out.append(" width=\"${number(item.wide * local.grow)}\" height=\"${number(item.tall * local.grow)}\" preserveAspectRatio=\"none\"")
-                    out.append(" href=\"data:$type;base64,").append(Base64.encodeToString(item.image.bytes, Base64.NO_WRAP)).append("\"/>\n")
+                    out.append(
+                        " width=\"${number(item.wide * local.grow)}\" height=\"${number(item.tall * local.grow)}\" preserveAspectRatio=\"none\""
+                    )
+                    if (item.extra.strength != 255) out.append(" opacity=\"${number(item.extra.strength / 255.0)}\"")
+                    out.append(" href=\"data:$type;base64,").append(
+                        Base64.encodeToString(item.image.bytes, Base64.NO_WRAP)
+                    ).append("\"/>\n")
                 }
             }
             if (item.rubs.isNotEmpty()) {
@@ -154,12 +183,27 @@ internal object SketchExport {
             out.append("</g>\n")
             if (item is Shape) item.words?.let { label ->
                 val place = Local(label.x, label.y, LOCAL_SIDE / max(label.wide, 1e-12))
-                out.append("<g transform=\"translate(${(place.x - frame.left) * scale} ${(place.y - frame.top) * scale}) scale(${scale / place.grow})\">\n")
+                out.append(
+                    "<g transform=\"translate(${(place.x - frame.left) * scale} ${(place.y - frame.top) * scale}) scale(${scale / place.grow})${turned(label, place)}\">\n"
+                )
                 words(context, out, label, place)
                 out.append("</g>\n")
             }
         }
         return out.append("</svg>\n").toString()
+    }
+
+    private fun turned(item: SketchItem, local: Local): String {
+        val (x, y) = when (item) {
+            is Words -> item.middleX to item.middleY
+            is Photo -> item.middleX to item.middleY
+            else -> return ""
+        }
+        if (item.extra.angle == 0.0 && !item.extra.isMirrored) return ""
+        val across = number((x - local.x) * local.grow)
+        val down = number((y - local.y) * local.grow)
+        val mirror = if (item.extra.isMirrored) " scale(-1 1)" else ""
+        return " translate($across $down) rotate(${number(Math.toDegrees(item.extra.angle))})$mirror translate(${number((local.x - x) * local.grow)} ${number((local.y - y) * local.grow)})"
     }
 
     private fun words(context: Context, out: StringBuilder, words: Words, local: Local) {
@@ -171,7 +215,9 @@ internal object SketchExport {
                 pieces.flatten().forEach { points ->
                     for (i in points.indices step 2) {
                         out.append(if (i == 0) 'M' else 'L')
-                        out.append(number((points[i] - local.x) * local.grow)).append(' ').append(number((points[i + 1] - local.y) * local.grow))
+                        out.append(number((points[i] - local.x) * local.grow)).append(' ').append(
+                            number((points[i + 1] - local.y) * local.grow)
+                        )
                     }
                     out.append('Z')
                 }
@@ -200,8 +246,8 @@ internal object SketchExport {
         }
     }
 
-    private fun pdf(context: Context, sketch: Sketch): ByteArray {
-        val frame = SketchPicture.framed(sketch)
+    private fun pdf(context: Context, sketch: Sketch, look: ExportLook): ByteArray {
+        val frame = SketchPicture.framed(sketch, look)
         val scale = PAGE_SIDE / max(frame.width, frame.height)
         val document = PdfDocument()
         try {
@@ -209,7 +255,7 @@ internal object SketchExport {
                 (frame.width * scale).roundToInt().coerceAtLeast(1), (frame.height * scale).roundToInt().coerceAtLeast(1), 1
             ).create()
             val page = document.startPage(info)
-            page(context, page.canvas, sketch, frame, scale)
+            page(context, page.canvas, sketch, frame, scale, look)
             document.finishPage(page)
             return ByteArrayOutputStream().also(document::writeTo).toByteArray()
         } finally {
@@ -229,7 +275,7 @@ internal object SketchExport {
         BitmapFactory.Options().apply { inSampleSize = sampleFor(item.image.width, drawn) }
     )
 
-    internal fun page(context: Context, canvas: Canvas, sketch: Sketch, frame: Bounds, scale: Double) {
+    internal fun page(context: Context, canvas: Canvas, sketch: Sketch, frame: Bounds, scale: Double, look: ExportLook = ExportLook()) {
         fun placed(local: Local, draw: () -> Unit) {
             canvas.save()
             canvas.concat(Matrix().apply {
@@ -239,7 +285,16 @@ internal object SketchExport {
             draw()
             canvas.restore()
         }
-        fun words(words: Words) {
+        fun around(x: Double, y: Double, extra: Extra, draw: () -> Unit) {
+            canvas.save()
+            val left = ((x - frame.left) * scale).toFloat()
+            val top = ((y - frame.top) * scale).toFloat()
+            canvas.rotate(Math.toDegrees(extra.angle).toFloat(), left, top)
+            if (extra.isMirrored) canvas.scale(-1f, 1f, left, top)
+            draw()
+            canvas.restore()
+        }
+        fun words(words: Words) = around(words.middleX, words.middleY, words.extra) {
             val layout = SketchText.layout(context, words, words.color, isDark = false)
             placed(Local(words.x, SketchText.top(words, layout), SketchText.DRAWN_SIZE / words.size)) { layout.draw(canvas) }
         }
@@ -248,17 +303,30 @@ internal object SketchExport {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        if (sketch.board != 0) canvas.drawColor(sketch.board)
+        if (sketch.board != 0 && look.hasBackground) canvas.drawColor(sketch.board)
+        if (look.hasPattern) {
+            val view = SketchView(frame.centerX, frame.centerY, scale)
+            Pattern.lines(sketch, frame).forEach {
+                it.draw(canvas, view, (frame.width * scale).roundToInt(), (frame.height * scale).roundToInt())
+            }
+        }
+        val markerAlpha = if (BoardColors.isDark(sketch.board)) DARK_MARKER_ALPHA else MARKER_ALPHA
         sketch.items.forEach { item ->
+            if (!item.bounds.touches(frame)) return@forEach
             when (item) {
                 is Words -> words(item)
                 is Photo -> photo(item, item.wide * scale)?.let { bitmap ->
                     val local = localOf(item.bounds)
-                    placed(local) {
+                    around(item.middleX, item.middleY, item.extra) { placed(local) {
                         val wide = (item.wide * local.grow / 2).toFloat()
                         val tall = (item.tall * local.grow / 2).toFloat()
-                        canvas.drawBitmap(bitmap, null, RectF(-wide, -tall, wide, tall), Paint(Paint.FILTER_BITMAP_FLAG))
-                    }
+                        canvas.drawBitmap(
+                            bitmap,
+                            null,
+                            RectF(-wide, -tall, wide, tall),
+                            Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = item.extra.strength }
+                        )
+                    } }
                 }
                 else -> {
                     val local = localOf(item.bounds)
@@ -285,11 +353,11 @@ internal object SketchExport {
                         }
                         if (item is Shape && item.fill != 0) {
                             val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = item.fill }
-                            if (!item.isSolid) fill.alpha = LIGHT_FILL_ALPHA
+                            if (!item.isSolid) fill.alpha = LIGHT_FILL_ALPHA * fill.alpha / 255
                             canvas.drawPath(pathOf(listOf(item.outlines[0].points), local, isClosed = true), fill)
                         }
                         stroke.color = item.ink ?: BLACK_INK
-                        if (item is Ink && item.isMarker) stroke.alpha = MARKER_ALPHA
+                        if (item is Ink && item.isMarker) stroke.alpha = markerAlpha * stroke.alpha / 255
                         linesOf(item.traces).forEach { line ->
                             stroke.strokeWidth = (line.width * local.grow).toFloat()
                             canvas.drawPath(pathOf(line.curves, local), stroke)

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.local
 
-import kotlinx.coroutines.flow.Flow
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
 
 internal fun newUuid(): String = UUID.randomUUID().toString()
 
@@ -90,8 +90,6 @@ interface NoteDao {
     suspend fun saveVaultCanary(canary: VaultCanaryEntity)
 
     suspend fun getVaultCanary(): String?
-
-    suspend fun hasAnyLockedNotesOnce(): Boolean
 
     suspend fun hasAnyLockedNotesOrTrash(): Boolean
 

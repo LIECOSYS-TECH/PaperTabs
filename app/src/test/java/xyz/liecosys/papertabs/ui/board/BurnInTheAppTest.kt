@@ -31,6 +31,9 @@ import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.NoMagnifier
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.selfDestruct
+import xyz.liecosys.papertabs.data.repository.setDestruct
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -62,12 +65,16 @@ class BurnInTheAppTest {
     }
 
     private fun picture(name: String = ""): Bitmap = rule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap().also { p ->
-        System.getenv("BURN_PICTURES")?.takeIf { name.isNotEmpty() }?.let { java.io.File(it, "burn-$name.png").outputStream().use { out -> p.compress(Bitmap.CompressFormat.PNG, 90, out) } }
+        System.getenv("BURN_PICTURES")?.takeIf { name.isNotEmpty() }?.let {
+            java.io.File(it, "burn-$name.png").outputStream().use { out -> p.compress(Bitmap.CompressFormat.PNG, 90, out) }
+        }
     }
 
     private fun Bitmap.fire(): Int {
         val all = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
-        return all.count { (it shr 16 and 255) > 200 && (it shr 8 and 255) in 70..170 && (it and 255) < 90 && (it shr 8 and 255) - (it and 255) > 15 }
+        return all.count {
+            (it shr 16 and 255) > 200 && (it shr 8 and 255) in 70..170 && (it and 255) < 90 && (it shr 8 and 255) - (it and 255) > 15
+        }
     }
 
     private fun isThere(description: String) = rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
@@ -78,7 +85,9 @@ class BurnInTheAppTest {
         AppLockSession.unlock()
         val ids = offMain {
             List(3) { n ->
-                app.repository.createNewNote().also { app.repository.saveNote(it, "Note $n", "#CBE1F5", listOf(NoteLineEntity(noteId = it, text = "text $n"))) }
+                app.repository.createNewNote().also {
+                    app.repository.saveNote(it, "Note $n", "#CBE1F5", listOf(NoteLineEntity(noteId = it, text = "text $n")))
+                }
             }
         }
         ActivityScenario.launch<Activity>(Intent(Intent.ACTION_MAIN).setClass(app, MainActivity::class.java)).use {
@@ -95,7 +104,9 @@ class BurnInTheAppTest {
                 rule.waitForIdle()
             }
             assertEquals(0, picture(name + "0").fire())
-            if (alarm) offMain { app.repository.selfDestruct(ids[1], System.currentTimeMillis() + 7_200_000) } else offMain { app.repository.setDestruct(ids[1], System.currentTimeMillis() + 3_000, 1) }
+            if (alarm) offMain {
+                app.repository.selfDestruct(ids[1], System.currentTimeMillis() + 7_200_000)
+            } else offMain { app.repository.setDestruct(ids[1], System.currentTimeMillis() + 3_000, 1) }
             rule.mainClock.autoAdvance = false
             var last = System.currentTimeMillis()
             val end = last + 90_000
@@ -140,6 +151,9 @@ class BurnInTheAppTest {
         val paper = pictures.first().getPixel(400, 1200)
         val behind = pictures.last().getPixel(400, 1200)
         assertTrue("the page did not go", paper != behind)
-        assertTrue("the board was not behind the fire", pictures.any { it.fire() > 300 && it.getPixel(60, 1500) == pictures.last().getPixel(60, 1500) })
+        assertTrue(
+            "the board was not behind the fire",
+            pictures.any { it.fire() > 300 && it.getPixel(60, 1500) == pictures.last().getPixel(60, 1500) }
+        )
     }
 }

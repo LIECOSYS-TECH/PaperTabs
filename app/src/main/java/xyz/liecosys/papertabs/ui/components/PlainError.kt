@@ -21,7 +21,9 @@ fun plainError(text: (Int) -> String, problem: Throwable, @StringRes otherwise: 
         problem is PlainProblem -> problem.message.orEmpty()
         causes.any { it is WrongPassphraseException } -> text(R.string.error_wrong_passphrase)
         causes.any { it is NewerBackupException } -> text(R.string.error_newer_backup)
-        causes.any { it is FileNotFoundException || it is SecurityException || it is IllegalArgumentException } -> text(R.string.error_cant_open_file)
+        causes.any {
+            it is FileNotFoundException || it is SecurityException || it is IllegalArgumentException
+        } -> text(R.string.error_cant_open_file)
         else -> text(otherwise)
     }
 }

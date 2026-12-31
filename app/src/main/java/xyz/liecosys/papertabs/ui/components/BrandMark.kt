@@ -93,12 +93,12 @@ internal fun AnnotatedString.branded(night: Boolean, writingScale: Float): Annot
     }
 }
 
-internal fun isNight(context: Context): Boolean = context.resources.configuration.isNightModeActive
-
 internal fun brandColored(text: CharSequence, night: Boolean): CharSequence {
     if (!hasBrand(text)) return text
     return SpannableString(text).apply {
-        brandParts(text, night).forEach { setSpan(ForegroundColorSpan(it.color.toArgb()), it.start, it.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        brandParts(text, night).forEach {
+            setSpan(ForegroundColorSpan(it.color.toArgb()), it.start, it.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 }
 

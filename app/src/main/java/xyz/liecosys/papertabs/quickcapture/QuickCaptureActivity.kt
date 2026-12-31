@@ -1,10 +1,10 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.quickcapture
 
-import android.view.HapticFeedbackConstants
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -18,18 +18,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.security.VaultInitState
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.board.readTextFile
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
 import xyz.liecosys.papertabs.ui.security.AppLockSession
-import xyz.liecosys.papertabs.ui.security.BiometricHelper
 import xyz.liecosys.papertabs.ui.security.OverlayGuard
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
+import xyz.liecosys.papertabs.ui.security.OwnerCheck
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
 class QuickCaptureActivity : FragmentActivity() {
@@ -39,14 +41,14 @@ class QuickCaptureActivity : FragmentActivity() {
     private var wasLeft = false
 
     private val isAppLocked: Boolean
-        get() = FontStyleStore.appLockEnabled.value && !AppLockSession.isUnlocked.value
+        get() = AppSettings.appLockEnabled.value && !AppLockSession.isUnlocked.value
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         OverlayGuard.hideOverlays(window)
-        FontStyleStore.init(this)
-        if (FontStyleStore.flagSecureEnabled.value) {
+        AppSettings.init(this)
+        if (AppSettings.flagSecureEnabled.value) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         val app = application as PaperTabsApp
@@ -59,14 +61,14 @@ class QuickCaptureActivity : FragmentActivity() {
                         appScope = app.appScope,
                         text = app::getString,
                         isVaultReady = { app.awaitVault() == VaultInitState.Ready },
-                        isAppLocked = { FontStyleStore.appLockEnabled.value && !AppLockSession.isUnlocked.value },
+                        isAppLocked = { AppSettings.appLockEnabled.value && !AppLockSession.isUnlocked.value },
                         readFile = { readTextFile(app, it) },
                         onSaveFailed = { UnsavedNoteNotice.show(app) },
                         onSaved = {
-                            if (FontStyleStore.hapticsEnabled.value) window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            if (AppSettings.hapticsEnabled.value) window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                             Toast.makeText(app, R.string.saved_to_app, Toast.LENGTH_SHORT).show()
                         },
-                        rememberFolder = { FontStyleStore.setQuickFolder(app, it) }
+                        rememberFolder = { AppSettings.quickFolder.set(app, it) }
                     )
                 }
             }
@@ -74,15 +76,17 @@ class QuickCaptureActivity : FragmentActivity() {
         viewModel.open(if (savedInstanceState == null) sharedFrom(intent) else null)
         UnsavedNoteNotice.clear(this)
         lifecycleScope.launch {
-            viewModel.state.first { it.isClosed }
-            delay(SLIDE_OUT_MS)
-            finishAndRemoveTask()
+            viewModel.state.map { it.isClosed }.distinctUntilChanged().collectLatest { isClosed ->
+                if (!isClosed) return@collectLatest
+                delay(SLIDE_OUT_MS)
+                finishAndRemoveTask()
+            }
         }
 
         setContent {
-            val fontStyle by FontStyleStore.currentStyle.collectAsStateWithLifecycle()
-            val themeMode by FontStyleStore.themeMode.collectAsStateWithLifecycle()
-            val flagSecure by FontStyleStore.flagSecureEnabled.collectAsStateWithLifecycle()
+            val fontStyle by AppSettings.currentStyle.collectAsStateWithLifecycle()
+            val themeMode by AppSettings.themeMode.collectAsStateWithLifecycle()
+            val flagSecure by AppSettings.flagSecureEnabled.collectAsStateWithLifecycle()
 
             LaunchedEffect(flagSecure) {
                 if (flagSecure) {
@@ -117,7 +121,7 @@ class QuickCaptureActivity : FragmentActivity() {
             return
         }
         isVerifying = true
-        BiometricHelper.authenticate(
+        OwnerCheck.authenticate(
             activity = this,
             title = getString(title),
             subtitle = getString(reason),
@@ -147,7 +151,7 @@ class QuickCaptureActivity : FragmentActivity() {
         super.onStop()
         if (isChangingConfigurations || isVerifying) return
         viewModel.storeForLater()
-        if (wasLeft || viewModel.state.value.isBlank || FontStyleStore.appLockEnabled.value) finishAndRemoveTask()
+        if (wasLeft || viewModel.state.value.isBlank || AppSettings.appLockEnabled.value) finishAndRemoveTask()
     }
 
     override fun onNewIntent(intent: Intent) {

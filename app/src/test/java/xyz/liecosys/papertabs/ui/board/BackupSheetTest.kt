@@ -29,8 +29,10 @@ import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
-import xyz.liecosys.papertabs.data.security.BackupSettingsDto
+import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
+import xyz.liecosys.papertabs.data.security.BackupCipher
+import xyz.liecosys.papertabs.data.security.BackupSettings
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -39,7 +41,6 @@ import xyz.liecosys.papertabs.support.stopAtEnd
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.components.PaperSheetProvider
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
 import xyz.liecosys.papertabs.ui.theme.PaperTabsTheme
 
 private const val PASS = "correct horse battery staple"
@@ -63,7 +64,7 @@ class BackupSheetTest {
     @Before
     fun start() {
         waitForVault(app)
-        FontStyleStore.init(app)
+        AppSettings.init(app)
         board = stopAtEnd(MainBoardViewModel(app.repository))
     }
 
@@ -82,15 +83,17 @@ class BackupSheetTest {
                 listOf(NoteLineEntity(noteId = index + 1L, text = "text"))
             )
         }
-        val file = BackupCryptoManager.encryptBackup(
-            notes, PASS, listOf(FolderEntity(id = 1, name = "Work", createdAt = 0)), BackupSettingsDto(isListView = true)
+        val file = BackupCipher.encrypt(
+            notes, PASS, listOf(FolderEntity(id = 1, name = "Work", createdAt = 0)), BackupSettings(isListView = true)
         )
         shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream(file) }
         var isClosed by mutableStateOf(false)
         rule.setContent {
             PaperTabsTheme {
                 PaperSheetProvider {
-                    if (!isClosed) BackupRestoreDialog(board, onDismiss = { isClosed = true }, onOpenNote = {}, onOpenFolder = {}, startWith = uri)
+                    if (!isClosed) {
+                        BackupRestoreDialog(board, onDismiss = { isClosed = true }, onOpenNote = {}, onOpenFolder = {}, startWith = uri)
+                    }
                 }
             }
         }
@@ -107,5 +110,29 @@ class BackupSheetTest {
         }
         assertEquals(3, offMain { app.repository.getActiveNoteCountOnce() })
         assertTrue(offMain { app.repository.getAllFoldersOnce() }.any { it.name == "Work" })
+    }
+
+    @Test
+    fun aLockKeepsTheFileAndHidesThePassphrase() {
+        val file = BackupCipher.encrypt(
+            listOf(NoteWithLines(NoteEntity(id = 1, title = "N", colorHex = "#CBE1F5"), listOf(NoteLineEntity(noteId = 1, text = "t")))),
+            PASS
+        )
+        shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream(file) }
+        var closed = 0
+        rule.setContent {
+            PaperTabsTheme {
+                PaperSheetProvider {
+                    BackupRestoreDialog(board, onDismiss = { closed++ }, onOpenNote = {}, onOpenFolder = {}, startWith = uri)
+                }
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextInput(PASS)
+        rule.runOnIdle { xyz.liecosys.papertabs.ui.components.PaperSheetRegistry.closeForLock() }
+        rule.waitForIdle()
+        assertEquals(0, closed)
+        rule.onNode(hasSetTextAction()).assertIsDisplayed()
+        rule.onNodeWithText("Next").performClick()
+        waitUntil("the file is open", runTimers = true, timeoutMs = 60_000) { board.backup.stage.value is BackupStage.Opened }
     }
 }

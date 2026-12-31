@@ -1,6 +1,5 @@
 package xyz.liecosys.papertabs.ui.security
 
-import xyz.liecosys.papertabs.support.waitFor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,6 +7,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import java.util.Calendar
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,15 +20,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.Calendar
-import androidx.test.core.app.ApplicationProvider
 import xyz.liecosys.papertabs.MainActivity
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
-import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.introWasSeen
+import xyz.liecosys.papertabs.support.waitFor
+import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 
 @RunWith(RobolectricTestRunner::class)

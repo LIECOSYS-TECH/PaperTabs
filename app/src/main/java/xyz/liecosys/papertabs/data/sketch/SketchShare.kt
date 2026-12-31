@@ -6,7 +6,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 import kotlin.math.abs
 import xyz.liecosys.papertabs.data.pictures.PictureImport
-import xyz.liecosys.papertabs.data.security.BackupCryptoManager
+import xyz.liecosys.papertabs.data.security.BackupCipher
 
 class DrawingTooBig : Exception()
 
@@ -24,6 +24,8 @@ internal object SketchShare {
     private const val MOST_TEXT = 4_000
     private const val MOST_ALL_TEXT = 1_000_000
     private const val FARTHEST = 1e9
+    private const val MOST_ANGLE = 100.0
+    private const val MOST_NAME = 60
     val HEAD_BYTES = MAGIC.size + 2
 
     fun write(stored: StoredSketch, passphrase: String?): ByteArray {
@@ -37,7 +39,7 @@ internal object SketchShare {
     private fun write(body: ByteArray, passphrase: String?): ByteArray {
         try {
             val head = MAGIC + VERSION + if (passphrase == null) OPEN else LOCKED
-            val file = if (passphrase == null) head + digest(head, body) + body else BackupCryptoManager.lock(head, body, passphrase)
+            val file = if (passphrase == null) head + digest(head, body) + body else BackupCipher.lock(head, body, passphrase)
             if (file.size > MOST_BYTES) throw DrawingTooBig()
             return file
         } finally {
@@ -64,7 +66,7 @@ internal object SketchShare {
 
     fun read(file: ByteArray, passphrase: String?): StoredSketch {
         val body = if (isLocked(file)) {
-            BackupCryptoManager.unlock(file, HEAD_BYTES, checkNotNull(passphrase))
+            BackupCipher.unlock(file, HEAD_BYTES, checkNotNull(passphrase))
         } else {
             val from = HEAD_BYTES + DIGEST_BYTES
             if (file.size <= from) throw DamagedDrawing()
@@ -87,16 +89,27 @@ internal object SketchShare {
         return if (isFine) stored else throw DamagedDrawing()
     }
 
+    private const val HIGHEST_ID = Long.MAX_VALUE / 2
+
     internal fun isSafe(sketch: Sketch): Boolean {
         val items = sketch.items
-        if (items.isEmpty() || items.size > MOST_ITEMS || items.any { it.id <= 0 } || items.distinctBy { it.id }.size != items.size) return false
+        if (
+            items.isEmpty() ||
+            items.size > MOST_ITEMS ||
+            items.any { it.id !in 1..HIGHEST_ID } ||
+            items.distinctBy { it.id }.size != items.size
+        ) return false
         if (sketch.board != 0 && sketch.board ushr 24 != 0xFF) return false
         val points = items.sumOf { item -> item.pointCount.toLong() + item.rubs.sumOf { it.points.size / 2L } }
         if (points > MOST_POINTS) return false
+        if (items.any { it.extra.group < 0 || it.extra.group > HIGHEST_ID || abs(it.extra.angle) > MOST_ANGLE || it.extra.font.length > MOST_NAME }) return false
+        if (sketch.spots.any { it.name.length > MOST_NAME || it.number < 0 }) return false
         val texts = items.map { if (it is Words) it.text else (it as? Shape)?.label.orEmpty() }
         if (texts.any { it.length > MOST_TEXT } || texts.sumOf { it.length.toLong() } > MOST_ALL_TEXT) return false
-        if (items.any { item -> !isNear(item.bounds) || item.rubs.any { !isNear(it.bounds) } || (item.lineWidth ?: 0.0) > FARTHEST }) return false
-        if (sketch.spots.any { abs(it.x) > FARTHEST || abs(it.y) > FARTHEST || it.scale !in SketchView.FARTHEST..SketchView.CLOSEST }) return false
+        if (items.any { item -> !isNear(item.bounds) || item.rubs.any { !isNear(it.bounds) } || item.lineWidth?.let { it > 0 && it <= FARTHEST } == false }) return false
+        if (sketch.spots.any { abs(it.x) > FARTHEST || abs(it.y) > FARTHEST || it.scale !in SketchView.FARTHEST..SketchView.CLOSEST }) {
+            return false
+        }
         val images = items.filterIsInstance<Photo>().map { it.image }.distinct()
         return images.sumOf { it.bytes.size.toLong() } <= SketchFile.MOST_IMAGE_BYTES && images.all(::isHonest)
     }
@@ -106,7 +119,8 @@ internal object SketchShare {
     private fun isHonest(image: SketchImage): Boolean {
         val seen = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(image.bytes, 0, image.bytes.size, seen)
-        return seen.outWidth == image.width && seen.outHeight == image.height && maxOf(image.width, image.height) <= PictureImport.LARGEST_SIDE &&
+        return seen.outWidth == image.width && seen.outHeight == image.height &&
+            maxOf(image.width, image.height) <= PictureImport.LARGEST_SIDE &&
             (seen.outMimeType == "image/png" || seen.outMimeType == "image/jpeg")
     }
 }

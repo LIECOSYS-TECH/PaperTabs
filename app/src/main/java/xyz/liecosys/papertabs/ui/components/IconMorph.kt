@@ -108,7 +108,9 @@ internal fun matchLines(from: List<IconLine>, to: List<IconLine>): List<Pair<Int
     }.sortedBy { it.third }
     val usedOld = HashSet<Int>()
     val usedNew = HashSet<Int>()
-    return ways.filter { (old, new, _) -> if (old in usedOld || new in usedNew) false else usedOld.add(old) && usedNew.add(new) }.map { it.first to it.second }
+    return ways.filter { (old, new, _) ->
+        if (old in usedOld || new in usedNew) false else usedOld.add(old) && usedNew.add(new)
+    }.map { it.first to it.second }
 }
 
 private fun pairOf(old: IconLine, new: IconLine): LinePair {
@@ -140,7 +142,10 @@ internal fun isClosed(line: IconLine): Boolean =
     line.size > 3 && (line.first() - line.last()).getDistance() < CLOSED_WITHIN && lengthOf(line) > 4 * CLOSED_WITHIN
 
 private fun middleOf(line: IconLine): Offset =
-    if (line.isEmpty()) Offset.Zero else Offset(line.sumOf { it.x.toDouble() }.toFloat() / line.size, line.sumOf { it.y.toDouble() }.toFloat() / line.size)
+    if (line.isEmpty()) Offset.Zero else Offset(
+        line.sumOf { it.x.toDouble() }.toFloat() / line.size,
+        line.sumOf { it.y.toDouble() }.toFloat() / line.size
+    )
 
 private fun lengthOf(line: IconLine): Float {
     var sum = 0f

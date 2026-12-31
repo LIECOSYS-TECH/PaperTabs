@@ -1,24 +1,6 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.start
 
-import xyz.liecosys.papertabs.ui.theme.PaperTypefaces
-import xyz.liecosys.papertabs.ui.theme.FontStyleStore
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.Modifier
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Composable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.animateFloatAsState
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -29,13 +11,31 @@ import android.graphics.Typeface
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.ui.theme.PaperTypefaces
 
 internal const val TO_NAME_MS = 900L
 private const val HURRY_MS = 120L
@@ -71,7 +71,7 @@ internal object SplashName {
 internal fun Modifier.landsHere(text: String, style: TextStyle): Modifier {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val font by FontStyleStore.currentStyle.collectAsStateWithLifecycle()
+    val font by AppSettings.currentStyle.collectAsStateWithLifecycle()
     val measurer = rememberTextMeasurer(1)
     val make: (LayoutCoordinates) -> NameSpot = remember(text, style, density, font) {
         { place ->
@@ -89,8 +89,14 @@ internal fun Modifier.landsHere(text: String, style: TextStyle): Modifier {
         }
     }
     DisposableEffect(Unit) { onDispose { SplashName.spot = null } }
-    val seen = animateFloatAsState(if (SplashName.isFlying) 0f else 1f, if (SplashName.isFlying) snap() else tween(APPEAR_MS), label = "nameSeen")
-    return onPlaced { if (SplashName.spot?.place !== it) SplashName.spot = make(it) }.graphicsLayer { alpha = if (SplashName.isFlying) 0f else seen.value }
+    val seen = animateFloatAsState(
+        if (SplashName.isFlying) 0f else 1f,
+        if (SplashName.isFlying) snap() else tween(APPEAR_MS),
+        label = "nameSeen"
+    )
+    return onPlaced {
+        if (SplashName.spot?.place !== it) SplashName.spot = make(it)
+    }.graphicsLayer { alpha = if (SplashName.isFlying) 0f else seen.value }
 }
 
 internal class IconToNameView(
