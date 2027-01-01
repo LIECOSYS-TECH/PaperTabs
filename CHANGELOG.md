@@ -2,6 +2,94 @@
 
 What changed in each release of **PaperTabs**. This file is generated when a release is published, so edits made here are lost.
 
+## [0.1.13] - 2027-01-01
+
+Headings, cut recordings, lists in notifications, Keep import.
+
+### New
+- Tick a box right on the board. The note stays closed, and Undo is one tap away. A switch in Settings turns it off.
+- Search finds notes by several words in any order, in the title and in the text.
+- A note you open from the search shows the first match right away.
+- A list you share to Quick Capture arrives as real bullets, numbers and checkboxes.
+- Settings shows when you made your last backup, and whether it was text only or without locked notes.
+- Line type can change every row of a text at once with "Change all rows".
+- Import your notes from Google Keep: text, checklists, pictures, recordings, colors, pins, dates and the first label.
+- Mark text in any app and choose New note to keep it.
+- Play and pause a voice note with the buttons of your headset. It only ever shows "Voice note".
+- The recording pill on the board has Pause and Resume.
+- Backup and restore is in the board's menu.
+- The board says once when your version is about three months old, with a link to look for a newer one.
+- Tab and Enter open a note on the board, Ctrl+N makes one, and Ctrl+F finds inside an open note.
+- Typing "voice note" in the search finds notes with a recording.
+- Headings in a note, and rows you can move in under the row above. They travel together when you drag or tick.
+- Keep a list in your notifications and tick the first open box there. It isn't shown on the lock screen.
+- Cut a recording: keep only a part, or cut a part out. Undo brings the whole recording back.
+- On a tablet, the board stays on the left and the open note stands beside it.
+- Choose several notes and drag one to the bin. All of them go together, after a question.
+- Quick Capture can add what you write or share to a note you already have.
+- Share several chosen notes at once, as text or as a Markdown .zip.
+- Filters for notes with pictures and for voice notes.
+- The board widget can show a single folder.
+- Lock now in the board's menu, when app lock waits before it locks.
+- Move up and Move down are in the line menu.
+- Put a photo from the camera, or a picture from the same note, on a drawing board.
+- The board offers the Quick Settings tile once, if you skipped the first start.
+- Settings shows when and why PaperTabs closed unexpectedly. The list stays on your phone.
+
+### Changed
+- After a backup, the sheet stays open, shows the file name and says where a copy should go.
+- Line type changes only the row with the cursor, or the rows you selected.
+- Typing a dash, 1. or [] and a space starts a list on any row, not only on the first one.
+- While you write in a line, a tap on a link or date puts the cursor there. Otherwise it opens the card as before.
+- Find in note ignores accents and finds several words, like the search on the board.
+- "In 1 hour" and the other quick times are offered on notes that already have a reminder. The repeat stays.
+- Adding a picture or audio shows a message until it is done.
+- PaperTabs follows your phone's light or dark theme on a new installation. Yours stays as it is.
+- The start animation is shorter.
+- A shared .md file keeps its title, checkboxes and lists, like one you open.
+- "Record more" listens from the first second, also after a long recording.
+- A very long voice note can be shared and exported, and needs far less memory.
+- The search compares vowel signs in every script and finds digits however they are written.
+- The preview of a backup says how many pictures it holds, and whether pictures or locked notes are missing.
+- A repeating reminder is finished with "Done this time", so it's clear that it comes back.
+- The question after a change of time zone shows both times.
+- Two folders with the same name show the outer folder, too.
+- Trash says whether a deleted note was a picture, a drawing or a voice note.
+- Back on the board closes the selection first, then the search, then the filter.
+- The list for a widget searches all lines of a note, not only the first.
+- Turning a lock or the screenshot block off says why it asks for your fingerprint or PIN.
+- A recording that reaches 6 hours says so, and that everything is kept.
+- Red text and links are easier to read.
+- Undo and redo work while you record.
+- The tape on a pinned note says "Pinned", and notes without a folder stand under "No folder".
+- Clearer names: "Ask picture size", "Export as Markdown (.zip)", "Reset crop", and "No passphrase" for an open drawing.
+- Saving a note as plain text says when pictures, drawings and voice notes are not included.
+- The question before sharing or exporting a note names voice notes, too.
+- Restoring says where your file can be, and which settings stay as they are on this phone.
+- A file PaperTabs can't open now gets a message that says which files it can.
+- The offer for a widget says that anyone who sees your home screen sees the note.
+- Pictures and audio you share go to the folder you last used in Quick Capture, like text.
+- The guide, the security page and the other documents of the project are written anew.
+- The license now allows you to use the app for your own work, too.
+
+### Fixed
+- When the microphone is blocked, the message has a button that opens the settings.
+- Lines written from right to left have their handle and the folder button on the right.
+- Widgets put the checkbox and the title on the right for lines written from right to left.
+- Adding more than 20 pictures at once says that only the first 20 were added.
+- A phone without a camera app says so, and a picture that can't be pasted says so, too.
+- TalkBack no longer offers to move the first line up or the last line down.
+- When the old part of a recording can't be read, the new part is kept as its own recording.
+- The bin only takes what you drop on it, not everything at the bottom of the screen.
+- Dropping a locked note in the bin asks for your screen lock first. If you cancel, the note stays where it was.
+- The warning before a note without a title is deleted no longer sounds as if the app would be deleted.
+- A damaged note no longer tells you to unlock it, and a lost key for locked notes points to your backup.
+- The preview of a widget shows no made-up text for a note that has only a title.
+- TalkBack names black and white on a drawing board correctly in the dark theme.
+
+### Security
+- Locking a note hides its text at once, not only after you leave it.
+
 ## [0.1.12] - 2026-12-31
 
 The drawing board, rebuilt: fill it, turn it, send it. And voice notes that loop.
