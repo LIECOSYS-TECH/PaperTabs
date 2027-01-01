@@ -232,9 +232,10 @@ class LineToolsTest {
     @Test
     fun aLineCanBeMovedWithTalkBack() {
         val viewModel = open(plain("first"), plain("second"))
-        val actions = field("first").fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
-        assertEquals(listOf("Move up", "Move down", "Line type", "Delete line"), actions.map { it.label })
-        rule.runOnIdle { actions[1].action() }
+        fun actions(text: String) = field(text).fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
+        assertEquals(listOf("Move down", "Line type", "Delete line"), actions("first").map { it.label })
+        assertEquals(listOf("Move up", "Line type", "Delete line"), actions("second").map { it.label })
+        rule.runOnIdle { actions("first")[0].action() }
         assertEquals(listOf("second", "first"), shown(viewModel))
     }
 

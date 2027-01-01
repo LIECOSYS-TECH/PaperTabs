@@ -111,7 +111,7 @@ class BoardLookTest {
     @Test
     fun theOtherNotesHaveALabelBelowThePinnedOnes() {
         board(4, pinned = 2)
-        val label = rule.onNodeWithText("Others").fetchSemanticsNode().boundsInRoot
+        val label = rule.onNode(hasText("No folder") and isHeading()).fetchSemanticsNode().boundsInRoot
         listOf("Note 0", "Note 1").forEach { assertTrue(it, cardOf(it).bottom <= label.top) }
         listOf("Note 2", "Note 3").forEach { assertTrue(it, cardOf(it).top >= label.bottom) }
     }
@@ -128,7 +128,7 @@ class BoardLookTest {
         }
         board(1, pinned = 1, others = 3)
         val work = rule.onNode(hasText("Work") and isHeading()).fetchSemanticsNode().boundsInRoot
-        val others = rule.onNodeWithText("Others").fetchSemanticsNode().boundsInRoot
+        val others = rule.onNode(hasText("No folder") and isHeading()).fetchSemanticsNode().boundsInRoot
         assertTrue(cardOf("Note 0").bottom <= work.top)
         listOf("In A", "In B").forEach { assertTrue(it, cardOf(it).top >= work.bottom && cardOf(it).bottom <= others.top) }
         assertTrue(cardOf("Free").top >= others.bottom)
@@ -144,13 +144,13 @@ class BoardLookTest {
         assertEquals(null, stored.getValue(outside).placedAt)
         rule.runOnIdle { model.moveNoteInDrag(inside, outside) }
         rule.waitForIdle()
-        assertTrue(cardOf("In A").bottom <= rule.onNodeWithText("Others").fetchSemanticsNode().boundsInRoot.top)
+        assertTrue(cardOf("In A").bottom <= rule.onNode(hasText("No folder") and isHeading()).fetchSemanticsNode().boundsInRoot.top)
     }
 
     @Test
     fun onlyPinnedNotesNeedNoSecondLabel() {
         board(2, pinned = 2)
-        rule.onNodeWithText("Others").assertDoesNotExist()
+        rule.onNode(hasText("No folder") and isHeading()).assertDoesNotExist()
     }
 
     private fun cardOf(title: String) = rule.onNodeWithText(title, substring = true).fetchSemanticsNode().boundsInRoot

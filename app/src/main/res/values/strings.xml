@@ -62,6 +62,10 @@
     </plurals>
     <string name="last_backup">Your last backup was %1$s.</string>
     <string name="last_backup_without_locked">Your last backup was %1$s, without the locked notes.</string>
+    <string name="last_backup_on">Last backup: %1$s</string>
+    <string name="last_backup_only_text">text only</string>
+    <string name="last_backup_no_locked">without locked notes</string>
+    <string name="last_backup_none">No backup yet</string>
     <string name="no_backup_yet">You haven\'t made a backup yet.</string>
     <string name="back_up_first">Back up first</string>
     <string name="private_keyboard">Private keyboard</string>
@@ -78,7 +82,7 @@
     <string name="back_up_now">Back up now</string>
     <string name="lock_note">Lock note</string>
     <string name="lock_warning_title">Before you lock a note</string>
-    <string name="lock_warning_body">Locked notes open with this phone\'s screen lock. If you ever remove that lock, they can\'t be opened again. Keep a backup.</string>
+    <string name="lock_warning_body">Anyone who can unlock this phone can open a locked note. If you ever remove the phone\'s screen lock, locked notes can\'t be opened again. Keep a backup.</string>
     <string name="lock_failed">Couldn\'t lock this note. It\'s still unlocked.</string>
     <string name="unlock_failed">Couldn\'t unlock this note. It\'s still locked.</string>
     <string name="pin_failed">Couldn\'t pin this note</string>
@@ -95,6 +99,7 @@
     <string name="discard">Discard</string>
     <string name="lower_protection_title">Lower protection</string>
     <string name="lower_protection_reason">Use your screen lock to turn this off</string>
+    <string name="change_protection_reason">Use your screen lock to change this</string>
     <string name="restore_locked_title">Restore locked notes</string>
     <string name="restore_locked_reason">Use your screen lock to protect them on this phone</string>
     <string name="locked_in_backup_title">Locked notes in this backup</string>
@@ -154,7 +159,7 @@
     <string name="file_wrong_kind">Not a .txt or .md file</string>
     <string name="file_unreadable">Couldn\'t read this file</string>
     <string name="file_too_large">This file is too large. The limit is 512 KB.</string>
-    <string name="file_not_text">This file isn\'t plain text</string>
+    <string name="file_not_text">This file isn\'t plain text. PaperTabs opens .txt, .md or a .ptabs backup.</string>
     <string name="draft_question">Keep your draft or replace it?</string>
     <string name="draft_question_about">You still have a note you haven\'t saved. Something new just came in.</string>
     <string name="draft_keep_both">Keep both</string>
@@ -233,11 +238,20 @@
     <string name="moment_today">today, %s</string>
     <string name="moment_tomorrow">tomorrow, %s</string>
     <string name="reminder_notice">PaperTabs reminder</string>
+    <string name="keep_in_notifications">Keep in notifications</string>
+    <string name="remove_from_notifications">Remove from notifications</string>
+    <string name="kept_channel">Kept lists</string>
+    <string name="kept_untitled">List</string>
+    <string name="kept_left">%1$d of %2$d left</string>
+    <string name="kept_tick">Tick %1$s</string>
+    <string name="kept_now">This list stays in your notifications</string>
+    <string name="kept_blocked">Notifications are off</string>
     <string name="reminder_notice_public">Unlock your phone to see the note</string>
     <string name="reminder_notice_locked">Unlock PaperTabs to see this private note</string>
     <string name="reminder_notice_open">Open PaperTabs to see this note</string>
     <string name="destruct_notice_any">A note is about to be deleted</string>
     <string name="destruct_notice_locked">A locked note is about to be deleted</string>
+    <string name="destruct_notice_untitled">An untitled note is about to be deleted</string>
     <string name="destruct_notice_named">\u201C%s\u201D is about to be deleted</string>
     <string name="destruct_notice_public">Unlock your phone to see which one</string>
     <string name="destruct_happened">A note self-destructed %s</string>
@@ -246,6 +260,7 @@
     <string name="snooze_15m">Snooze 15 min</string>
     <string name="snooze_1h">Snooze 1 hour</string>
     <string name="done">Done</string>
+    <string name="done_this_time">Done this time</string>
     <string name="close">Close</string>
     <string name="save">Save</string>
     <string name="turn_on">Turn on</string>
@@ -328,13 +343,17 @@
     <string name="tell_after_destruct_about">A silent notification without the title</string>
     <string name="zone_title">Your time zone changed</string>
     <string name="zone_about">Keep your reminders at the same local time? A 9:00 reminder then still rings at 9:00 here.</string>
+    <string name="zone_about_time">Your next reminder was set for %1$s. When should your reminders ring now?</string>
+    <string name="zone_ring">Ring at %1$s here</string>
     <string name="zone_keep">Keep local time</string>
-    <string name="zone_move">Keep the old moment</string>
+    <string name="zone_move">Keep the original time</string>
     <string name="title_limit">A title can have up to 2,000 characters</string>
     <string name="lines_limit">A note can have up to 50,000 lines</string>
     <string name="shared_text_cut">The shared text was too long. Only the first part is here.</string>
     <string name="shared_as_file">Shared as a file, it\'s too long for a message</string>
     <string name="share_note">Share note</string>
+    <string name="share_chosen">Share chosen notes</string>
+    <string name="save_chosen_zip">Save as Markdown (.zip)</string>
     <string name="share_failed">Couldn\'t share this note</string>
     <string name="open">Open</string>
     <string name="open_note">Open the note</string>
@@ -348,11 +367,15 @@
         <item quantity="other">Imported %d notes</item>
     </plurals>
     <string name="imported_note">Imported note</string>
-    <string name="imported_some">Imported %1$d of %2$d files</string>
+    <string name="imported_some">Imported %1$d of %2$d</string>
     <string name="import_failed">Couldn\'t import. Try again.</string>
     <string name="file_problem">%1$s: %2$s</string>
     <string name="file_problems">What didn\'t work</string>
     <string name="file_cut">Too long. The first 5,000 lines were imported.</string>
+    <string name="archive">Archive</string>
+    <string name="keep_not_found">No Google Keep notes in this .zip file</string>
+    <string name="keep_notes_unreadable">Notes that couldn\'t be read: %d</string>
+    <string name="keep_files_missing">Pictures or recordings that couldn\'t be read: %d</string>
     <string name="file_over_limit">Skipped. Choose up to %d files at a time.</string>
     <string name="exporting_notes">Exporting %1$d of %2$d</string>
     <plurals name="exported_notes">
@@ -376,18 +399,18 @@
     <string name="export_locked_title">Export locked notes</string>
     <string name="export_locked_reason">Use your screen lock, or they are left out</string>
     <plurals name="export_plain_title">
-        <item quantity="one">Export %d note as plain text?</item>
-        <item quantity="other">Export %d notes as plain text?</item>
+        <item quantity="one">Export %d note as Markdown?</item>
+        <item quantity="other">Export %d notes as Markdown?</item>
     </plurals>
     <string name="export_plain_about">Anyone who opens the file can read them. For a protected copy, make a backup.</string>
     <plurals name="export_plain_locked">
         <item quantity="one">%d note is locked. You verify first, or it\'s left out.</item>
         <item quantity="other">%d notes are locked. You verify first, or they\'re left out.</item>
     </plurals>
-    <string name="export_plain">Export plain text</string>
+    <string name="export_plain">Export</string>
     <string name="backup_instead">Make a backup instead</string>
     <string name="not_a_backup">Not a PaperTabs backup</string>
-    <string name="not_our_file">PaperTabs can\'t open this file</string>
+    <string name="not_our_file">PaperTabs can\'t open this file. It opens .txt, .md or a .ptabs backup.</string>
     <string name="backup_encrypting">Encrypting\u2026</string>
     <string name="backup_saving">Saving\u2026</string>
     <string name="backup_opening">Opening\u2026</string>
@@ -402,6 +425,8 @@
         <item quantity="one">%d locked note can\'t be opened any more, because the phone\'s screen lock was removed. You can still back up all the others.</item>
         <item quantity="other">%d locked notes can\'t be opened any more, because the phone\'s screen lock was removed. You can still back up all the others.</item>
     </plurals>
+    <string name="backup_was_text_only">Text only. Pictures, drawings and voice notes were left out.</string>
+    <string name="backup_copy_elsewhere">A file that stays on this phone is lost if the phone is lost or broken. Copy it somewhere else.</string>
     <plurals name="backup_left_out_locked">
         <item quantity="one">%d locked note is not in it.</item>
         <item quantity="other">%d locked notes are not in it.</item>
@@ -429,6 +454,13 @@
     <string name="add_everything">Add everything</string>
     <string name="add_everything_about">Notes you already have appear twice</string>
     <string name="also_settings">Also restore settings</string>
+    <string name="also_settings_about">App lock, lock again, screenshots, private keyboard, icon color and backup reminder stay as they are on this phone.</string>
+    <string name="backup_has_locked">Locked notes are included.</string>
+    <string name="backup_lacks_pictures">Pictures, drawings and voice notes were left out of this backup.</string>
+    <plurals name="backup_pictures_inside">
+        <item quantity="one">%d picture, drawing or voice note</item>
+        <item quantity="other">%d pictures, drawings and voice notes</item>
+    </plurals>
     <plurals name="restored_notes">
         <item quantity="one">Restored %d note</item>
         <item quantity="other">Restored %d notes</item>
@@ -474,6 +506,8 @@
     <string name="widget_done_count">%1$d of %2$d done</string>
     <string name="widget_setup_note">Note widget</string>
     <string name="widget_setup_board">Board widget</string>
+    <string name="widget_setup_shows">Shows</string>
+    <string name="widget_setup_all">All notes</string>
     <string name="widget_setup_locked">PaperTabs is locked</string>
     <string name="widget_setup_unlock">Unlock PaperTabs</string>
     <string name="widget_setup_unlock_about">Use your screen lock to pick a note</string>
@@ -501,12 +535,15 @@
     <string name="filter_checklists">Checklists</string>
     <string name="filter_reminders">Reminders</string>
     <string name="filter_overdue">Overdue</string>
+    <string name="filter_pictures">Pictures</string>
+    <string name="filter_voices">Voice notes</string>
     <string name="sort_and_filter">Sort and filter</string>
     <string name="sort_heading">Sort</string>
     <string name="filter_heading">Show only</string>
     <string name="show_as_list">Show as list</string>
     <string name="show_as_grid">Show as grid</string>
     <string name="select_notes">Select notes</string>
+    <string name="lock_now">Lock now</string>
     <string name="settings">Settings</string>
     <string name="color">Color</string>
     <string name="move">Move</string>
@@ -528,6 +565,7 @@
     <string name="folder_name">Folder name</string>
     <string name="create">Create</string>
     <string name="redo">Redo</string>
+    <string name="change_all_rows">Change all rows</string>
     <string name="line_type">Line type</string>
     <string name="reminder">Reminder</string>
     <string name="pin_note">Pin note</string>
@@ -550,6 +588,10 @@
     <string name="rename">Rename</string>
     <string name="version_label">Version %1$s</string>
     <string name="quick_capture_name">New note</string>
+    <string name="add_to_existing">Add to a note</string>
+    <string name="add_to_which">Add to which note?</string>
+    <string name="added_to_note">Added to your note</string>
+    <string name="no_open_notes">No notes yet. Locked notes aren\'t shown.</string>
     <string name="signing_key">Signing key (SHA-256)</string>
     <string name="signing_key_about">This is the key this copy was signed with. To check a download before you install it, compare it on a computer, see the download page. Tap to copy.</string>
     <string name="change">Change</string>
@@ -562,6 +604,7 @@
     <string name="line_checklist">Checklist</string>
     <string name="line_bullets">Bullets</string>
     <string name="line_numbers">Numbers</string>
+    <string name="line_heading">Heading</string>
     <string name="reminder_set_for">Set for %1$s</string>
     <string name="set_color_to">Set color to %1$s</string>
     <string name="icon_named">%1$s icon</string>
@@ -569,9 +612,16 @@
     <string name="delete_named_forever">Delete %1$s forever</string>
     <string name="rename_named">Rename %1$s</string>
     <string name="delete_named">Delete %1$s</string>
+    <string name="tick_named">Tick %1$s</string>
+    <string name="untick_named">Untick %1$s</string>
+    <string name="ticked">Ticked</string>
+    <string name="unticked">Unticked</string>
     <string name="line_checked">%1$s, checked</string>
     <string name="line_not_checked">%1$s, not checked</string>
     <string name="locked_note">Locked note</string>
+    <string name="choose_a_note">Choose a note</string>
+    <string name="move_in">Move in</string>
+    <string name="move_out">Move out</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
     <string name="expanded">Expanded</string>
@@ -603,7 +653,7 @@
     <string name="restore_from_file_about">Brings back notes and settings from a .ptabs file</string>
     <string name="verify_to_continue">Use your screen lock to go on.</string>
     <string name="repeat_passphrase">Type it again</string>
-    <string name="restore_pick_about">Pick your .ptabs file. You need the passphrase it was made with.</string>
+    <string name="restore_pick_about">Pick your .ptabs file from this phone, a USB stick or a cloud app. You need the passphrase it was made with.</string>
     <string name="restore_pick">Choose backup file</string>
     <string name="import_next">Next you see what is in the backup. App lock and screenshot settings stay as they are on this phone.</string>
     <string name="import_no_lock">This phone has no screen lock, so app lock and locked notes can\'t protect anything until you set one up.</string>
@@ -613,8 +663,8 @@
     <string name="folders">Folders</string>
     <string name="all_notes">All notes</string>
     <string name="import_and_export">Import and export</string>
-    <string name="import_text_files">Import .txt or .md</string>
-    <string name="export_all">Export all notes (.zip)</string>
+    <string name="import_text_files">Import .txt, .md or Google Keep</string>
+    <string name="export_all">Export as Markdown (.zip)</string>
     <string name="new_subfolder">New subfolder</string>
     <string name="rename_folder">Rename folder</string>
     <string name="notes_to_unfiled">Keep the notes, without a folder</string>
@@ -637,6 +687,7 @@
     <string name="write_a_note">Write a note…</string>
     <string name="saved_markdown">Saved as Markdown (.md)</string>
     <string name="saved_plain">Saved as plain text (.txt)</string>
+    <string name="saved_plain_only">Saved as plain text. Pictures, drawings and voice notes are not included.</string>
     <string name="verify_lock_note">Use your screen lock to lock this note</string>
     <string name="note_locked">Note locked</string>
     <string name="verify_unlock_note">Use your screen lock to remove the lock</string>
@@ -649,6 +700,7 @@
     <string name="delete_unreadable_title">Delete this note for good?</string>
     <string name="delete_unreadable_about">It can\'t be read now, and it can\'t go to the trash. A backup you made earlier may still hold it.</string>
     <string name="note_unreadable_about">Your data is untouched. Try unlocking again.</string>
+    <string name="note_damaged_about">Nothing was changed. Try again. If it still can\'t be read, a backup may still hold it.</string>
     <string name="export_locked_question">Export this locked note?</string>
     <string name="export_locked_about">Anyone who gets the copy can read it.</string>
     <string name="export_anyway">Export</string>
@@ -679,7 +731,7 @@
     <string name="screen_lock_unusable">This phone can\'t use a screen lock with PaperTabs.</string>
     <string name="screen_lock_busy">Your screen lock can\'t be used right now. Try again in a moment.</string>
     <string name="not_verified">Couldn\'t verify you. Try again.</string>
-    <string name="locked_key_gone">The key for locked notes is gone. This happens when the phone\'s screen lock is removed. Notes locked before that can\'t be opened. Delete them to lock notes again.</string>
+    <string name="locked_key_gone">The key for locked notes is gone because the phone\'s screen lock was removed. If you have a backup, restore it. Otherwise delete these notes to lock notes again.</string>
     <string name="locked_key_failed">Couldn\'t open the key for locked notes. Try again.</string>
     <string name="verify_interrupted">That was interrupted. Try again.</string>
     <string name="verify_timeout">That took too long. Try again.</string>
@@ -751,7 +803,7 @@
     <string name="app_icon_color_about">Changes when you leave the app. Your home-screen icon may move or disappear. Add it again from the app list.</string>
     <string name="app_font">Font</string>
     <string name="app_lock">App lock</string>
-    <string name="app_lock_about">Ask for your screen lock every time you open PaperTabs</string>
+    <string name="app_lock_about">Ask for your screen lock when you open PaperTabs</string>
     <string name="app_lock_on_title">Turn on app lock</string>
     <string name="app_lock_on_reason">Use your screen lock to turn it on</string>
     <string name="app_lock_is_on">App lock is on</string>
@@ -760,6 +812,8 @@
     <string name="app_lock_is_off">App lock is off</string>
     <string name="sort_checked">Sort checked items</string>
     <string name="sort_checked_about">Moves checked items to the bottom</string>
+    <string name="tick_on_board">Tick boxes on the board</string>
+    <string name="tick_on_board_about">Tap a box on a note to tick it without opening the note</string>
     <string name="sort_checked_on">Checked items move to the bottom</string>
     <string name="sort_checked_off">Checked items stay in place</string>
     <string name="hide_titles">Hide titles of locked notes</string>
@@ -814,6 +868,10 @@
         <item quantity="one">Your %d locked note will be in the backup, protected by its passphrase.</item>
         <item quantity="other">Your %d locked notes will be in the backup, protected by its passphrase.</item>
     </plurals>
+    <plurals name="trash_these">
+        <item quantity="one">Move %d note to Trash?</item>
+        <item quantity="other">Move %d notes to Trash?</item>
+    </plurals>
     <plurals name="trash_kept_about">
         <item quantity="one">Deleted notes are kept for %d day</item>
         <item quantity="other">Deleted notes are kept for %d days</item>
@@ -847,6 +905,15 @@
     <string name="notifications_off">Off. Reminders can\'t show.</string>
     <string name="report_problem">Report a problem</string>
     <string name="report_problem_about">Opens a mail to support@liecosys.xyz with your version and phone filled in. Nothing from your notes is sent.</string>
+    <string name="stops_row">If PaperTabs stopped</string>
+    <string name="stops_row_about">When and why it closed unexpectedly</string>
+    <string name="stops_about">Android keeps this list on your phone. It holds no note text. Share it when you report a problem.</string>
+    <string name="stops_none">PaperTabs never closed unexpectedly</string>
+    <string name="stop_crash">Crashed</string>
+    <string name="stop_froze">Froze</string>
+    <string name="stop_memory">The phone ran out of memory</string>
+    <string name="stop_start">Couldn\'t start</string>
+    <string name="stop_heavy">Used too much battery or memory</string>
     <string name="key_protection">Key protection: %s</string>
     <string name="key_strongbox">StrongBox</string>
     <string name="key_hardware">Secure hardware</string>
@@ -891,11 +958,14 @@
     <string name="later">Later</string>
     <string name="no_thanks">No thanks</string>
     <string name="add_tile">Add the quick tile</string>
+    <string name="tile_offer">Write a note from any app. Add a tile to Quick Settings.</string>
     <string name="tile_is_added">The quick tile is added</string>
     <string name="tile_by_hand">Edit your Quick Settings and drag “%1$s” in</string>
     <string name="add_widget">Add widget</string>
     <string name="backup_offer">Your notes are only on this phone. A backup file brings them back if it is lost or broken.</string>
-    <string name="widget_offer">Put a note on your home screen</string>
+    <string name="widget_offer">Put a note on your home screen. Anyone who sees your home screen sees the note.</string>
+    <string name="old_version_offer">This version is over three months old. A newer one may fix security problems.</string>
+    <string name="not_now">Not now</string>
     <string name="intro_skip">Skip</string>
     <string name="intro_next">Next</string>
     <string name="intro_start">Start writing</string>
@@ -904,7 +974,7 @@
     <string name="intro_what">Welcome to PaperTabs</string>
     <string name="intro_what_about">Sticky notes that stay yours. No account, no internet permission, and everything is encrypted on this phone.</string>
     <string name="intro_write">More than text</string>
-    <string name="intro_write_about">Put checklists, pictures, drawings and voice notes in one note. Tap + in a note to add them.</string>
+    <string name="intro_write_about">Put checklists, pictures, drawings and voice notes in one note. In a note, tap the picture button at the bottom to add them.</string>
     <string name="intro_arrange">Move it with a finger</string>
     <string name="intro_arrange_about">Hold a note\'s handle and drag it into place, or drop it in the bin. Use folders to keep things apart.</string>
     <string name="intro_reach">Always within reach</string>
@@ -943,8 +1013,7 @@
     <string name="reminder_here">Reminder for this note</string>
     <string name="destruct_here">This note deletes itself %1$s</string>
     <string name="cache_not_cleared">Couldn\'t clear the cache</string>
-    <string name="tape_word">Hung</string>
-    <string name="other_notes">Others</string>
+    <string name="tape_word">Pinned</string>
     <string name="copy">Copy</string>
     <string name="edit">Edit</string>
     <string name="add_to_calendar">Add to calendar</string>
@@ -960,11 +1029,13 @@
     <string name="next_match">Next match</string>
     <string name="close_find">Close find</string>
     <string name="from_gallery">From gallery</string>
+    <string name="from_this_note">From this note</string>
     <string name="take_photo">Take a photo</string>
     <string name="paste_picture">Paste a picture</string>
     <string name="add_smaller">Smaller size</string>
     <string name="add_full_quality">Full quality</string>
     <string name="picture">Picture</string>
+    <string name="drawing">Drawing</string>
     <string name="picture_position">%1$d of %2$d</string>
     <string name="picture_unreadable">This picture can\'t be read</string>
     <string name="crop_and_rotate">Crop and rotate</string>
@@ -972,7 +1043,7 @@
     <string name="share">Share</string>
     <string name="delete_picture">Delete picture</string>
     <string name="rotate">Rotate</string>
-    <string name="undo_crop">Undo crop</string>
+    <string name="undo_crop">Reset crop</string>
     <string name="pen">Pen</string>
     <string name="highlighter">Highlighter</string>
     <string name="eraser">Eraser</string>
@@ -987,15 +1058,21 @@
     <string name="picture_waits_for_unlock">Picture kept. It goes into the locked note when you unlock it.</string>
     <string name="nothing_to_share">This note is empty. There is nothing to share.</string>
     <string name="nothing_to_copy">This note is empty. There is nothing to copy.</string>
+    <plurals name="picture_adding">
+        <item quantity="one">Adding picture…</item>
+        <item quantity="other">Adding pictures…</item>
+    </plurals>
     <string name="picture_add_failed">Couldn\'t add that picture</string>
+    <string name="only_first_added">Only the first 20 were added.</string>
+    <string name="no_camera">No camera app found on this phone</string>
     <string name="reorder_picture">Move picture</string>
     <string name="open_picture">Open picture</string>
     <string name="pictures_on_board">Show pictures on the board</string>
     <string name="pictures_on_board_about">Cards show the first picture or drawing. Locked notes never do.</string>
     <string name="pictures_on_widgets">Show pictures on widgets</string>
     <string name="pictures_on_widgets_about">Anyone who sees your home screen sees them. Drawings too. Locked notes never show.</string>
-    <string name="full_quality">Full quality pictures</string>
-    <string name="full_quality_about">Each new picture asks. Pictures use %1$s of the %2$s a backup can hold.</string>
+    <string name="full_quality">Ask picture size</string>
+    <string name="full_quality_about">Each new picture asks: smaller or full quality. Pictures use %1$s of the %2$s a backup can hold.</string>
     <string name="full_quality_warning_title">Keep full quality?</string>
     <string name="full_quality_warning">A full quality picture is often 5 to 10 times bigger. Backups get large and slow, and fill up sooner. Location and camera details are still removed, so photos are saved again at very high quality. PNG pictures stay exact.</string>
     <plurals name="pictures_count">
@@ -1008,8 +1085,8 @@
     <string name="backup_text_only_about">Small and quick. Pictures, drawings and voice notes are left out.</string>
     <string name="backup_pictures_too_big">Your pictures and voice notes are over 2 GB. Choose text only, or delete some.</string>
     <string name="backup_picture_unreadable">A picture or voice note can\'t be read. Choose text only, or delete it.</string>
-    <string name="include_pictures_question">Include pictures and drawings?</string>
-    <string name="include_pictures_about">This note has pictures or drawings.</string>
+    <string name="include_pictures_question">Include pictures, drawings and voice notes?</string>
+    <string name="include_pictures_about">This note has pictures, drawings or voice notes.</string>
     <string name="text_only">Text only</string>
     <string name="with_pictures">With attachments</string>
     <string name="new_note_from_pictures_about">Shared from another app.</string>
@@ -1076,7 +1153,7 @@
     <string name="zoom_normal">go back to 100%%</string>
     <string name="as_papertabs">PaperTabs</string>
     <string name="as_papertabs_about">A real drawing that others can open and change in PaperTabs. They need the newest version.</string>
-    <string name="drawing_open">Open</string>
+    <string name="drawing_open">No passphrase</string>
     <string name="drawing_open_about">Anyone who gets the file can see the drawing.</string>
     <string name="drawing_with_passphrase">With a passphrase</string>
     <string name="drawing_with_passphrase_about">Only your passphrase opens it. Tell it to the other person another way, not in the same chat.</string>
@@ -1135,6 +1212,8 @@
     <string name="voice_mic_taken">Another app is using the microphone. Recording goes on when it is free.</string>
     <string name="voice_paused_at">Paused at %1$s</string>
     <string name="voice_record_failed">The recording stopped. What was recorded is kept.</string>
+    <string name="voice_full_length">Recording stopped at 6 hours. What was recorded is kept.</string>
+    <string name="voice_old_part_unreadable">The old recording can\'t be read. This is a new one.</string>
     <string name="voice_record_nothing">The recording stopped before anything was recorded.</string>
     <string name="voice_waits_for_unlock">Voice note kept. It goes into the locked note when you unlock it.</string>
     <string name="voice_no_microphone">PaperTabs needs the microphone to record.</string>
@@ -1148,6 +1227,14 @@
     <string name="voice_sleep">Sleep timer</string>
     <string name="voice_minutes">%1$d min</string>
     <string name="voice_record_more">Record more</string>
+    <string name="voice_cut">Cut</string>
+    <string name="voice_cut_start">Start of the part</string>
+    <string name="voice_cut_end">End of the part</string>
+    <string name="voice_cut_keep">Keep this part</string>
+    <string name="voice_cut_out">Cut this out</string>
+    <string name="voice_cut_chosen">%1$s chosen</string>
+    <string name="voice_cut_done">Recording cut</string>
+    <string name="voice_cut_failed">Couldn\'t cut. The recording is unchanged.</string>
     <string name="voice_open_note">Open note</string>
     <string name="voice_audio_file">Audio file</string>
     <string name="voice_add_failed">Couldn\'t add this audio. Try another file.</string>

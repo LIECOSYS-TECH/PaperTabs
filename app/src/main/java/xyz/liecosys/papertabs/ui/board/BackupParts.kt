@@ -169,6 +169,16 @@ internal fun RestoreChoices(preview: BackupPreview, choice: RestoreChoice, isAlo
         style = MaterialTheme.typography.titleSmall,
         color = PaperPalette.PrimaryInk
     )
+    val also = listOfNotNull(
+        pluralStringResource(R.plurals.backup_pictures_inside, preview.pictures, preview.pictures).takeIf { preview.pictures > 0 },
+        stringResource(R.string.backup_has_locked).takeIf { preview.hasLocked },
+        stringResource(R.string.backup_lacks_pictures).takeIf { preview.lacksPictures }
+    )
+    if (also.isNotEmpty()) Text(
+        text = also.joinToString("\n"),
+        style = MaterialTheme.typography.bodySmall,
+        color = PaperPalette.MutedOliveTaupe
+    )
     if (here > 0 || !isAlone) ChoiceRow(
         label = stringResource(R.string.add_missing),
         about = if (here == 0) null else pluralStringResource(R.plurals.already_here, here, here),
@@ -184,6 +194,11 @@ internal fun RestoreChoices(preview: BackupPreview, choice: RestoreChoice, isAlo
             title = stringResource(R.string.also_settings),
             checked = choice.withSettings
         ) { onChange(choice.copy(withSettings = it)) }
+        if (choice.withSettings) Text(
+            text = stringResource(R.string.also_settings_about),
+            style = MaterialTheme.typography.bodySmall,
+            color = PaperPalette.MutedOliveTaupe
+        )
     }
 }
 

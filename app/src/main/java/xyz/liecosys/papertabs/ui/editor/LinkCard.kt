@@ -110,14 +110,17 @@ internal fun noteTyping(spans: List<SmartSpan>, matches: List<FindMatch>, curren
 internal fun Modifier.tapOnSpan(
     spans: List<SmartSpan>,
     layout: () -> TextLayoutResult?,
+    isWriting: () -> Boolean = { false },
     onTap: (SmartSpan) -> Unit
 ): Modifier = composed {
     val current by rememberUpdatedState(spans)
     val currentLayout by rememberUpdatedState(layout)
     val tapped by rememberUpdatedState(onTap)
+    val writing by rememberUpdatedState(isWriting)
     pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (writing()) return@awaitEachGesture
             val shown = currentLayout() ?: return@awaitEachGesture
             val length = shown.layoutInput.text.length
             val hit = current.firstOrNull { span ->

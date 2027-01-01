@@ -93,10 +93,11 @@ internal fun BoardPage.FollowsTheFolder(shown: BoardShown, drawerWidthPx: Float)
 @Composable
 internal fun BoardPage.TakesBackAndKeys(shown: BoardShown) {
     val keyboard = LocalSoftwareKeyboardController.current
-    BackHandler(enabled = isSearchActive || isSelectionMode || activeFolderFilter !is FolderFilter.All) {
+    BackHandler(enabled = isSelectionMode || isSearchActive || isFiltered || activeFolderFilter !is FolderFilter.All) {
         when {
-            isSearchActive -> closeSearch()
             isSelectionMode -> exitSelection()
+            isSearchActive -> closeSearch()
+            isFiltered -> clearFilter()
             else -> activeFolderFilter = FolderFilter.All
         }
     }
@@ -114,7 +115,7 @@ internal fun BoardPage.TakesBackAndKeys(shown: BoardShown) {
         onDispose { if (drag.isCarried) viewModel.cancelDragOrder() }
     }
 
-    KeyShortcuts.ForBoard(
+    KeyShortcuts.ForPage(
         onNewNote = { newNote() },
         onSearch = {
             if (shown.uiState.notes.isNotEmpty() && !isSelectionMode && !isSearchActive) openSearch()

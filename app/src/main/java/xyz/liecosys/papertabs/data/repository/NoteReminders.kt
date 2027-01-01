@@ -26,6 +26,8 @@ import xyz.liecosys.papertabs.reminder.localTime
 import xyz.liecosys.papertabs.reminder.toMillis
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetUpdater
 
+class ZoneTimes(val local: Long, val original: Long)
+
 class ReminderCheck(val at: Long, val worked: Boolean)
 
 class NoteReminders(
@@ -38,6 +40,10 @@ class NoteReminders(
 
     private val _asksAboutZone = MutableStateFlow(false)
     val asksAboutZone: StateFlow<Boolean> = _asksAboutZone.asStateFlow()
+
+    @Volatile
+    var zoneTimes: ZoneTimes? = null
+        private set
 
     suspend fun setByUser(noteId: Long, plan: ReminderPlan?) {
         val before = dao.getNote(noteId) ?: throw NoteGoneException()
@@ -214,7 +220,27 @@ class NoteReminders(
             if (!isAsking) remove(KEY_ZONE_BEFORE)
             if (isAsking && kept.isNotEmpty()) putStringSet(KEY_KEPT_MOMENT, kept) else remove(KEY_KEPT_MOMENT)
         }
+        zoneTimes = if (isAsking) nextTimes(runCatching { ZoneId.of(asked) }.getOrNull(), zone, kept) else null
         _asksAboutZone.value = isAsking
+    }
+
+    private suspend fun nextTimes(before: ZoneId?, zone: ZoneId, kept: Set<String>): ZoneTimes? {
+        if (before == null) return null
+        val now = System.currentTimeMillis()
+        val next = dao.getNotesWithReminder()
+            .filter { it.isMovable(now, kept) }
+            .minByOrNull { it.reminderAt ?: Long.MAX_VALUE } ?: return null
+        val local = next.reminderAt ?: return null
+        val (_, original) = next.inOldZone(before, zone, now) ?: return null
+        return ZoneTimes(local, original).takeIf { local != original }
+    }
+
+    private fun NoteEntity.isMovable(now: Long, kept: Set<String>) =
+        reminderAt != null && reminderAt > now && firstReminder != null && !countsHours && id.toString() !in kept
+
+    private fun NoteEntity.inOldZone(before: ZoneId, zone: ZoneId, now: Long): Pair<LocalDateTime, Long>? {
+        val moved = firstReminder?.sameMomentIn(before, zone) ?: return null
+        return moved to (RepeatRule.next(moved, reminderRepeat, zone, now) ?: moved.toMillis(zone))
     }
 
     suspend fun answerZone(keepLocalTime: Boolean) = withContext(Dispatchers.IO) {
@@ -225,11 +251,8 @@ class NoteReminders(
             val kept = prefs.getStringSet(KEY_KEPT_MOMENT, null).orEmpty()
             if (!keepLocalTime && before != null) {
                 dao.getNotesWithReminder().forEach { note ->
-                    val at = note.reminderAt ?: return@forEach
-                    val first = note.firstReminder ?: return@forEach
-                    if (at <= now || note.countsHours || note.id.toString() in kept) return@forEach
-                    val moved = first.sameMomentIn(before, zone)
-                    val movedAt = RepeatRule.next(moved, note.reminderRepeat, zone, now) ?: moved.toMillis(zone)
+                    if (!note.isMovable(now, kept)) return@forEach
+                    val (moved, movedAt) = note.inOldZone(before, zone, now) ?: return@forEach
                     dao.moveReminder(note.id, movedAt, moved.toString(), zone.id)
                     NoteReminderScheduler.scheduleReminder(context, note.id, movedAt)
                 }

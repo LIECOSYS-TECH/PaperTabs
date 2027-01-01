@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -33,8 +34,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
+import xyz.liecosys.papertabs.data.repository.addLines
 import xyz.liecosys.papertabs.data.repository.createFolder
+import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.createNoteFromQuickCaptureLines
 import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
+import xyz.liecosys.papertabs.data.repository.moveToTrash
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
@@ -79,6 +85,8 @@ class QuickCaptureTest {
         FakeAndroidKeyStore.keys.clear()
     }
 
+    private var sharedFile = TextFile("list.txt", "one\r\ntwo\r\nthree")
+
     private fun model(incoming: Incoming? = null): QuickCaptureViewModel {
         waitForVault(app)
         return stopAtEnd(QuickCaptureViewModel(
@@ -87,7 +95,7 @@ class QuickCaptureTest {
             text = app::getString,
             isVaultReady = { isReady },
             isAppLocked = { isLocked },
-            readFile = { Result.success(TextFile("list.txt", "one\r\ntwo\r\nthree")) },
+            readFile = { Result.success(sharedFile) },
             onSaveFailed = { failures++ },
             onSaved = { savedNotes++ },
             rememberFolder = { AppSettings.quickFolder.set(app, it) }
@@ -113,6 +121,39 @@ class QuickCaptureTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
     }
+
+    @Test
+    fun whatWasSharedGoesIntoANoteThatIsThere() {
+        fun line(text: String) = listOf(QuickCaptureLineInput(text, NoteLineEntity.TYPE_TEXT))
+        offMain {
+            listOf("Shopping" to "Milk", "Trip" to "Passport").forEach { (title, text) ->
+                app.repository.createNoteFromQuickCaptureLines(title, line(text), "#CBE1F5", null)
+            }
+        }
+        val model = model(Incoming(text = "- [ ] Coffee beans\n- [ ] Bread"))
+        waitUntil("text") { model.state.value.lines.size == 2 }
+        show(model)
+        rule.onNodeWithText("Add to a note").performClick()
+        waitUntil("list") {
+            rule.mainClock.advanceTimeBy(100)
+            rule.onAllNodesWithText("Shopping").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.onNodeWithText("Shopping").performClick()
+        waitUntil("added") {
+            offMain { app.repository.getAllNotesOnce() }.any { note ->
+                note.note.title == "Shopping" && note.sortedLines().map { it.text } == listOf("Milk", "Coffee beans", "Bread")
+            }
+        }
+        assertEquals(2, offMain { app.repository.getActiveNoteCountOnce() })
+    }
+
+    @Test
+    fun aNoteInTheTrashTakesNothingFromOutside() {
+        val id = offMain { app.repository.createNewNote().also { app.repository.moveToTrash(it) } }
+        assertFalse(offMain { app.repository.addLines(id, "", listOf(QuickCaptureLineInput("more", NoteLineEntity.TYPE_TEXT))) })
+    }
+
 
     @Test
     fun aNewCardHasTheCursorAndEnterMakesASecondBox() {
@@ -246,6 +287,16 @@ class QuickCaptureTest {
     }
 
     @Test
+    fun aSharedMarkdownFileKeepsItsTitleAndBoxes() {
+        sharedFile = TextFile("list.md", "# Shopping\n\n- [x] Milk\n- [ ] Bread\n")
+        val model = model(Incoming(file = Uri.parse("content://files/list.md")))
+        waitUntil("file") { texts(model) == listOf("Milk", "Bread") }
+        assertEquals("Shopping", model.state.value.title)
+        assertEquals(listOf(true, false), model.state.value.lines.map { it.isChecked })
+        assertTrue(model.state.value.lines.all { it.lineType == NoteLineEntity.TYPE_CHECKBOX })
+    }
+
+    @Test
     fun aSaveThatCannotStartKeepsTheTextOpen() {
         val model = model()
         type(model, "keep me")
@@ -372,5 +423,26 @@ class QuickCaptureTest {
         model.updateTitle((0..xyz.liecosys.papertabs.data.TextLimits.LINES + 1).joinToString("\n") { "$it" })
         assertEquals(listOf("kept"), texts(model))
         assertNotNull(model.state.value.error)
+    }
+
+    @Test
+    fun aSharedListArrivesAsLinesAndPlainTextStaysTogether() {
+        val model = model(Incoming(text = "Shopping\nfor Friday\n\n- milk\n[x] eggs\n1. bread\n2. rice\nThanks"))
+        waitUntil("list") { model.state.value.lines.size == 6 }
+        assertEquals(listOf("Shopping\nfor Friday", "milk", "eggs", "bread", "rice", "Thanks"), texts(model))
+        assertEquals(
+            listOf("TEXT", "BULLET", "CHECKBOX", "NUMBER", "NUMBER", "TEXT").joinToString(),
+            model.state.value.lines.joinToString {
+                when (it.lineType) {
+                    NoteLineEntity.TYPE_TEXT -> "TEXT"
+                    NoteLineEntity.TYPE_BULLET -> "BULLET"
+                    NoteLineEntity.TYPE_CHECKBOX -> "CHECKBOX"
+                    else -> "NUMBER"
+                }
+            }
+        )
+        assertEquals(listOf("eggs"), model.state.value.lines.filter { it.isChecked }.map { it.text })
+        assertEquals(1, sharedLines("one\ntwo\nthree").size)
+        assertEquals(listOf("milk" to false, "eggs" to true), sharedLines("[] milk\n[X] eggs").map { it.text to it.isChecked })
     }
 }

@@ -36,7 +36,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:theme="@style/Theme.PaperTabs.Start"
+            android:theme="@style/Theme.PaperTabs"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:launchMode="singleTop"
@@ -175,6 +175,13 @@
             android:windowSoftInputMode="stateVisible|adjustResize">
             <intent-filter android:label="@string/share_quick_note">
                 <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+            </intent-filter>
+            <intent-filter android:label="@string/share_quick_note">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>

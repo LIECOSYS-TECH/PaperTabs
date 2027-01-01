@@ -28,7 +28,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.reminder.KeptLists
+import xyz.liecosys.papertabs.ui.components.KeyShortcuts
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperMenu
 import xyz.liecosys.papertabs.ui.components.PaperMenuPages
@@ -59,10 +63,26 @@ internal fun BoxScope.LineMenu(page: NotePage, bottom: Dp) = with(page) {
             linesController.menuKey = null
             if (key != null) action(key)
         }
+        val at by remember(fullState) { derivedStateOf { fullState.value.lines.indexOfFirst { it.clientKey == linesController.menuKey } } }
+        val last by remember(fullState) { derivedStateOf { fullState.value.lines.lastIndex } }
+        fun mover(by: Int): (() -> Unit)? = if (at < 0 || at + by !in 0..last) null else {
+            { linesController.menuKey?.let { linesController.move(it, by) } }
+        }
+        val canMoveIn by remember(fullState) {
+            derivedStateOf { fullState.value.lines.isNotEmpty() && linesController.menuKey?.let(linesController::canMoveIn) == true }
+        }
+        val isIndented by remember(fullState) { derivedStateOf { fullState.value.lines.getOrNull(at)?.isIndented == true } }
+        fun indenter(isIn: Boolean): () -> Unit = { withLine { linesController.setIndented(it, isIn) } }
         LineMenuRows(
             lineType = menuType,
             onType = { type -> withLine { linesController.changeType(it, type) } },
-            onDelete = { withLine(linesController::delete) }
+            onDelete = { withLine(linesController::delete) },
+            allRows = linesController.changesAllRows.takeIf { linesController.menuChoice != null },
+            onAllRows = { linesController.changesAllRows = it },
+            onMoveUp = mover(-1),
+            onMoveDown = mover(1),
+            onMoveIn = indenter(true).takeIf { canMoveIn },
+            onMoveOut = indenter(false).takeIf { isIndented }
         )
     }
 }
@@ -72,6 +92,17 @@ internal fun BoxScope.MoreMenu(page: NotePage, clipboard: Clipboard, showsLock: 
     val exports = rememberExports()
     val hasText by remember(fullState) {
         derivedStateOf { fullState.value.let { note -> note.title.isNotBlank() || note.lines.any { !it.isEmpty } } }
+    }
+    val keptLists by KeptLists.kept.collectAsStateWithLifecycle()
+    val hasAppLock by AppSettings.appLockEnabled.collectAsStateWithLifecycle()
+    val isKept = uiState.noteId in keptLists
+    val hasOpenBoxes by remember(fullState) { derivedStateOf { fullState.value.lines.any { it.isChecklist && !it.isChecked && !it.isEmpty } } }
+    val canKeep = hasOpenBoxes && !uiState.isLocked && !hasAppLock
+    KeyShortcuts.ForPage(onNewNote = null) {
+        if (!canUse || !hasText || linesController.viewing != null || viewModel.sketching != null) return@ForPage
+        showMoreMenu = false
+        leaveKeyboard()
+        linesController.find.open()
     }
     PaperMenu(
         isOpen = showMoreMenu && canUse,
@@ -119,6 +150,8 @@ internal fun BoxScope.MoreMenu(page: NotePage, clipboard: Clipboard, showsLock: 
                         share = { showsSharing = true },
                         destruct = choose { showDestructDialog = true },
                         duplicate = choose { duplicate() },
+                        keep = choose(::keepInNotifications).takeIf { canKeep && !isKept },
+                        stopKeeping = choose(::stopKeeping).takeIf { isKept && !hasAppLock },
                         info = choose { showInfoDialog = true },
                         delete = choose {
                             feel(HapticFeedbackType.LongPress)

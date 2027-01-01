@@ -35,7 +35,7 @@ internal suspend fun noteFromPictures(context: Context, repository: NoteReposito
         if (added.isEmpty()) return null to uris.size
         val lines = added.map { QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = it) } +
             QuickCaptureLineInput("", NoteLineEntity.TYPE_TEXT)
-        val id = repository.createNoteFromQuickCaptureLines("", lines, AppSettings.defaultNoteColor.value)
+        val id = repository.createNoteFromQuickCaptureLines("", lines, AppSettings.defaultNoteColor.value, AppSettings.quickFolder.value)
         return id to uris.size - added.size
     } finally {
         repository.saves.end()

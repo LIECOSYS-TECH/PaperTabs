@@ -77,8 +77,25 @@ internal class LineField(text: String) {
     }
 }
 
-class TypedMark(val key: Long, val mark: String, val rest: String, val lineType: String) {
-    fun isStillFresh(line: EditableLine): Boolean = line.clientKey == key && line.lineType == lineType && line.text == rest
+class TypedMark(val key: Long, val text: String, private val rowStart: Int, private val mark: String, val lineType: String) {
+    val rest: String get() = text.substring(rowStart + mark.length).substringBefore('\n')
+    private var made: List<EditableLine> = emptyList()
+
+    internal fun turn(line: EditableLine, newKey: () -> Long): List<EditableLine> {
+        val plain = line.copy(text = text.removeRange(rowStart, rowStart + mark.length))
+        return changeRows(plain, rowStart, rowStart, lineType, newKey).lines.also { made = it }
+    }
+
+    internal fun bringBack(lines: List<EditableLine>): JoinResult? {
+        val at = lines.indexOfFirst { it.clientKey == made.firstOrNull()?.clientKey }
+        if (at == -1 || at + made.size > lines.size) return null
+        val now = lines.subList(at, at + made.size)
+        val isFresh = now.zip(made).all { (a, b) -> a.clientKey == b.clientKey && a.lineType == b.lineType && a.text == b.text }
+        val row = now.firstOrNull { it.clientKey == key }
+        if (!isFresh || row == null) return null
+        val plain = row.copy(text = text, lineType = NoteLineEntity.TYPE_TEXT, isChecked = false)
+        return JoinResult(lines.take(at) + plain + lines.drop(at + made.size), key, rowStart + mark.length)
+    }
 }
 
 private val TYPED_MARKS = mapOf(
@@ -91,10 +108,11 @@ private val TYPED_MARKS = mapOf(
 
 internal fun markJustTyped(line: EditableLine, newText: String, caret: Int): TypedMark? {
     if (line.lineType != NoteLineEntity.TYPE_TEXT || caret !in 1..newText.length || newText.length != line.text.length + 1) return null
-    val mark = newText.take(caret)
+    val rowStart = newText.lastIndexOf('\n', caret - 1) + 1
+    val mark = newText.substring(rowStart, caret)
     val lineType = TYPED_MARKS[mark] ?: return null
     if (newText.removeRange(caret - 1, caret) != line.text) return null
-    return TypedMark(line.clientKey, mark, newText.drop(caret), lineType)
+    return TypedMark(line.clientKey, newText, rowStart, mark, lineType)
 }
 
 internal interface LineEditor {
@@ -106,7 +124,7 @@ internal interface LineEditor {
     fun typeWhileEnterWaits(newText: String, caret: Int, isSettled: Boolean)
     fun backspaceAtLineStart(clientKey: Long, isSettled: Boolean): Boolean
     fun deleteAtLineEnd(clientKey: Long): Boolean
-    fun startList(clientKey: Long, typed: TypedMark)
+    fun startList(clientKey: Long, typed: TypedMark): Boolean
 }
 
 internal fun LineEditor.type(key: Long, field: LineField, next: TextFieldValue): Boolean {
@@ -136,8 +154,7 @@ internal fun LineEditor.type(key: Long, field: LineField, next: TextFieldValue):
     }
     val before = field.value.text
     val mark = markJustTyped(line, typed.text, typed.selection.end).takeIf { typed.selection.collapsed }
-    if (mark != null) {
-        startList(key, mark)
+    if (mark != null && startList(key, mark)) {
         field.place(mark.rest, 0)
         return true
     }

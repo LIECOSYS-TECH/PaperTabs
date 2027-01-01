@@ -30,8 +30,23 @@ class SearchTextTest {
     fun marksSitOnTheRightLettersAfterLongerOnes() {
         assertEquals(listOf("three"), found("\uD83D\uDE00 \uFB01ve \u0130 three", "three"))
         assertEquals(listOf("a", "A", "\u00E4"), found("a-A-\u00E4", "a"))
-        assertTrue("\u6211\u660E\u5929\u53BB\u5317\u4EAC".foldedContains("\u5317\u4EAC"))
-        assertFalse("milk".foldedContains("silk"))
+        assertTrue(("\u5317\u4EAC" in foldForSearch("\u6211\u660E\u5929\u53BB\u5317\u4EAC").folded))
+        assertFalse(("silk" in foldForSearch("milk").folded))
+    }
+
+    @Test
+    fun everyScriptKeepsItsVowelsAndDigitsAreTheSameEverywhere() {
+        fun fold(text: String) = foldForSearch(text).folded
+        assertFalse(fold("\u0915\u0932") == fold("\u0915\u0941\u0932"))
+        assertFalse(fold("\u0995\u09B2") == fold("\u0995\u09C1\u09B2"))
+        assertEquals(fold("\u091C\u0930\u093E"), fold("\u095B\u0930\u093E"))
+        assertTrue(fold("\uD55C") in fold("\uB300\uD55C\uBBFC\uAD6D"))
+        assertFalse(fold("\uD638") in fold("\uD55C\uAD6D"))
+        assertEquals("0300123", fold("\u06F0\u06F3\u06F0\u06F0\u06F1\u06F2\u06F3"))
+        assertEquals("2027", fold("\u0968\u0966\u0968\u096D"))
+        assertEquals("2027", fold("\u09E8\u09E6\u09E8\u09ED"))
+        assertEquals(listOf(0..3), foldForSearch("\u0662\u0660\u0662\u0667").ranges("2027"))
+        assertEquals("cafe", fold("Caf\u00E9"))
     }
 
     @Test
@@ -44,5 +59,14 @@ class SearchTextTest {
         assertEquals("Shopping (copy 4)", copy("Shopping (copy 2)"))
         assertEquals("Plan (draft) (copy)", copy("Plan (draft)"))
         assertEquals(TextLimits.TITLE, nextCopyTitle("x".repeat(TextLimits.TITLE), emptySet(), "copy").length)
+    }
+
+    @Test
+    fun everyWordIsMarkedAndOverlapsAreJoined() {
+        val text = foldForSearch("Book the Caf\u00E9 booking")
+        val words = searchWords("  book  CAFE book ing ")
+        assertEquals(listOf("book", "cafe", "ing"), words)
+        assertEquals(listOf(0..3, 9..12, 14..20), text.ranges(words))
+        assertEquals(emptyList<String>(), searchWords("   "))
     }
 }

@@ -363,7 +363,7 @@ private fun CropPage(
             )
             PaperRoundButton(PaperIcons.MorphUndoArrow, stringResource(R.string.undo_crop), {
                 working = working.copy(left = 0f, top = 0f, right = 1f, bottom = 1f)
-            }, tint = Ink, well = Well)
+            }, enabled = working.left != 0f || working.top != 0f || working.right != 1f || working.bottom != 1f, tint = Ink, well = Well)
         }
     }
 }

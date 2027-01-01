@@ -9,20 +9,27 @@ private const val STEP = 256
 private const val FIELD = '\u001F'
 private const val PART = '\u001E'
 private const val NOTHING = "-"
-private const val TYPES = "TCBNP"
+private const val TYPES = "TCBNPH"
 private val TypeNames = listOf(
     NoteLineEntity.TYPE_TEXT,
     NoteLineEntity.TYPE_CHECKBOX,
     NoteLineEntity.TYPE_BULLET,
     NoteLineEntity.TYPE_NUMBER,
-    NoteLineEntity.TYPE_PICTURE
+    NoteLineEntity.TYPE_PICTURE,
+    NoteLineEntity.TYPE_HEADING
 )
 
-internal data class LineDetail(val id: Long, val type: String, val isChecklist: Boolean, val isChecked: Boolean)
+internal data class LineDetail(
+    val id: Long,
+    val type: String,
+    val isChecklist: Boolean,
+    val isChecked: Boolean,
+    val isIndented: Boolean = false
+)
 
 internal data class NoteDetails(val note: NoteEntity, val lines: List<LineDetail>, val isDamaged: Boolean = false)
 
-internal fun NoteLineEntity.detail(id: Long = this.id) = LineDetail(id, lineType, isChecklist, isChecked)
+internal fun NoteLineEntity.detail(id: Long = this.id) = LineDetail(id, lineType, isChecklist, isChecked, isIndented)
 
 internal object DetailCodec {
     val types: List<String> get() = TypeNames
@@ -52,7 +59,7 @@ internal object DetailCodec {
         fields.forEach { text.append(FIELD).append(it.field()) }
         text.append(PART)
         lines.forEach { line ->
-            val marks = (if (line.isChecklist) 1 else 0) + (if (line.isChecked) 2 else 0)
+            val marks = (if (line.isChecklist) 1 else 0) + (if (line.isChecked) 2 else 0) + (if (line.isIndented) 4 else 0)
             text.append(line.id).append(TYPES[TypeNames.indexOf(line.type).coerceAtLeast(0)]).append(marks)
         }
         return pad(text.toString())
@@ -97,7 +104,7 @@ internal object DetailCodec {
                 continue
             }
             val marks = text[at++] - '0'
-            lines += LineDetail(id, TypeNames[TYPES.indexOf(char)], marks and 1 != 0, marks and 2 != 0)
+            lines += LineDetail(id, TypeNames[TYPES.indexOf(char)], marks and 1 != 0, marks and 2 != 0, marks and 4 != 0)
             id = 0L
         }
         return lines

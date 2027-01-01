@@ -61,11 +61,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.local.FolderEntity
+import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.repository.observeAllFolders
+import xyz.liecosys.papertabs.data.searchWords
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.settings.ThemeMode
+import xyz.liecosys.papertabs.ui.board.folderRows
+import xyz.liecosys.papertabs.ui.board.isFoundBy
+import xyz.liecosys.papertabs.ui.board.nameAmong
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperButton
 import xyz.liecosys.papertabs.ui.components.PaperChip
@@ -137,7 +147,7 @@ class PaperNoteWidgetConfigActivity : FragmentActivity() {
                     WidgetSetup(
                         appWidgetId = appWidgetId,
                         isBoard = isBoard,
-                        onSave = { noteId, alpha, theme ->
+                        onSave = { noteId, alpha, theme, folderId ->
                             if (!isBoard) {
                                 val isShown = isAppLocked && session.verified && noteId > 0L
                                 PaperNoteWidgetPrefs.setShownWithAppLock(this, appWidgetId, isShown)
@@ -145,6 +155,7 @@ class PaperNoteWidgetConfigActivity : FragmentActivity() {
                             }
                             PaperNoteWidgetPrefs.setWidgetAlpha(this, appWidgetId, alpha)
                             PaperNoteWidgetPrefs.setWidgetTheme(this, appWidgetId, theme)
+                            if (isBoard) PaperNoteWidgetPrefs.setFolderId(this, appWidgetId, folderId)
                             scope.launch {
                                 PaperNoteWidgetUpdater.updateWidget(this@PaperNoteWidgetConfigActivity, appWidgetId, isBoard)
                                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
@@ -201,14 +212,19 @@ private fun WidgetSetupLocked(activity: FragmentActivity, onVerified: () -> Unit
 internal fun WidgetSetup(
     appWidgetId: Int,
     isBoard: Boolean,
-    onSave: (noteId: Long, alpha: Float, theme: ThemeMode) -> Unit,
-    load: suspend (Context) -> List<BoardRow> = ::loadWidgetChoices
+    onSave: (noteId: Long, alpha: Float, theme: ThemeMode, folderId: Long?) -> Unit,
+    load: suspend (Context) -> List<BoardRow> = ::loadWidgetChoices,
+    folders: Flow<List<FolderEntity>>? = null
 ) {
     val context = LocalContext.current
     var alpha by rememberSaveable { mutableFloatStateOf(PaperNoteWidgetPrefs.getWidgetAlpha(context, appWidgetId)) }
     var theme by rememberSaveable { mutableStateOf(PaperNoteWidgetPrefs.getWidgetTheme(context, appWidgetId)) }
     val before = remember { PaperNoteWidgetPrefs.getSelectedNoteId(context, appWidgetId) }
     var chosen by rememberSaveable { mutableLongStateOf(before) }
+    var folderId by rememberSaveable { mutableStateOf(PaperNoteWidgetPrefs.getFolderId(context, appWidgetId)) }
+    val folders by remember {
+        folders ?: if (isBoard) (context.applicationContext as PaperTabsApp).repository.observeAllFolders() else flowOf(emptyList())
+    }.collectAsStateWithLifecycle(emptyList())
     var query by remember { mutableStateOf("") }
     val notes by produceState<List<BoardRow>?>(if (isBoard) emptyList() else null) {
         if (!isBoard) {
@@ -218,9 +234,10 @@ internal fun WidgetSetup(
         }
     }
     val shown by animateFloatAsState(if (notes != null) 1f else 0f, PaperMotion.fade(), label = "loaded")
+    val words = searchWords(query)
+    val voiceWord = stringResource(R.string.voice_note)
     val found = notes.orEmpty().filter { row ->
-        query.isBlank() || row.note.title.contains(query.trim(), ignoreCase = true) ||
-            row.line?.text.orEmpty().contains(query.trim(), ignoreCase = true)
+        words.isEmpty() || NoteWithLines(row.note, listOfNotNull(row.line) + row.rest).isFoundBy(words, hideLockedTitles = true, voiceWord)
     }
 
     Column(
@@ -244,6 +261,7 @@ internal fun WidgetSetup(
                 )
             }
             item { WidgetLookPreview(notes?.firstOrNull { it.note.id == chosen }, isBoard, alpha, theme) }
+            if (isBoard && folders.isNotEmpty()) item { FolderBox(folders, folderId) { folderId = it } }
             item { OpacityBox(alpha) { alpha = it } }
             item { ThemeBox(theme) { theme = it } }
             if (!isBoard) {
@@ -266,7 +284,7 @@ internal fun WidgetSetup(
                 item { WidgetHint(notes.orEmpty().isNotEmpty(), found.isNotEmpty()) }
             }
         }
-        PaperButton(primary = true, onClick = { onSave(chosen, alpha, theme) }, modifier = Modifier.fillMaxWidth()) {
+        PaperButton(primary = true, onClick = { onSave(chosen, alpha, theme, folderId) }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.save))
         }
     }
@@ -296,7 +314,7 @@ private fun WidgetLookPreview(row: BoardRow?, isBoard: Boolean, alpha: Float, th
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = row?.line?.text ?: stringResource(R.string.preview_fruit),
+                        text = if (row == null) stringResource(R.string.preview_fruit) else row.line?.text.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = ink.quiet,
                         maxLines = 1,
@@ -319,6 +337,17 @@ private fun SetupBox(content: @Composable ColumnScope.() -> Unit) {
             .padding(horizontal = 14.dp, vertical = 10.dp),
         content = content
     )
+}
+
+@Composable
+private fun FolderBox(folders: List<FolderEntity>, chosen: Long?, onChoose: (Long?) -> Unit) = SetupBox {
+    val shown = chosen?.takeIf { id -> folders.any { it.id == id } }
+    Text(stringResource(R.string.widget_setup_shows), style = MaterialTheme.typography.bodyMedium, color = PaperPalette.PrimaryInk)
+    Spacer(modifier = Modifier.height(8.dp))
+    PaperChips {
+        PaperChip(stringResource(R.string.widget_setup_all), shown == null, { onChoose(null) })
+        folderRows(folders).forEach { row -> PaperChip(row.folder.nameAmong(folders), shown == row.folder.id, { onChoose(row.folder.id) }) }
+    }
 }
 
 @Composable

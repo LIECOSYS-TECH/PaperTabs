@@ -95,6 +95,35 @@ internal class VoiceFile(private val store: PictureStore, private val blob: Stri
         return copied
     }
 
+    fun copyParts(other: VoiceFile, parts: List<LongRange>): Long {
+        var copied = 0L
+        FileOutputStream(other.file).use { out ->
+            val target = DataOutputStream(out.buffered())
+            val waiting = ArrayList<ByteArray>()
+            var index = 0
+            fun write(all: Boolean) {
+                while (waiting.size >= CHUNK_FRAMES || (all && waiting.isNotEmpty())) {
+                    val frames = waiting.subList(0, minOf(CHUNK_FRAMES, waiting.size))
+                    other.write(target, frames, index++)
+                    copied += frames.size
+                    frames.clear()
+                }
+            }
+            val chunks = chunks()
+            for (part in parts) for (chunk in chunks) {
+                val from = maxOf(part.first, chunk.firstFrame) - chunk.firstFrame
+                val to = minOf(part.last, chunk.firstFrame + chunk.frames) - chunk.firstFrame
+                if (from >= to) continue
+                waiting += read(chunk).subList(from.toInt(), to.toInt())
+                write(all = false)
+            }
+            write(all = true)
+            target.flush()
+            out.fd.sync()
+        }
+        return copied
+    }
+
     fun frameCount(): Long = chunks().sumOf { it.frames.toLong() }
 
     fun length(): Long = file.length()

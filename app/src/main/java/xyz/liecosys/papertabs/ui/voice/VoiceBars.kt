@@ -2,7 +2,10 @@
 package xyz.liecosys.papertabs.ui.voice
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -44,20 +47,53 @@ import xyz.liecosys.papertabs.ui.components.PaperRoundButton
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.leaveAppOnce
+import xyz.liecosys.papertabs.ui.components.openAppSettings
 import xyz.liecosys.papertabs.ui.components.paperBarSurface
 import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
+
+private const val NOBODY_ANSWERS_WITHIN_MS = 1_000L
+
+private fun mayAskAgain(context: Context): Boolean =
+    (context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) ?: true
+
+internal class MicrophoneAsked {
+    private var couldAsk = false
+    private var at = 0L
+
+    fun start(couldAsk: Boolean) {
+        this.couldAsk = couldAsk
+        at = SystemClock.elapsedRealtime()
+    }
+
+    fun isFinal(canAsk: Boolean): Boolean =
+        !canAsk && (couldAsk || SystemClock.elapsedRealtime() - at < NOBODY_ANSWERS_WITHIN_MS)
+}
 
 @Composable
 internal fun rememberMicrophone(): (() -> Unit) -> Unit {
     val context = LocalContext.current
     val waiting = remember { arrayOfNulls<() -> Unit>(1) }
     val denied = stringResource(R.string.voice_no_microphone)
+    val openSettings = stringResource(R.string.open_settings)
+    val asked = remember { MicrophoneAsked() }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val then = waiting[0]
         waiting[0] = null
-        if (granted) then?.invoke() else PaperSonarController.show(denied, tone = SonarTone.DESTRUCTIVE)
+        val isFinal = !granted && asked.isFinal(mayAskAgain(context))
+        when {
+            granted -> then?.invoke()
+            isFinal -> PaperSonarController.show(
+                denied,
+                tone = SonarTone.DESTRUCTIVE,
+                actionLabel = openSettings,
+                onAction = {
+                    openAppSettings(context)
+                }
+            )
+            else -> PaperSonarController.show(denied, tone = SonarTone.DESTRUCTIVE)
+        }
     }
     return remember(ask) {
         { then ->
@@ -66,6 +102,7 @@ internal fun rememberMicrophone(): (() -> Unit) -> Unit {
             } else {
                 waiting[0] = then
                 leaveAppOnce {
+                    asked.start(mayAskAgain(context))
                     AppLockSession.beginBriefExit()
                     ask.launch(Manifest.permission.RECORD_AUDIO)
                 }
@@ -75,7 +112,13 @@ internal fun rememberMicrophone(): (() -> Unit) -> Unit {
 }
 
 @Composable
-internal fun RecorderBar(recording: Recording, onDiscard: () -> Unit, modifier: Modifier = Modifier) {
+internal fun RecorderBar(
+    recording: Recording,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+    canUndo: Boolean = false,
+    onUndo: () -> Unit = {}
+) {
     Row(
         modifier = modifier
             .widthIn(max = 480.dp)
@@ -87,6 +130,7 @@ internal fun RecorderBar(recording: Recording, onDiscard: () -> Unit, modifier: 
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         PaperRoundButton(PaperIcons.MorphTrashIdle, stringResource(R.string.voice_discard), onDiscard)
+        PaperRoundButton(PaperIcons.MorphUndoArrow, stringResource(R.string.undo), onUndo, enabled = canUndo)
         PlayButton(
             isPlaying = !recording.isPaused,
             description = stringResource(if (recording.isPaused) R.string.voice_resume else R.string.voice_pause),
@@ -151,6 +195,11 @@ internal fun VoicePill(playing: Playing?, recording: Recording?, onOpen: (Long) 
                 stringResource(R.string.voice_stop),
                 VoiceRecorder::stop,
                 outer = Modifier.padding(start = 4.dp)
+            )
+            PlayButton(
+                isPlaying = !recording.isPaused,
+                description = stringResource(if (recording.isPaused) R.string.voice_resume else R.string.voice_pause),
+                onClick = { if (recording.isPaused) VoiceRecorder.resume() else VoiceRecorder.pause() }
             )
             LiveWave(recording.levels, recording.elapsedMs, Modifier.weight(1f).height(24.dp))
             VoiceTime(recording.elapsedMs, MaterialTheme.typography.labelLarge.copy(color = PaperPalette.PrimaryInk))

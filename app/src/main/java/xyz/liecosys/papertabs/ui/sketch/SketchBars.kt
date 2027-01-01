@@ -72,6 +72,12 @@ private val InkColors = listOf(
 
 internal enum class Panel { Color, Fill, Line, Order, Strength }
 
+private fun nameSeen(seen: Int, name: Int) = when (seen or 0xFF000000.toInt()) {
+    BLACK_INK -> R.string.ink_black
+    WHITE_INK -> R.string.ink_white
+    else -> name
+}
+
 private fun dashIcon(dash: Dash) = when (dash) {
     Dash.Solid -> PaperIcons.MorphLineSolid
     Dash.Dashed -> PaperIcons.MorphLineDashed
@@ -143,7 +149,7 @@ internal fun InkRow(
             ColorDot(
                 shown,
                 chosen == color,
-                ring(color).paperSelected(chosen == color, stringResource(name)),
+                ring(color).paperSelected(chosen == color, stringResource(nameSeen(seen(color), name))),
                 tick = tickOn(shown)
             ) { onChoose(color) }
         }

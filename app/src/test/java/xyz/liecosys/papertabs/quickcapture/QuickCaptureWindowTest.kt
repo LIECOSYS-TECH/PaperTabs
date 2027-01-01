@@ -97,4 +97,18 @@ class QuickCaptureWindowTest {
         waitUntil("the draft is kept") { offMain { app.repository.drafts.latest(null) }?.draft?.title == "Half a thought" }
         window.destroy()
     }
+
+    @Test
+    fun textPickedInAnotherAppBecomesANewNote() {
+        val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain").setPackage(app.packageName)
+        assertEquals(
+            listOf(QuickCaptureActivity::class.java.name),
+            app.packageManager.queryIntentActivities(intent, 0).map { it.activityInfo.name }
+        )
+        intent.setClass(app, QuickCaptureActivity::class.java).putExtra(Intent.EXTRA_PROCESS_TEXT, "call the bank")
+        val window = Robolectric.buildActivity(QuickCaptureActivity::class.java, intent).setup()
+        val model = ViewModelProvider(window.get())[QuickCaptureViewModel::class.java]
+        waitUntil("the text is there") { model.state.value.lines.map { it.text } == listOf("call the bank") }
+        window.destroy()
+    }
 }

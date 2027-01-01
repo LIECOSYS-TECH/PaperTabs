@@ -28,10 +28,8 @@ object DestructWarning {
             note.isLocked && AppSettings.hideLockedTitles.value -> context.getString(R.string.private_note)
             note.isLocked -> context.getString(R.string.destruct_notice_locked)
             AppSettings.appLockEnabled.value -> context.getString(R.string.destruct_notice_any)
-            else -> context.getString(
-                R.string.destruct_notice_named,
-                note.title.trim().ifEmpty { context.getString(R.string.app_name) }
-            )
+            note.title.isBlank() -> context.getString(R.string.destruct_notice_untitled)
+            else -> context.getString(R.string.destruct_notice_named, note.title.trim())
         }
         val isOpen = OpenNote.isOnScreen(note.id)
         val publicVersion = builder(context)

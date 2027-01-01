@@ -211,7 +211,7 @@ class SaveNoteTest {
         val id = offMain { app.repository.createNewNote() }
         save(id, List(2) { NoteLineEntity(noteId = id, text = "item $it", isChecklist = true, lineType = NoteLineEntity.TYPE_CHECKBOX) })
         val known = read(id)
-        offMain { app.repository.setWidgetLineChecked(id, known[0].id, true) }
+        offMain { app.repository.setLineChecked(id, known[0].id, true) }
         offMain { app.repository.saveNote(id, "Title", color, listOf(known[0], known[1].copy(isChecked = true)), seen = seen(known)) }
         assertEquals(listOf(true, true), read(id).map { it.isChecked })
     }

@@ -8,16 +8,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 
 internal object KeyShortcuts {
-    private class Board(val newNote: () -> Unit, val search: () -> Unit)
+    private class Page(val newNote: (() -> Unit)?, val search: () -> Unit)
 
-    private var board: Board? = null
+    private val pages = mutableListOf<Page>()
 
     fun press(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 || !event.hasModifiers(KeyEvent.META_CTRL_ON)) return false
         if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) return PaperSheetRegistry.pressMain()
-        val shown = board?.takeUnless { PaperSheetRegistry.hasOpenSheet() } ?: return false
+        val shown = pages.lastOrNull()?.takeUnless { PaperSheetRegistry.hasOpenSheet() } ?: return false
         when (event.keyCode) {
-            KeyEvent.KEYCODE_N -> shown.newNote()
+            KeyEvent.KEYCODE_N -> (pages.lastOrNull { it.newNote != null }?.newNote ?: return false)()
             KeyEvent.KEYCODE_F -> shown.search()
             else -> return false
         }
@@ -25,13 +25,13 @@ internal object KeyShortcuts {
     }
 
     @Composable
-    fun ForBoard(onNewNote: () -> Unit, onSearch: () -> Unit) {
+    fun ForPage(onNewNote: (() -> Unit)?, onSearch: () -> Unit) {
         val newNote by rememberUpdatedState(onNewNote)
         val search by rememberUpdatedState(onSearch)
         DisposableEffect(Unit) {
-            val mine = Board({ newNote() }, { search() })
-            board = mine
-            onDispose { if (board === mine) board = null }
+            val mine = Page(onNewNote?.let { { newNote?.invoke() } }, { search() })
+            pages += mine
+            onDispose { pages -= mine }
         }
     }
 }

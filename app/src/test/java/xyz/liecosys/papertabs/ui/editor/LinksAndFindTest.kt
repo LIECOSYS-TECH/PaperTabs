@@ -75,7 +75,7 @@ class LinksAndFindTest {
         FakeAndroidKeyStore.keys.clear()
     }
 
-    private fun open(vararg texts: String, onBack: () -> Unit = {}) {
+    private fun open(vararg texts: String, words: String? = null, onBack: () -> Unit = {}) {
         val id = offMain {
             app.repository.createNewNote().also { id ->
                 app.repository.saveNote(
@@ -87,6 +87,7 @@ class LinksAndFindTest {
             }
         }
         viewModel = stopAtEnd(NoteEditorViewModel(id, app.repository))
+        viewModel.wordsToFind = words
         waitUntil("loaded") { viewModel.uiState.value.isLoaded }
         rule.setContent {
             PaperTabsTheme { PaperSheetProvider { NoteEditorScreen(viewModel, onBack, {}, {}, {}) } }
@@ -181,5 +182,32 @@ class LinksAndFindTest {
         press("Close find")
         rule.onNodeWithText("3 of 3").assertDoesNotExist()
         rule.onNodeWithContentDescription("More options").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTapOnALinkWhileWritingMovesTheCursor() {
+        open("liecosys.com is the site")
+        tap("liecosys.com is the site", 400f)
+        field("liecosys.com is the site").assertIsFocused()
+        tap("liecosys.com is the site", 20f)
+        rule.onNodeWithText("Open").assertDoesNotExist()
+        val cursor = field("liecosys.com is the site").fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+        assertEquals(true, cursor.end < 12)
+    }
+
+    @Test
+    fun aNoteOpenedFromTheSearchShowsTheFirstHit() {
+        var left = 0
+        open(*(List(60) { "hay $it" } + "Book the train").toTypedArray(), words = "train", onBack = { left++ })
+        waitUntil("the hit", runTimers = true) {
+            rule.waitForIdle()
+            rule.onAllNodesWithText("1 of 1").fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodesWithText("Book the train").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Book the train").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodes(isFocused() and hasSetTextAction()).fetchSemanticsNodes().size)
+        press("Close find")
+        rule.onNodeWithText("1 of 1").assertDoesNotExist()
+        assertEquals(0, left)
     }
 }

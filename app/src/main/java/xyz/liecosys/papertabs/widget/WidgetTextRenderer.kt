@@ -43,7 +43,13 @@ internal data class TextLook(
     val isCentered: Boolean = false
 )
 
-internal class TextPicture(val bitmap: Bitmap, val shown: String, private val color: Color, density: Float) {
+internal class TextPicture(
+    val bitmap: Bitmap,
+    val shown: String,
+    private val color: Color,
+    density: Float,
+    val isFromRight: Boolean = false
+) {
     val heightDp = bitmap.height / density
     val tint: ColorFilter?
         get() = if (bitmap.config == Bitmap.Config.ALPHA_8) ColorFilter.tint(ColorProvider(color)) else null
@@ -112,7 +118,8 @@ object WidgetTextRenderer {
             translate(-left + 1f, 2f)
             layout.draw(this)
         }
-        return TextPicture(bitmap, shownText(text, layout), look.color, density)
+        val isFromRight = layout.lineCount > 0 && layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
+        return TextPicture(bitmap, shownText(text, layout), look.color, density, isFromRight)
     }
 
     private fun shownText(text: String, layout: StaticLayout): String {

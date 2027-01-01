@@ -35,6 +35,9 @@ object FirstStart {
     private const val KEY_BACKUP_REMINDER = "backup_reminder"
     private const val KEY_BACKUP_ASKED_AT = "backup_asked_at"
     private const val KEY_OFFERS_WIDGET = "offers_widget"
+    private const val KEY_OFFERS_TILE = "offers_tile"
+    private const val KEY_OLD_VERSION_TOLD = "old_version_told"
+    private const val OLD_AFTER_DAYS = 90
     private const val DAY_MS = 86_400_000L
     private const val FIRST_NOTES = 5
     private const val FIRST_DAYS = 3
@@ -48,8 +51,14 @@ object FirstStart {
     private val _offersWidget = MutableStateFlow(false)
     val offersWidget: StateFlow<Boolean> = _offersWidget.asStateFlow()
 
+    private val _offersTile = MutableStateFlow(false)
+    val offersTile: StateFlow<Boolean> = _offersTile.asStateFlow()
+
     private val _backupAskedAt = MutableStateFlow(0L)
     val backupAskedAt: StateFlow<Long> = _backupAskedAt.asStateFlow()
+
+    private val _toldOldVersion = MutableStateFlow(0L)
+    val toldOldVersion: StateFlow<Long> = _toldOldVersion.asStateFlow()
 
     private var startedAt = 0L
 
@@ -70,8 +79,7 @@ object FirstStart {
     }
 
     private suspend fun isNewHere(context: Context, repository: NoteRepository, prefs: SharedPreferences): Boolean {
-        val wasUpdated = context.packageManager.getPackageInfo(context.packageName, 0).run { lastUpdateTime > firstInstallTime }
-        val wasUsed = wasUpdated || prefs.contains(KEY_OLD_QUESTION) || BackupRecord.lastAt(context) != null || AppSettings.isCustom
+        val wasUsed = AppSettings.wasUpdated(context) || prefs.contains(KEY_OLD_QUESTION) || BackupRecord.lastAt(context) != null || AppSettings.isCustom
         return !wasUsed && repository.isEmpty()
     }
 
@@ -79,17 +87,32 @@ object FirstStart {
         _backupReminder.value = BackupReminder.fromKey(prefs.getString(KEY_BACKUP_REMINDER, null))
         _backupAskedAt.value = prefs.getLong(KEY_BACKUP_ASKED_AT, 0L)
         _offersWidget.value = prefs.getBoolean(KEY_OFFERS_WIDGET, false)
+        _offersTile.value = prefs.getBoolean(KEY_OFFERS_TILE, false)
+        _toldOldVersion.value = prefs.getLong(KEY_OLD_VERSION_TOLD, 0L)
         startedAt = prefs.getLong(KEY_STARTED_AT, 0L)
+    }
+
+    fun isVersionOld(builtOnDay: Long, now: Long): Boolean =
+        builtOnDay > 0L && builtOnDay != _toldOldVersion.value && now / DAY_MS - builtOnDay > OLD_AFTER_DAYS
+
+    fun toldOldVersion(context: Context, builtOnDay: Long) {
+        prefs(context).edit().putLong(KEY_OLD_VERSION_TOLD, builtOnDay).apply()
+        _toldOldVersion.value = builtOnDay
     }
 
     fun showAgain() {
         _intro.value = Intro.Again
     }
 
-    fun finish(context: Context, reminder: BackupReminder) {
+    fun finish(context: Context, reminder: BackupReminder, isSkipped: Boolean = false) {
         if (_intro.value == Intro.First) {
-            prefs(context).edit().putInt(KEY_INTRO, INTRO_VERSION).putBoolean(KEY_OFFERS_WIDGET, true).commit()
+            prefs(context).edit()
+                .putInt(KEY_INTRO, INTRO_VERSION)
+                .putBoolean(KEY_OFFERS_WIDGET, true)
+                .putBoolean(KEY_OFFERS_TILE, isSkipped)
+                .commit()
             _offersWidget.value = true
+            _offersTile.value = isSkipped
         }
         setBackupReminder(context, reminder)
         _intro.value = Intro.Hidden
@@ -113,6 +136,11 @@ object FirstStart {
     fun widgetOffered(context: Context) {
         prefs(context).edit().putBoolean(KEY_OFFERS_WIDGET, false).apply()
         _offersWidget.value = false
+    }
+
+    fun tileOffered(context: Context) {
+        prefs(context).edit().putBoolean(KEY_OFFERS_TILE, false).apply()
+        _offersTile.value = false
     }
 
     fun isBackupDue(context: Context, notes: Int, now: Long): Boolean =

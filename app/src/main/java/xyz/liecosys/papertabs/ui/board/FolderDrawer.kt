@@ -95,6 +95,7 @@ fun FolderDrawer(
     onDeleteFolder: (folderId: Long, notesGo: NotesGo) -> Unit,
     onOpenReminders: () -> Unit,
     onOpenTrash: () -> Unit,
+    onBackUp: () -> Unit,
     onImportTextOrMarkdown: () -> Unit,
     onOpenDrawing: () -> Unit,
     onExportMarkdownZip: () -> Unit,
@@ -179,7 +180,7 @@ fun FolderDrawer(
             color = PaperPalette.CardBorder
         )
 
-        DrawerFiles(onImportTextOrMarkdown, onOpenDrawing, onExportMarkdownZip)
+        DrawerFiles(onBackUp, onImportTextOrMarkdown, onOpenDrawing, onExportMarkdownZip)
     }
 
     if (showCreateDialog) {

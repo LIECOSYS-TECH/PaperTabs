@@ -14,8 +14,12 @@ data class EditableLine(
     val lineType: String = NoteLineEntity.TYPE_TEXT,
     val isChecked: Boolean = false,
     val uuid: String? = null,
-    val picture: String? = null
+    val picture: String? = null,
+    val isIndented: Boolean = false
 ) {
+    val isHeading: Boolean
+        get() = lineType == NoteLineEntity.TYPE_HEADING
+
     val isPicture: Boolean
         get() = picture != null
 
@@ -45,7 +49,8 @@ internal data class PersistedLineSnapshot(
     val text: String,
     val lineType: String,
     val isChecked: Boolean,
-    val picture: String? = null
+    val picture: String? = null,
+    val isIndented: Boolean = false
 )
 
 internal data class PersistedContentSnapshot(

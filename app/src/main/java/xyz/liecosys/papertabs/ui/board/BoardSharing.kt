@@ -27,7 +27,8 @@ fun MainBoardViewModel.exportMarkdown(
     uri: Uri,
     withLocked: Boolean,
     withPictures: Boolean = false,
-    format: SketchFormat = SketchFormat.Png
+    format: SketchFormat = SketchFormat.Png,
+    only: Set<Long>? = null
 ) {
     val app = context.applicationContext
     BackupWork.start(app, uri) {
@@ -36,7 +37,7 @@ fun MainBoardViewModel.exportMarkdown(
         try {
             val result = withContext(Dispatchers.IO) {
                 val out = app.contentResolver.openOutputStream(uri, "wt") ?: error("no stream")
-                writeMarkdownZip(repository, out, withLocked, withPictures, format) { done, total ->
+                writeMarkdownZip(repository, out, withLocked, withPictures, format, only) { done, total ->
                     progress.show(text(R.string.exporting_notes, done, total))
                 }
             }

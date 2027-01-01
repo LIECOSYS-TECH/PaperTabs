@@ -44,10 +44,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.MorphIcon
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.Text
@@ -166,14 +168,26 @@ private fun LazyStaggeredGridItemScope.Card(page: BoardPage, shown: BoardShown, 
             label = "dragScale"
         )
 
+        val ticksOnBoard by AppSettings.ticksOnBoard.collectAsStateWithLifecycle()
         val canDrag = !isSelectionMode && shown.canArrange
-        val dragHandle = if (!isSelectionMode) {
-            drag.handleFor(noteId, { trashDropped(noteId) }) {
+        val dragHandle = if (!isSelectionMode || isSelected) {
+            drag.handleFor(
+                noteId = noteId,
+                asksFirst = isSelected || noteWithLines.note.isLocked,
+                onBinned = { if (isSelected) selectedDropped() else trashDropped(noteId) }
+            ) {
+                showsColors = false
                 feel(HapticFeedbackType.LongPress)
             }
         } else {
             null
         }
+        val carried = if (isSelected && drag.isCarried) selectedIds.size else 1
+        val stepBack by animateFloatAsState(
+            targetValue = if (carried > 1 && !isDragging) 0.4f else 1f,
+            animationSpec = PaperMotion.fade(),
+            label = "stepBack"
+        )
 
         Box(
             modifier = Modifier
@@ -191,6 +205,7 @@ private fun LazyStaggeredGridItemScope.Card(page: BoardPage, shown: BoardShown, 
                 noteWithLines = noteWithLines,
                 isDragging = (isDragging && drag.isCarried) || drag.heldId == noteId,
                 isSelected = isSelected,
+                carried = carried,
                 searchQuery = if (isSearchActive) shown.searchQuery.trim() else "",
                 dragHandle = dragHandle,
                 isSelecting = isSelectionMode,
@@ -200,9 +215,16 @@ private fun LazyStaggeredGridItemScope.Card(page: BoardPage, shown: BoardShown, 
                 ignoreLongPress = { drag.heldId == noteId || drag.noteId == noteId },
                 onLongClick = { hold(noteId) },
                 onClick = { tap(noteWithLines.note) },
+                onTick = if (!ticksOnBoard || isSelectionMode) null else {
+                    { line ->
+                        feel.toggle(!line.isChecked)
+                        viewModel.tick(noteId, line.id, !line.isChecked)
+                    }
+                },
                 modifier = Modifier.foldable(noteId, isSelected).unfolding(noteId in broughtBack).graphicsLayer {
                     scaleX = dragScale
                     scaleY = dragScale
+                    alpha = stepBack
                     drag.offsetOf(noteId).let {
                         translationX = it.x
                         translationY = it.y

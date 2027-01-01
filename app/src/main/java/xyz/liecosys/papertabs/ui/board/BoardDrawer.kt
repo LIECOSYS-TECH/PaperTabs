@@ -55,6 +55,10 @@ internal fun BoardPage.Drawer(shown: BoardShown, isWideScreen: Boolean, files: B
             showRemindersDialog = true
         },
         onOpenTrash = exits.onOpenTrash,
+        onBackUp = {
+            closeDrawer()
+            exits.onBackUp()
+        },
         onImportTextOrMarkdown = {
             closeDrawer()
             leaveAppOnce {

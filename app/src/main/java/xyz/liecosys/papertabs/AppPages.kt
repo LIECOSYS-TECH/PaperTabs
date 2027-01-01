@@ -7,17 +7,30 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.unveilIn
 import androidx.compose.animation.veilOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,6 +64,7 @@ import xyz.liecosys.papertabs.ui.components.PaperSheetRegistry
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SharedPage
 import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.screenInsets
 import xyz.liecosys.papertabs.ui.components.swipeSpec
 import xyz.liecosys.papertabs.ui.editor.NoteClosed
 import xyz.liecosys.papertabs.ui.editor.NoteEditorScreen
@@ -82,6 +96,36 @@ internal class AppPages(
     val arrivals: Arrivals,
     val backup: BackupOpener
 ) {
+    var isBeside by mutableStateOf(false)
+    var touched: Rect? = null
+    var leaveNote: (() -> Unit)? = null
+    private var waiting: String? = null
+
+    fun openBeside(noteId: Long) {
+        if (nav.currentBackStackEntry?.arguments?.getLong("noteId") == noteId) return
+        NoteTransitionKeys.opensFromRow(noteId, touched)
+        openBeside("editor/$noteId")
+    }
+
+    fun openBeside(route: String) {
+        waiting = route
+        val leave = leaveNote
+        if (leave == null) goOn() else leave()
+    }
+
+    fun staysHere() {
+        waiting = null
+    }
+
+    fun goOn() {
+        val route = waiting ?: return
+        waiting = null
+        nav.navigate(route) {
+            popUpTo(ROUTE_BOARD)
+            launchSingleTop = true
+        }
+    }
+
     fun show(route: String) = nav.navigate(route) { launchSingleTop = true }
 
     fun showNote(noteId: Long) = show("editor/$noteId")
@@ -116,6 +160,25 @@ private fun AnimatedVisibilityScope.OnPage(pages: AppPages, entry: NavBackStackE
 
 @Composable
 internal fun AppPages.PageHost() {
+    val half = boardHalfWidth()
+    SideEffect { isBeside = half != null }
+    LaunchedEffect(nav) { nav.currentBackStackEntryFlow.collect { goOn() } }
+    Row(Modifier.fillMaxSize()) {
+        if (half != null) BoardHalf(half)
+        val width = LocalConfiguration.current.screenWidthDp.dp
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clipToBounds()
+                .then(if (half == null) Modifier else Modifier.consumeWindowInsets(screenInsets().only(WindowInsetsSides.Start)))
+        ) { AsItsOwnWindow(half?.let { width - it }) { OnePage(isHalf = half != null) } }
+    }
+}
+
+@Composable
+private fun AppPages.OnePage(isHalf: Boolean) {
+    val isBoardBeside by rememberUpdatedState(isHalf)
     NavHost(
         navController = nav,
         startDestination = ROUTE_BOARD,
@@ -127,8 +190,8 @@ internal fun AppPages.PageHost() {
         predictivePopExitTransition = { ExitTransition.None }
     ) {
         composable(ROUTE_BOARD) { entry ->
-            OnPage(this@PageHost, entry) {
-                MainBoardScreen(
+            OnPage(this@OnePage, entry) {
+                if (isBoardBeside) NoNoteOpen() else MainBoardScreen(
                     viewModel = boardViewModel,
                     onOpenNote = { go(entry, "editor/$it") },
                     onOpenSettings = { go(entry, ROUTE_SETTINGS) },
@@ -139,7 +202,7 @@ internal fun AppPages.PageHost() {
             }
         }
         composable(ROUTE_SETTINGS) { entry ->
-            OnPage(this@PageHost, entry) {
+            OnPage(this@OnePage, entry) {
                 SharedPage("settings", PaperPalette.BoardCanvas, PageSource(PaperPalette.AddButtonFill, 20.dp)) {
                     SettingsScreen(
                         boardViewModel,
@@ -152,7 +215,7 @@ internal fun AppPages.PageHost() {
             }
         }
         composable(ROUTE_TRASH) { entry ->
-            OnPage(this@PageHost, entry) {
+            OnPage(this@OnePage, entry) {
                 SharedPage("trash", PaperPalette.BoardCanvas, PageSource(PaperPalette.CanvasWell, PaperTokens.CornerSmall)) {
                     TrashScreen(boardViewModel, onNavigateBack = { leave(entry) }, onOpenNote = ::openNote)
                 }
@@ -160,7 +223,7 @@ internal fun AppPages.PageHost() {
         }
         composable(ROUTE_EDITOR, arguments = listOf(navArgument("noteId") { type = NavType.LongType })) { entry ->
             val noteId = entry.arguments?.getLong("noteId") ?: return@composable
-            NotePage(this@PageHost, entry, noteId)
+            NotePage(this@OnePage, entry, noteId)
         }
     }
 }
@@ -174,6 +237,8 @@ private fun AnimatedVisibilityScope.NotePage(pages: AppPages, entry: NavBackStac
             boardViewModel.uiState.value.notes.firstOrNull { it.note.id == noteId }
         }
     )
+
+    remember(editorViewModel) { boardViewModel.takeFound(noteId)?.also { editorViewModel.wordsToFind = it } }
 
     var origin by rememberSaveable(noteId, stateSaver = PageOriginSaver) { mutableStateOf(NoteTransitionKeys.take(noteId)) }
     val isStaying = transition.targetState != EnterExitState.PostExit
@@ -199,7 +264,7 @@ private fun AnimatedVisibilityScope.NotePage(pages: AppPages, entry: NavBackStac
             else -> PageSource(PaperPalette.NoteWell, PaperTokens.Touch / 2)
         }
         var isTrashed by remember { mutableStateOf(false) }
-        SharedPage(origin.key, PaperPalette.colorFromHex(pageColor), source, origin.from, { PaperFolds.message.takeIf { isTrashed } }) {
+        SharedPage(origin.key, PaperPalette.colorFromHex(pageColor), source, origin.from, { PaperFolds.message.takeIf { isTrashed && !pages.isBeside } }) {
             NoteEditorScreen(
                 viewModel = editorViewModel,
                 onNavigateBack = {
@@ -214,7 +279,9 @@ private fun AnimatedVisibilityScope.NotePage(pages: AppPages, entry: NavBackStac
                     boardViewModel.trashFromEditor(left)
                     pages.leave(entry)
                 },
-                onClosed = { pages.closed(noteId, it) }
+                onClosed = { pages.closed(noteId, it) },
+                onStay = pages::staysHere,
+                onLeaver = { leave, isHere -> if (isHere) pages.leaveNote = leave else if (pages.leaveNote === leave) pages.leaveNote = null }
             )
         }
     }

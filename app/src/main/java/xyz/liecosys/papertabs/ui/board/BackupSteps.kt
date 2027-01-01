@@ -132,6 +132,35 @@ private fun BigChoice(
 }
 
 @Composable
+internal fun BackupForm.SavedStep() {
+    val done = saved ?: return
+    val shape = RoundedCornerShape(PaperTokens.CornerMedium)
+    val small = MaterialTheme.typography.bodySmall
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PaperPalette.PastelSkyBlue)
+            .paperBorder(1.dp, PaperPalette.CardBorder, shape)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        MorphIcon(PaperIcons.MorphBackup, null, tint = PaperPalette.AccentTint, modifier = Modifier.size(PaperTokens.IconLarge))
+        Column {
+            Text(done.name, style = small, color = PaperPalette.PrimaryInk)
+            if (done.isTextOnly) Text(stringResource(R.string.backup_was_text_only), style = small, color = PaperPalette.MutedOliveTaupe)
+            done.missing.forEach { Text(it, style = small, color = PaperPalette.DeleteIconTint) }
+        }
+    }
+    Text(
+        text = stringResource(R.string.backup_copy_elsewhere),
+        style = MaterialTheme.typography.bodyMedium,
+        color = PaperPalette.PrimaryInk
+    )
+}
+
+@Composable
 internal fun Problem(text: String?) {
     if (text != null) Text(text = text, color = PaperPalette.DeleteIconTint, style = MaterialTheme.typography.bodySmall)
 }

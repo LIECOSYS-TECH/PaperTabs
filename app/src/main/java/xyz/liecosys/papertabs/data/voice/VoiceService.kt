@@ -10,6 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.IBinder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +32,7 @@ class VoiceService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watching: Job? = null
     private var lastStart = 0
+    private var buttons: MediaSession? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -70,7 +74,36 @@ class VoiceService : Service() {
         return if (playing.isPlaying || watching != null) Shown(false, !playing.isPlaying, 0L) else null
     }
 
+    private fun listenToButtons(shown: Shown) {
+        if (shown.isRecording) return dropButtons()
+        val session = buttons ?: MediaSession(this, CHANNEL_ID).also {
+            buttons = it
+            it.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, getString(R.string.voice_note)).build())
+            it.setCallback(Buttons)
+        }
+        val now = if (shown.isPaused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING
+        session.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP)
+                .setState(now, PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (shown.isPaused) 0f else 1f)
+                .build()
+        )
+        session.isActive = true
+    }
+
+    private fun dropButtons() {
+        buttons?.release()
+        buttons = null
+    }
+
+    private object Buttons : MediaSession.Callback() {
+        override fun onPlay() = VoicePlayer.play()
+        override fun onPause() = VoicePlayer.pause()
+        override fun onStop() = VoicePlayer.stop()
+    }
+
     private fun show(shown: Shown) {
+        listenToButtons(shown)
         fun action(name: String, label: Int) = Notification.Action.Builder(
             Icon.createWithResource(this, R.drawable.ic_notification_note),
             getString(label),
@@ -114,6 +147,7 @@ class VoiceService : Service() {
     }
 
     override fun onDestroy() {
+        dropButtons()
         scope.cancel()
         super.onDestroy()
     }

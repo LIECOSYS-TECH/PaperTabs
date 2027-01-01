@@ -25,7 +25,7 @@ internal suspend fun noteFromAudio(context: Context, repository: NoteRepository,
         if (added.isEmpty()) return null to uris.size
         val lines = added.map { QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = it) } +
             QuickCaptureLineInput("", NoteLineEntity.TYPE_TEXT)
-        return repository.importNotes(listOf(NewNote("", lines)), null).single() to uris.size - added.size
+        return repository.importNotes(listOf(NewNote("", lines)), AppSettings.quickFolder.value).single() to uris.size - added.size
     } finally {
         repository.saves.end()
     }

@@ -131,7 +131,7 @@ internal class SealedNoteDao(
         val known = details.lines.mapNotNull { detail -> left.remove(detail.id)?.let { it to detail } }
         val stray = left.values.map { it to LineDetail(it.id, NoteLineEntity.TYPE_TEXT, isChecklist = false, isChecked = false) }
         return (known + stray).mapIndexed { index, (row, detail) ->
-            NoteLineEntity(row.id, noteId, row.text, detail.isChecklist, detail.isChecked, index, detail.type, row.uuid)
+            NoteLineEntity(row.id, noteId, row.text, detail.isChecklist, detail.isChecked, index, detail.type, row.uuid, isIndented = detail.isIndented)
         }
     }
 
@@ -164,16 +164,22 @@ internal class SealedNoteDao(
 
     override suspend fun getAllNotesWithLinesOnce(nowMs: Long) = whole({ it.isActive && it.isLive(nowMs) }, BoardOrder)
 
-    override suspend fun getFirstOpenNotes(limit: Int, byEdit: Boolean, nowMs: Long): List<NoteEntity> = withReadable { notes ->
+    override suspend fun getFirstOpenNotes(
+        limit: Int,
+        byEdit: Boolean,
+        nowMs: Long,
+        folders: Set<Long>?
+    ): List<NoteEntity> = withReadable { notes ->
         val order = compareByDescending<NoteEntity> { it.isPinned }
             .thenBy { if (byEdit && !it.isPinned) 0 else it.sortOrder }
             .thenByDescending { if (byEdit) it.placedAt ?: it.updatedAt else it.updatedAt }
-        val open = notes.filter { it.isActive && !it.isLocked && it.isLive(nowMs) }.sortedWith(order)
+        val open = notes.filter { it.isActive && !it.isLocked && it.isLive(nowMs) && (folders == null || it.folderId in folders) }
+            .sortedWith(order)
         if (limit < 0) open else open.take(limit)
     }
 
-    override suspend fun countOpenNotes(nowMs: Long) = withReadable { notes ->
-        notes.count { it.isActive && !it.isLocked && it.isLive(nowMs) }
+    override suspend fun countOpenNotes(nowMs: Long, folders: Set<Long>?) = withReadable { notes ->
+        notes.count { it.isActive && !it.isLocked && it.isLive(nowMs) && (folders == null || it.folderId in folders) }
     }
 
     private suspend fun written(noteIds: List<Long>, vault: NoteCryptoVault): Map<Long, List<LineDetail>> {
@@ -187,7 +193,7 @@ internal class SealedNoteDao(
         first.toSortedMap().flatMap { (noteId, lines) ->
             lines.mapIndexedNotNull { index, line ->
                 val row = texts[line.id] ?: return@mapIndexedNotNull null
-                NoteLineEntity(line.id, noteId, row.text, line.isChecklist, line.isChecked, index, line.type, row.uuid)
+                NoteLineEntity(line.id, noteId, row.text, line.isChecklist, line.isChecked, index, line.type, row.uuid, isIndented = line.isIndented)
             }
         }
     }
@@ -386,15 +392,23 @@ internal class SealedNoteDao(
         it.copy(updatedAt = updatedAt, placedAt = null)
     }
 
-    override suspend fun setWidgetLineChecked(noteId: Long, lineId: Long, isChecked: Boolean, sorts: Boolean, updatedAt: Long): Boolean =
+    override suspend fun setLineChecked(
+        noteId: Long,
+        lineId: Long,
+        isChecked: Boolean,
+        sorts: Boolean,
+        updatedAt: Long,
+        keepsPlace: Boolean
+    ): Boolean =
         inOneGo { vault ->
             val before = one(noteId, vault)?.takeIf {
                 !it.details.isDamaged && it.note.isActive && !it.note.isLocked
             } ?: return@inOneGo false
             if (before.details.lines.none { it.id == lineId && it.isChecked != isChecked }) return@inOneGo false
             val ticked = before.details.lines.map { if (it.id == lineId) it.copy(isChecked = isChecked) else it }
-            val lines = if (sorts) sortCheckedWithinBlocks(ticked, { it.isChecklist }, { it.isChecked }) else ticked
-            write(before, before.note.copy(updatedAt = updatedAt, placedAt = null), vault, lines)
+            val lines = if (sorts) sortCheckedWithinBlocks(ticked, { it.isChecklist }, { it.isChecked }, { it.isIndented }) else ticked
+            val place = if (keepsPlace) before.note.placedAt ?: before.note.updatedAt else null
+            write(before, before.note.copy(updatedAt = updatedAt, placedAt = place), vault, lines)
             true
         }
 
@@ -434,7 +448,7 @@ internal class SealedNoteDao(
         val lines = one(row.noteId, vault)?.details?.lines.orEmpty()
         val index = lines.indexOfFirst { it.id == lineId }
         val detail = lines.getOrNull(index) ?: LineDetail(lineId, NoteLineEntity.TYPE_TEXT, isChecklist = false, isChecked = false)
-        NoteLineEntity(lineId, row.noteId, "", detail.isChecklist, detail.isChecked, index.coerceAtLeast(0), detail.type, row.uuid)
+        NoteLineEntity(lineId, row.noteId, "", detail.isChecklist, detail.isChecked, index.coerceAtLeast(0), detail.type, row.uuid, isIndented = detail.isIndented)
     }
 
     override suspend fun replaceLineWithParts(line: NoteLineEntity, texts: List<String>) = inOneGo { vault ->

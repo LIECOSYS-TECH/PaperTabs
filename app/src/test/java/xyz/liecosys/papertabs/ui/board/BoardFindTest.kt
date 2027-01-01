@@ -310,4 +310,102 @@ class BoardFindTest {
         rule.runOnIdle { AppLockSession.hide() }
         assertTrue(PaperSonarController.toasts.value.isEmpty())
     }
+
+    @Test
+    fun wordsInAnyOrderFindTheNoteAndGoWithIt() {
+        val id = note("Weekend", lines = listOf("Book the train"))
+        note("Other")
+        show(2)
+        search("train weekend")
+        rule.onNodeWithText("1 match").assertExists()
+        rule.onNodeWithText("Weekend", substring = true).performClick()
+        rule.waitForIdle()
+        assertEquals(id, opened)
+        assertEquals("train weekend", model.takeFound(id))
+        assertEquals(null, model.takeFound(id))
+    }
+
+    private fun list(title: String, vararg boxes: String): Long = offMain {
+        val id = app.repository.createNewNote()
+        app.repository.saveNote(
+            id,
+            title,
+            "#CBE1F5",
+            boxes.mapIndexed { index, text ->
+                NoteLineEntity(noteId = id, text = text, isChecklist = true, lineType = NoteLineEntity.TYPE_CHECKBOX, lineOrder = index)
+            }
+        )
+        id
+    }
+
+    private fun ticked(id: Long) = offMain { app.repository.getNoteWithLines(id) }!!.sortedLines().filter { it.isChecked }.map { it.text }
+
+    private fun boxBeside(text: String): Offset =
+        rule.onNodeWithContentDescription("$text, ", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            .let { Offset(it.left - 26f, it.center.y) }
+
+    @Test
+    fun aTapOnABoxTicksItAndStaysOnTheBoard() {
+        val shopping = list("Shopping", "Milk", "Bread")
+        note("Newer")
+        show(2)
+        val order = shown()
+        val box = boxBeside("Bread")
+        rule.onRoot().performTouchInput { click(box) }
+        rule.waitFor { ticked(shopping) == listOf("Bread") }
+        rule.waitForIdle()
+        assertEquals(null, opened)
+        assertEquals(order, shown())
+        rule.onNodeWithText("Ticked").assertExists()
+        rule.runOnIdle { PaperSonarController.toasts.value.first { it.message == "Ticked" }.onAction!!() }
+        rule.waitFor { ticked(shopping).isEmpty() }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        val text = boxBeside("Milk") + Offset(110f, 0f)
+        rule.onRoot().performTouchInput { click(text) }
+        rule.waitForIdle()
+        assertEquals(shopping, opened)
+    }
+
+    @Test
+    fun boxesOnTheBoardCanBeSwitchedOffAndRestWhileSelecting() {
+        val shopping = list("Shopping", "Milk", "Bread")
+        show(1)
+        val box = boxBeside("Milk")
+        rule.onRoot().performTouchInput { longClick(box) }
+        rule.waitForIdle()
+        rule.onNodeWithText("1 selected").assertExists()
+        rule.onRoot().performTouchInput { click(boxBeside("Milk")) }
+        rule.waitForIdle()
+        rule.onNodeWithText("1 selected").assertDoesNotExist()
+        AppSettings.ticksOnBoard.set(app, false)
+        try {
+            rule.waitForIdle()
+            rule.onRoot().performTouchInput { click(boxBeside("Milk")) }
+            rule.waitForIdle()
+            assertEquals(shopping, opened)
+            assertEquals(emptyList<String>(), ticked(shopping))
+        } finally {
+            AppSettings.ticksOnBoard.set(app, true)
+        }
+    }
+
+    @Test
+    fun aTapBesideTheBoxesNeverTicks() {
+        val long = list("Shopping", *Array(12) { "Thing $it" })
+        show(1)
+        val first = boxBeside("Thing 0")
+        rule.onRoot().performTouchInput { click(first - Offset(0f, 30f)) }
+        rule.waitForIdle()
+        assertEquals(long, opened)
+        val badge = rule.onNodeWithText("0/12 done", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        listOf(badge.topLeft, badge.centerLeft, badge.center).forEach { place ->
+            opened = null
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onRoot().performTouchInput { click(place + Offset(4f, 2f)) }
+            rule.waitForIdle()
+            assertEquals(long, opened)
+        }
+        assertEquals(emptyList<String>(), ticked(long))
+    }
 }

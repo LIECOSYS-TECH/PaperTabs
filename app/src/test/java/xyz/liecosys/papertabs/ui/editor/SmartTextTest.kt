@@ -82,4 +82,13 @@ class SmartTextTest {
         assertEquals(listOf("tëst.1+x@bücher.example", "z@y.org"), spans("(tëst.1+x@bücher.example), z@y.org.").map { it.text })
         assertEquals("https://e.com/(a)", spans("https://e.com/(a))").first().text)
     }
+
+    @Test
+    fun findFollowsTheRulesOfTheBoardSearch() {
+        val lines = listOf(1L to "My r\u00E9sum\u00E9", 2L to "Book the train")
+        assertEquals(listOf(FindMatch(1L, 3, 9)), findMatches("Weekend", lines, "resume"))
+        assertEquals(listOf(FindMatch(2L, 5, 14)), findMatches("Weekend", lines, "the train"))
+        assertEquals(listOf(FindMatch(null, 0, 7), FindMatch(2L, 9, 14)), findMatches("Weekend", lines, "train weekend"))
+        assertEquals(emptyList<FindMatch>(), findMatches("Weekend", lines, "train plane"))
+    }
 }

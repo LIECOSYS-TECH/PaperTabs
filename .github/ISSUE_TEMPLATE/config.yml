@@ -3,3 +3,6 @@ contact_links:
   - name: Report a security vulnerability (private)
     url: https://github.com/LIECOSYS-TECH/PaperTabs/security/advisories/new
     about: Do not open a public issue for security problems. Use private vulnerability reporting.
+  - name: Help without a GitHub account
+    url: https://papertabs.liecosys.xyz
+    about: Email support@liecosys.xyz with "PaperTabs" in the subject.

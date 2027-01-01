@@ -30,10 +30,11 @@ object AppSettings {
     private const val KEY_BOARD_ORDER = "board_order"
     private const val KEY_BOARD_OPTIONS = "board_options"
     private const val KEY_BOARD_OPTIONS_NEW = "board_options_new"
+    private const val KEY_THEME = "theme_mode"
     private const val KEY_BOARD_TOOLS = "board_tools"
 
     val currentStyle = Setting.choice("font_style", PaperFontStyle.COMIC_NEUE, { it.key }, PaperFontStyle::fromKey)
-    val themeMode = Setting.choice("theme_mode", ThemeMode.LIGHT, { it.key }, ThemeMode::fromKey)
+    val themeMode = Setting.choice(KEY_THEME, ThemeMode.SYSTEM, { it.key }) { it?.let(ThemeMode::fromKey) ?: ThemeMode.SYSTEM }
     val iconColor = Setting.choice("app_icon_color", AppIconColor.BLUE, { it.key }, AppIconColor::fromKey)
     val defaultNoteColor = Setting.text("default_note_color", PaperPalette.DefaultColorHex)
     val hapticsEnabled = Setting.flag("haptics_enabled", true)
@@ -45,6 +46,7 @@ object AppSettings {
     val privateKeyboard = Setting.flag("private_keyboard", true)
 
     val autoSortChecked = Setting.flag("auto_sort_checked", false)
+    val ticksOnBoard = Setting.flag("ticks_on_board", true)
     val trashRetentionDays = Setting.number("trash_retention_days", 30) { it.coerceIn(1, 365) }
     val tellsAfterDestruct = Setting.flag("tells_after_destruct", false)
     val quickFolder = Setting<Long?>(
@@ -81,7 +83,8 @@ object AppSettings {
     private val inBackups = listOf(
         currentStyle, themeMode, iconColor, defaultNoteColor, hapticsEnabled, appLockEnabled, lockAgain,
         flagSecureEnabled, hideLockedTitles,
-        autoSortChecked, trashRetentionDays, tellsAfterDestruct, isListView, boardSort, fullPictures, boardPictures, widgetPictures,
+        ticksOnBoard, autoSortChecked,
+        trashRetentionDays, tellsAfterDestruct, isListView, boardSort, fullPictures, boardPictures, widgetPictures,
         highQualityVoice, voiceJumpSeconds, voiceOnCards, boardOptions
     )
 
@@ -97,14 +100,17 @@ object AppSettings {
     @Synchronized
     fun load(context: Context) {
         val stored = AppStorage.settings(context)
-        carryOver(stored)
+        carryOver(context, stored)
         inBackups.forEach { it.load(stored) }
         listOf(privateKeyboard, quickFolder, ownColors).forEach { it.load(stored) }
         SketchTools.restore(context)
         isLoaded = true
     }
 
-    private fun carryOver(stored: SharedPreferences) {
+    private fun carryOver(context: Context, stored: SharedPreferences) {
+        if (!stored.contains(KEY_THEME)) stored.edit {
+            putString(KEY_THEME, (if (stored.all.isNotEmpty() && wasUpdated(context)) ThemeMode.LIGHT else ThemeMode.SYSTEM).key)
+        }
         val oldSort = stored.getString(KEY_OLD_BOARD_SORT, null)
         if (oldSort != null && oldSort != SORT_MANUAL && !stored.contains(KEY_BOARD_ORDER)) stored.edit {
             putString(KEY_BOARD_ORDER, oldSort)
@@ -120,6 +126,9 @@ object AppSettings {
             }
         }
     }
+
+    fun wasUpdated(context: Context): Boolean =
+        context.packageManager.getPackageInfo(context.packageName, 0).run { lastUpdateTime > firstInstallTime }
 
     fun readThemeMode(context: Context): ThemeMode {
         themeMode.load(AppStorage.settings(context))
@@ -163,6 +172,7 @@ object AppSettings {
         themeMode = themeMode.value.key,
         appLockEnabled = appLockEnabled.value,
         autoSortChecked = autoSortChecked.value,
+        ticksOnBoard = ticksOnBoard.value,
         appIconColor = iconColor.value.key,
         flagSecureEnabled = flagSecureEnabled.value,
         hideLockedTitles = hideLockedTitles.value,
@@ -185,6 +195,7 @@ object AppSettings {
         settings.fontStyle?.let { setStyle(context, PaperFontStyle.fromKey(it)) }
         settings.themeMode?.let { setThemeMode(context, ThemeMode.fromKey(it)) }
         settings.autoSortChecked?.let { autoSortChecked.set(context, it) }
+        settings.ticksOnBoard?.let { ticksOnBoard.set(context, it) }
         if (settings.hideLockedTitles == true) hideLockedTitles.set(context, true)
         settings.defaultNoteColor?.let { hex ->
             if (PaperPalette.PastelSwatches.any { it.storedKey.equals(hex, ignoreCase = true) }) {

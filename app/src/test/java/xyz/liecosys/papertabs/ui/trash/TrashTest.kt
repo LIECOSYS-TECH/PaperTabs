@@ -1,6 +1,7 @@
 package xyz.liecosys.papertabs.ui.trash
 
 import android.app.KeyguardManager
+import android.util.Base64
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
@@ -28,15 +29,19 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.repository.NotesGo
+import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
 import xyz.liecosys.papertabs.data.repository.createFolder
 import xyz.liecosys.papertabs.data.repository.createNewNote
+import xyz.liecosys.papertabs.data.repository.createNoteFromQuickCaptureLines
 import xyz.liecosys.papertabs.data.repository.deleteFolder
 import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
 import xyz.liecosys.papertabs.data.repository.moveToTrash
 import xyz.liecosys.papertabs.data.repository.restoreFolder
 import xyz.liecosys.papertabs.data.repository.setLocked
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.data.pictures.VoiceInfo
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.forgetDatabase
 import xyz.liecosys.papertabs.support.forgetVault
@@ -239,5 +244,21 @@ class TrashTest {
         rule.waitForIdle()
         assertNull(model.reading.value)
         assertTrue(messages().isEmpty())
+    }
+
+    @Test
+    fun aDeletedNoteWithoutTextSaysWhatItHolds() {
+        val picture = Picture("a".repeat(32), Base64.encodeToString(ByteArray(64), Base64.NO_WRAP), 1, 1, 9)
+        val kinds = listOf(picture, picture.copy(blob = "b".repeat(32), isSketch = true), picture.copy(blob = "c".repeat(32), voice = VoiceInfo(1_000L, "012")))
+        offMain {
+            kinds.forEach { kind ->
+                val line = QuickCaptureLineInput("", NoteLineEntity.TYPE_PICTURE, picture = kind.write())
+                repo.moveToTrash(repo.createNoteFromQuickCaptureLines("", listOf(line), "#CBE1F5"))
+            }
+            repo.moveToTrash(repo.createNoteFromQuickCaptureLines("", emptyList(), "#CBE1F5"))
+        }
+        show(4)
+        listOf("Picture", "Drawing", "Voice note", "Empty note").forEach { rule.onNodeWithText(it).assertExists() }
+        rule.onNodeWithContentDescription("Restore Drawing").assertExists()
     }
 }

@@ -84,11 +84,13 @@ object ReminderAlert {
             .setContentIntent(open)
             .addAction(0, context.getString(R.string.snooze_15m), button(context, note.id, ReminderActionReceiver.ACTION_SNOOZE_15M, dueAt))
             .addAction(0, context.getString(R.string.snooze_1h), button(context, note.id, ReminderActionReceiver.ACTION_SNOOZE_1H, dueAt))
-            .addAction(0, context.getString(R.string.done), button(context, note.id, ReminderActionReceiver.ACTION_MARK_DONE, dueAt))
+            .addAction(0, context.getString(doneWord(note.reminderRepeat)), button(context, note.id, ReminderActionReceiver.ACTION_MARK_DONE, dueAt))
             .build()
         ReminderNotices.showReminder(context, note.id, notification)
         if (isOpen) OpenNote.say(context.getString(R.string.reminder_here), PaperIcons.MorphBellActive, SonarTone.NEUTRAL)
     }
+
+    internal fun doneWord(repeat: String?) = if (repeat == null) R.string.done else R.string.done_this_time
 
     private fun builder(context: Context) = NotificationCompat.Builder(context, ReminderNotices.REMINDERS)
         .setSmallIcon(R.drawable.ic_notification_note)

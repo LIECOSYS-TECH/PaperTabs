@@ -138,6 +138,7 @@ internal fun ReminderDialog(
                         isActive = true,
                         onClick = { if (canSet) showPicker = true }
                     )
+                    ReminderPresets(now, zone, ::planFor, onSet = { if (canSet) onSet(it) })
                 } else {
                     ReminderPresets(now, zone, ::planFor, onSet = { if (canSet) onSet(it) }) { if (canSet) showPicker = true }
                 }
@@ -294,7 +295,7 @@ private fun ReminderPresets(
     zone: ZoneId,
     planFor: (Long) -> ReminderPlan,
     onSet: (ReminderPlan) -> Unit,
-    onPick: () -> Unit
+    onPick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val soon = now.plusHours(1).truncatedTo(ChronoUnit.MINUTES)
@@ -314,5 +315,5 @@ private fun ReminderPresets(
             }
         )
     }
-    PresetRow(label = stringResource(R.string.pick_moment), onClick = onPick)
+    if (onPick != null) PresetRow(label = stringResource(R.string.pick_moment), onClick = onPick)
 }

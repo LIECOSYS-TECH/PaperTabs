@@ -42,6 +42,7 @@ import xyz.liecosys.papertabs.data.voice.VOICE_PLACES
 import xyz.liecosys.papertabs.data.voice.VoiceInbox
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.reminder.KeptLists
 import xyz.liecosys.papertabs.reminder.NoteReminderScheduler
 import xyz.liecosys.papertabs.ui.board.BackupWork
 import xyz.liecosys.papertabs.ui.security.AppLockSession
@@ -77,6 +78,7 @@ class PaperTabsApp : Application() {
         PhoneMemory.init(this)
         PhoneMemory.whenTight(WidgetTextRenderer::forget)
         AppSettings.load(this)
+        KeptLists.load(this)
         ThemeBootstrap.apply(this, AppSettings.themeMode.value)
         AppLockSession.sealer = ::sealAfterSaves
         ContextCompat.registerReceiver(
@@ -99,6 +101,8 @@ class PaperTabsApp : Application() {
         appScope.launch {
             openVault()
             VoiceInbox.deliverNow(this@PaperTabsApp)
+            vaultState.first { it == VaultInitState.Ready }
+            KeptLists.follow(this@PaperTabsApp)
         }
     }
 
@@ -206,6 +210,7 @@ class PaperTabsApp : Application() {
 
         runCatching { AppSettings.iconColor.set(appCtx, AppIconColor.BLUE) }
         appCtx.getSharedPreferences(AppStorage.PREFS_NAME, MODE_PRIVATE).edit().clear().commit()
+        KeptLists.load(appCtx)
         appCtx.getSharedPreferences(AppStorage.WIDGET_PREFS_NAME, MODE_PRIVATE).edit().clear().commit()
         appCtx.filesDir.deleteRecursively()
         AppCache.clear(appCtx)

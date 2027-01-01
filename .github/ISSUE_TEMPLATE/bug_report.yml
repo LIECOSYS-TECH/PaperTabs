@@ -5,11 +5,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do not paste real note contents or backup files. Security problems must be reported privately, not here.
+        Do not paste real note contents, backup files or passphrases. Make a small example note instead. Security problems must be reported privately, not here.
   - type: input
     id: version
     attributes:
       label: PaperTabs version
+      description: At the bottom of Settings
+      placeholder: "0.1.12"
     validations:
       required: true
   - type: input
@@ -44,3 +46,8 @@ body:
       options: [Every time, Sometimes, Once]
     validations:
       required: true
+  - type: textarea
+    id: special
+    attributes:
+      label: Anything special about your phone? (optional)
+      placeholder: A large font, a tablet, another launcher, a keyboard app, battery saving

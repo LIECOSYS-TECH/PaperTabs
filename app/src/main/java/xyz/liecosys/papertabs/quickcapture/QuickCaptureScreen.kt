@@ -138,6 +138,7 @@ internal fun QuickCaptureScreen(
         onGone()
     }
     var showFolders by remember { mutableStateOf(false) }
+    var showNotes by remember { mutableStateOf(false) }
     if (!state.isClosed) PaperSheet(
         onDismissRequest = requestClose,
         containerColor = cardColor,
@@ -192,13 +193,15 @@ internal fun QuickCaptureScreen(
                 )
             }
 
-            CaptureActions(state, viewModel, isLow, onShowFolders) { showFolders = true }
+            CaptureActions(state, viewModel, isLow, onShowFolders, { showFolders = true }) { onShowFolders { showNotes = true } }
         }
     }
 
     if (showFolders) {
         FolderChoice(viewModel) { showFolders = false }
     }
+
+    if (showNotes) NoteChoiceSheet(viewModel) { showNotes = false }
 
     if (showDiscardConfirm && !state.isClosed) {
         DiscardQuestion(viewModel::discard) { showDiscardConfirm = false }
@@ -336,6 +339,7 @@ internal fun LineRow(
 
     LineDirection(line.text) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (line.isIndented) Spacer(modifier = Modifier.width(20.dp))
             LineMark(line, number, viewModel)
 
             Box(
@@ -361,7 +365,8 @@ internal fun LineRow(
                         enabled = enabled,
                         onTextLayout = strike.onLayout,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
+                        textStyle = (if (line.isHeading) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium.copy(color = strike.color))
+                            .written(),
                         cursorBrush = SolidColor(PaperPalette.PrimaryInk),
                         modifier = Modifier
                             .fillMaxWidth()

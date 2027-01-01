@@ -297,7 +297,7 @@ class SealedDetailsTest {
             assertThrows(name, DamagedNoteException::class.java) { offMain { write() } }
             assertEquals(name, before, stored())
         }
-        assertFalse(offMain { dao.setWidgetLineChecked(5, line.id, true, false, 9L) })
+        assertFalse(offMain { dao.setLineChecked(5, line.id, true, false, 9L, false) })
         offMain { dao.forgetMissingFolders() }
         offMain { repo.migrateLockedNotes() }
         assertEquals(before, stored())

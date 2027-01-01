@@ -49,7 +49,10 @@ internal class BackupPreview(
     val folders: Int,
     val missing: Int,
     val hasSettings: Boolean,
-    val exportedAt: Long?
+    val exportedAt: Long?,
+    val pictures: Int = 0,
+    val hasLocked: Boolean = false,
+    val lacksPictures: Boolean = false
 )
 
 internal sealed interface BackupStage {
@@ -60,6 +63,7 @@ internal sealed interface BackupStage {
     class Restoring(val done: Int, val total: Int) : BackupStage
     class Failed(val problem: Throwable) : BackupStage
     data object Kept : BackupStage
+    class Saved(val name: String, val isTextOnly: Boolean, val missing: List<String>) : BackupStage
     data object Done : BackupStage
 }
 
@@ -67,7 +71,7 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
     private val _stage = MutableStateFlow<BackupStage>(BackupStage.Idle)
     val stage: StateFlow<BackupStage> = _stage.asStateFlow()
 
-    private class Sealed(val head: ByteArray, val blobs: List<BackupBlob>, val waiting: Int, val leftOut: Int)
+    private class Sealed(val head: ByteArray, val blobs: List<BackupBlob>, val waiting: Int, val leftOut: Int, val isTextOnly: Boolean)
 
     private var ready: Sealed? = null
     private var opened: BackupPayload? = null
@@ -131,8 +135,9 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
         val folders = repository.getAllFoldersOnce()
         val settings = AppSettings.forBackup()
         val blobs = if (withPictures) withContext(Dispatchers.IO) { blobsOf(notes) } else emptyList()
+        val isTextOnly = !withPictures && notes.any { note -> note.lines.any { it.picture != null } }
         return withContext(Dispatchers.Default) {
-            Sealed(BackupCipher.encrypt(notes, passphrase, folders, settings, blobs), blobs, left, all.size - notes.size)
+            Sealed(BackupCipher.encrypt(notes, passphrase, folders, settings, blobs), blobs, left, all.size - notes.size, isTextOnly)
         }
     }
 
@@ -166,16 +171,13 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
             val isNewFile = withContext(Dispatchers.IO) { isEmptyDocument(context, uri) }
             val problem = attempt { withContext(Dispatchers.IO) { writeAndCompare(context, uri, sealed) } }
             if (problem == null) {
-                BackupRecord.save(context, withoutLocked = sealed.leftOut > 0)
-                _stage.value = BackupStage.Done
+                BackupRecord.save(context, withoutLocked = sealed.leftOut > 0, isTextOnly = sealed.isTextOnly)
                 val missing = listOfNotNull(
                     sealed.leftOut.takeIf { it > 0 }?.let { repository.quantityText(R.plurals.backup_left_out_locked, it) },
                     sealed.waiting.takeIf { it > 0 }?.let { repository.quantityText(R.plurals.backup_left_out_waiting, it) }
                 )
-                if (missing.isEmpty()) tell(R.string.backup_saved, SonarTone.SUCCESS) else say(
-                    (listOf(repository.text(R.string.backup_saved)) + missing).joinToString(" "),
-                    SonarTone.WARNING
-                )
+                val name = withContext(Dispatchers.IO) { resolveBoardImportName(context, uri) }
+                _stage.value = BackupStage.Saved(name, sealed.isTextOnly, missing)
             } else {
                 if (isNewFile) withContext(Dispatchers.IO) {
                     runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
@@ -213,7 +215,10 @@ internal class BackupTransfer(private val repository: NoteRepository, private va
                     folders = payload.folders.size,
                     missing = repository.countMissing(payload),
                     hasSettings = payload.settings != null,
-                    exportedAt = payload.exportedAt
+                    exportedAt = payload.exportedAt,
+                    pictures = payload.pictures.size,
+                    hasLocked = payload.notes.any { it.isLocked },
+                    lacksPictures = payload.pictures.isEmpty() && payload.notes.any { note -> note.lines.any { it.picture != null } }
                 )
             }
             _stage.value = preview?.let { BackupStage.Opened(it) } ?: BackupStage.Failed(checkNotNull(problem))

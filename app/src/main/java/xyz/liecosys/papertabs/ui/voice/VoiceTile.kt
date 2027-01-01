@@ -1,11 +1,14 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.voice
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,7 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,6 +42,7 @@ import kotlin.math.abs
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.data.voice.SHORTEST_CUT_MS
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
 import xyz.liecosys.papertabs.ui.components.MorphIconData
@@ -81,6 +88,7 @@ internal fun VoiceTile(
     isLocked: Boolean,
     onChange: ((Picture) -> Unit)?,
     onRecordMore: (() -> Unit)?,
+    onCut: ((Long, Long, Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val info = checkNotNull(picture.voice)
@@ -98,77 +106,100 @@ internal fun VoiceTile(
         VoiceOnScreen.enter(picture.blob)
         onDispose { VoiceOnScreen.leave(picture.blob) }
     }
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            PlayButton(isPlaying, stringResource(if (isPlaying) R.string.voice_pause else R.string.voice_play), {
-                if (!isGrowing) VoicePlayer.toggle(context, picture, noteId, isLocked)
-            })
-            VoiceWave(
+    var isCutting by rememberSaveable(picture.blob) { mutableStateOf(false) }
+    if (isGrowing) isCutting = false
+    AnimatedContent(
+        targetState = isCutting,
+        modifier = modifier,
+        transitionSpec = {
+            fadeIn(PaperMotion.fade()) togetherWith fadeOut(PaperMotion.fade()) using SizeTransform(clip = false) { _, _ -> PaperMotion.move() }
+        },
+        label = "voiceCut"
+    ) { cuts ->
+        if (cuts) {
+            VoiceCutter(
+                picture = picture,
                 bars = bars,
-                share = position.toFloat() / length,
-                shown = rememberSmoothPlace(picture.blob, position, isPlaying, length),
-                description = stringResource(R.string.voice_note),
-                marks = info.marks.map { it.toFloat() / length },
-                modifier = Modifier.weight(1f).height(36.dp),
-                onSeek = { share ->
-                    if (!isGrowing) {
-                        VoicePlayer.load(context, picture, noteId, isLocked)
-                        val to = (share * length).toLong()
-                        VoicePlayer.seek(info.marks.firstOrNull { abs(it - to) <= length / 50 } ?: to)
-                    }
-                }
+                noteId = noteId,
+                isLocked = isLocked,
+                onCancel = { isCutting = false },
+                onCut = { from, to, keepsInside -> onCut?.invoke(from, to, keepsInside) }
             )
-            VoiceTime(
-                if (current != null && position > 0L) position else info.durationMs,
-                MaterialTheme.typography.labelMedium.copy(color = PaperPalette.MutedOliveTaupe),
-                longestMs = info.durationMs
-            )
+            return@AnimatedContent
         }
-        AnimatedVisibility(
-            visible = current != null && !isGrowing,
-            enter = expandVertically(PaperMotion.move()) + fadeIn(PaperMotion.fade()),
-            exit = shrinkVertically(PaperMotion.move()) + fadeOut(PaperMotion.fade())
-        ) {
-            val shown = current ?: playing
-            if (shown != null) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    maxItemsInEachRow = 5,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
-                ) {
-                    Tool(PaperIcons.MorphBackSome, stringResource(R.string.voice_back, jump)) { VoicePlayer.jump(-jump * 1000L) }
-                    SpeedTool(shown.speed)
-                    Tool(PaperIcons.MorphLoop, stringResource(R.string.voice_loop), shown.isLooping, VoicePlayer::switchLoop)
-                    Tool(
-                        PaperIcons.MorphSilence,
-                        stringResource(R.string.voice_skip_silence),
-                        shown.skipsSilence,
-                        VoicePlayer::switchSkipping
-                    )
-                    Tool(PaperIcons.MorphForwardSome, stringResource(R.string.voice_forward, jump)) { VoicePlayer.jump(jump * 1000L) }
-                    if (onChange != null) {
-                        Tool(
-                            PaperIcons.MorphBookmark,
-                            stringResource(R.string.voice_mark),
-                            info.marks.any { abs(it - shown.positionMs) <= MARK_NEAR_MS }
-                        ) {
-                            onChange(withMark(picture.copy(voice = info.copy(bars = bars)), shown.positionMs))
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                PlayButton(isPlaying, stringResource(if (isPlaying) R.string.voice_pause else R.string.voice_play), {
+                    if (!isGrowing) VoicePlayer.toggle(context, picture, noteId, isLocked)
+                })
+                VoiceWave(
+                    bars = bars,
+                    share = position.toFloat() / length,
+                    shown = rememberSmoothPlace(picture.blob, position, isPlaying, length),
+                    description = stringResource(R.string.voice_note),
+                    marks = info.marks.map { it.toFloat() / length },
+                    modifier = Modifier.weight(1f).height(36.dp),
+                    onSeek = { share ->
+                        if (!isGrowing) {
+                            VoicePlayer.load(context, picture, noteId, isLocked)
+                            val to = (share * length).toLong()
+                            VoicePlayer.seek(info.marks.firstOrNull { abs(it - to) <= length / 50 } ?: to)
                         }
                     }
-                    Tool(PaperIcons.MorphLouder, stringResource(R.string.voice_louder), shown.isLouder, VoicePlayer::switchLouder)
-                    if (shown.sleepMinutes == 0) {
-                        Tool(PaperIcons.MorphMoon, stringResource(R.string.voice_sleep), onClick = VoicePlayer::nextSleep)
-                    } else {
-                        PaperChip(
-                            stringResource(R.string.voice_minutes, shown.sleepMinutes),
-                            true,
-                            VoicePlayer::nextSleep,
-                            spoken = stringResource(R.string.voice_sleep)
+                )
+                VoiceTime(
+                    if (current != null && position > 0L) position else info.durationMs,
+                    MaterialTheme.typography.labelMedium.copy(color = PaperPalette.MutedOliveTaupe),
+                    longestMs = info.durationMs
+                )
+            }
+            AnimatedVisibility(
+                visible = current != null && !isGrowing,
+                enter = expandVertically(PaperMotion.move()) + fadeIn(PaperMotion.fade()),
+                exit = shrinkVertically(PaperMotion.move()) + fadeOut(PaperMotion.fade())
+            ) {
+                val shown = current ?: playing
+                if (shown != null) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        maxItemsInEachRow = 5,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Tool(PaperIcons.MorphBackSome, stringResource(R.string.voice_back, jump)) { VoicePlayer.jump(-jump * 1000L) }
+                        SpeedTool(shown.speed)
+                        Tool(PaperIcons.MorphLoop, stringResource(R.string.voice_loop), shown.isLooping, VoicePlayer::switchLoop)
+                        Tool(
+                            PaperIcons.MorphSilence,
+                            stringResource(R.string.voice_skip_silence),
+                            shown.skipsSilence,
+                            VoicePlayer::switchSkipping
                         )
+                        Tool(PaperIcons.MorphForwardSome, stringResource(R.string.voice_forward, jump)) { VoicePlayer.jump(jump * 1000L) }
+                        if (onChange != null) {
+                            Tool(
+                                PaperIcons.MorphBookmark,
+                                stringResource(R.string.voice_mark),
+                                info.marks.any { abs(it - shown.positionMs) <= MARK_NEAR_MS }
+                            ) {
+                                onChange(withMark(picture.copy(voice = info.copy(bars = bars)), shown.positionMs))
+                            }
+                        }
+                        Tool(PaperIcons.MorphLouder, stringResource(R.string.voice_louder), shown.isLouder, VoicePlayer::switchLouder)
+                        if (shown.sleepMinutes == 0) {
+                            Tool(PaperIcons.MorphMoon, stringResource(R.string.voice_sleep), onClick = VoicePlayer::nextSleep)
+                        } else {
+                            PaperChip(
+                                stringResource(R.string.voice_minutes, shown.sleepMinutes),
+                                true,
+                                VoicePlayer::nextSleep,
+                                spoken = stringResource(R.string.voice_sleep)
+                            )
+                        }
+                        if (onRecordMore != null) Tool(PaperIcons.MorphMic, stringResource(R.string.voice_record_more), onClick = onRecordMore)
+                        if (onCut != null && length > 2 * SHORTEST_CUT_MS) Tool(PaperIcons.MorphCut, stringResource(R.string.voice_cut)) { isCutting = true }
                     }
-                    if (onRecordMore != null) Tool(PaperIcons.MorphMic, stringResource(R.string.voice_record_more), onClick = onRecordMore)
                 }
             }
         }

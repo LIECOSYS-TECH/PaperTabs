@@ -1,6 +1,7 @@
 // Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.ui.editor
 
+import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -22,7 +23,7 @@ internal fun NoteEditorViewModel.splitLongLine(clientKey: Long, newText: String)
         if (index == -1) return@update state
         val line = state.lines[index]
         val added = keys.mapIndexed { i, key ->
-            EditableLine(clientKey = key, text = parts[i + 1], lineType = line.lineType)
+            EditableLine(clientKey = key, text = parts[i + 1], lineType = line.lineType, isIndented = line.isIndented)
         }
         state.copy(
             lines = state.lines.subList(0, index) + line.copy(text = parts.first()) + added +
@@ -68,12 +69,18 @@ internal fun NoteEditorViewModel.rewrite(clientKey: Long, change: (EditableLine)
     state.copy(lines = state.lines.map { if (it.clientKey == clientKey) change(it) else it })
 }
 
+internal fun NoteEditorViewModel.putRows(clientKey: Long, rows: List<EditableLine>) = _uiState.update { state ->
+    state.copy(
+        lines = state.lines.flatMap { line ->
+            if (line.clientKey == clientKey) rows.map { if (it.clientKey == clientKey) it.inRowOf(line) else it } else listOf(line)
+        }
+    )
+}
+
 internal fun NoteEditorViewModel.bringMarkBack(clientKey: Long): Boolean {
-    val typed = justMarked?.takeIf { mark -> line(clientKey)?.let(mark::isStillFresh) == true } ?: return false
+    val back = justMarked?.takeIf { it.key == clientKey }?.bringBack(_uiState.value.lines) ?: return false
     pushUndoSnapshot()
-    rewrite(clientKey) { it.copy(text = typed.mark + typed.rest, lineType = NoteLineEntity.TYPE_TEXT) }
-    _uiState.update { it.copy(pendingFocusKey = clientKey, pendingFocusOffset = typed.mark.length) }
-    markDirty()
+    show(back)
     return true
 }
 
@@ -96,8 +103,9 @@ fun NoteEditorViewModel.appendLineAtEnd() {
         val newLine = EditableLine(
             clientKey = newKey,
             text = "",
-            lineType = state.lines.lastOrNull()?.takeIf { !it.isPicture }?.lineType ?: NoteLineEntity.TYPE_TEXT,
-            isChecked = false
+            lineType = state.lines.lastOrNull()?.takeIf { !it.isPicture && !it.isHeading }?.lineType ?: NoteLineEntity.TYPE_TEXT,
+            isChecked = false,
+            isIndented = state.lines.getOrNull(at - 1)?.isIndented == true
         )
         state.copy(
             lines = state.lines.toMutableList().apply { add(at.coerceAtMost(size), newLine) },
@@ -137,22 +145,42 @@ fun NoteEditorViewModel.deleteLine(clientKey: Long): List<IndexedValue<EditableL
 
 fun NoteEditorViewModel.moveLine(clientKey: Long, by: Int) {
     val from = _uiState.value.lines.indexOfFirst { it.clientKey == clientKey }
-    if (from == -1 || from + by !in _uiState.value.lines.indices) return
-    beginLineDrag()
-    moveLineDuringDrag(from, from + by)
+    val lines = _uiState.value.lines
+    if (from == -1 || from + by !in lines.indices) return
+    val to = when {
+        lines[from].isIndented -> from + by
+        by < 0 -> lines.startOfGroup(from - 1)
+        else -> lines.endOfGroup(from).let { next -> if (next > lines.lastIndex) return else lines.endOfGroup(next) - 1 }
+    }
+    beginLineDrag(clientKey)
+    moveLineDuringDrag(from, to)
     endLineDrag(cancelled = false)
 }
 
-fun NoteEditorViewModel.setLineType(clientKey: Long, nextType: String): Boolean {
+fun NoteEditorViewModel.canMoveIn(clientKey: Long): Boolean {
+    val lines = _uiState.value.lines
+    val at = lines.indexOfFirst { it.clientKey == clientKey }
+    return at > 0 && !lines[at].isIndented && NoteLineEntity.isList(lines[at].lineType) && NoteLineEntity.isList(lines[at - 1].lineType)
+}
+
+fun NoteEditorViewModel.setIndented(clientKey: Long, isIndented: Boolean) {
+    val line = _uiState.value.lines.firstOrNull { it.clientKey == clientKey } ?: return
+    if (!canEdit || line.isIndented == isIndented || (isIndented && !canMoveIn(clientKey))) return
+    pushUndoSnapshot()
+    rewrite(clientKey) { it.copy(isIndented = isIndented) }
+    flushSave()
+}
+
+fun NoteEditorViewModel.setLineType(clientKey: Long, nextType: String, chosen: TextRange? = null): Boolean {
     if (!canEdit) return false
     val line = _uiState.value.lines.firstOrNull { it.clientKey == clientKey } ?: return false
     if (line.lineType == nextType) return false
-    val rows = rowsOf(line, nextType, ::allocateKey)
+    val change = chosen?.let { changeRows(line, it.min, it.max, nextType, ::allocateKey) }
+    val rows = change?.lines ?: rowsOf(line, nextType, ::allocateKey)
     if (!fits(_uiState.value.lines + rows.drop(1))) return false
     pushUndoSnapshot()
-    _uiState.update { state ->
-        state.copy(lines = state.lines.flatMap { if (it.clientKey == clientKey) rows else listOf(it) })
-    }
+    putRows(clientKey, rows)
+    if (change != null) focusLine(rows[change.focusIndex].clientKey, change.focusOffset)
     flushSave()
     return nextType == NoteLineEntity.TYPE_TEXT && plainNeighbours(_uiState.value.lines, clientKey) != null
 }
@@ -181,11 +209,12 @@ fun NoteEditorViewModel.putLinesBack(removed: List<IndexedValue<EditableLine>>):
     return true
 }
 
-fun NoteEditorViewModel.beginLineDrag() {
+fun NoteEditorViewModel.beginLineDrag(clientKey: Long? = null) {
     if (!canEdit || lineDragBase != null) return
     val state = _uiState.value
     if (!state.isLoaded || state.decryptionError || state.notFoundError) return
     lineDragBase = EditorSnapshot(state.title, state.colorHex, state.lines)
+    lineDragKey = clientKey
 }
 
 fun NoteEditorViewModel.moveLineDuringDrag(fromIndex: Int, toIndex: Int) {
@@ -208,6 +237,9 @@ fun NoteEditorViewModel.endLineDrag(cancelled: Boolean) {
         _uiState.update { it.copy(lines = base.lines) }
         return
     }
+    val moved = withItsRows(base.lines, current.lines, lineDragKey)
+    if (moved != current.lines) _uiState.update { it.copy(lines = moved) }
+    if (moved == base.lines) return
     undoStack.addLast(base)
     if (undoStack.size > UNDO_STEPS) undoStack.removeFirst()
     redoStack.clear()

@@ -5,6 +5,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -194,7 +195,7 @@ object OwnerCheck {
         }
     }
 
-    fun lowerProtection(activity: FragmentActivity?, onAllowed: () -> Unit) {
+    fun lowerProtection(activity: FragmentActivity?, @StringRes reason: Int = R.string.lower_protection_reason, onAllowed: () -> Unit) {
         val status = activity?.let(::getAuthStatus)
         if (activity == null || status == AuthStatus.NONE_ENROLLED || status == AuthStatus.NO_HARDWARE) {
             onAllowed()
@@ -204,7 +205,7 @@ object OwnerCheck {
         authenticate(
             activity = activity,
             title = activity.getString(R.string.lower_protection_title),
-            subtitle = activity.getString(R.string.lower_protection_reason),
+            subtitle = activity.getString(reason),
             unlockNotes = false,
             onSuccess = {
                 AppLockSession.endBriefExit()

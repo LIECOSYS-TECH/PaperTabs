@@ -121,7 +121,11 @@ internal fun NotePage.TitleAndFolder(folders: List<FolderEntity>) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(field.focus)
-                            .tapOnSpan(titleSpans, { field.layout }) { linesController.tapped = TappedSpan(it, null) }
+                            .tapOnSpan(
+                                titleSpans,
+                                { field.layout },
+                                { linesController.isTyping && linesController.isTitleFocused }
+                            ) { linesController.tapped = TappedSpan(it, null) }
                             .onFocusChanged { linesController.isTitleFocused = it.isFocused }
                             .onPreviewKeyEvent(linesController::onTitleKey),
                         decorationBox = { SpokenField(titleLabel, it) }
@@ -131,10 +135,14 @@ internal fun NotePage.TitleAndFolder(folders: List<FolderEntity>) {
         }
 
         if (uiState.isLoaded || uiState.folderId != null) {
-            FolderChip(
-                Modifier.padding(start = TextEdge, end = PageMargin),
-                folders.firstOrNull { it.id == uiState.folderId }?.name
-            ) { showMoveSheet = true }
+            LineDirection(title) {
+                Box(Modifier.fillMaxWidth()) {
+                    FolderChip(
+                        Modifier.padding(start = TextEdge, end = PageMargin),
+                        folders.firstOrNull { it.id == uiState.folderId }?.name
+                    ) { showMoveSheet = true }
+                }
+            }
         }
         Spacer(modifier = Modifier.height(10.dp))
     }
@@ -237,7 +245,7 @@ internal fun NoteProblem(page: NotePage) = with(page) {
             text = if (uiState.notFoundError) {
                 stringResource(R.string.note_gone_about)
             } else {
-                stringResource(R.string.note_unreadable_about)
+                stringResource(if (uiState.isLocked) R.string.note_unreadable_about else R.string.note_damaged_about)
             },
             style = MaterialTheme.typography.bodyMedium.copy(color = PaperPalette.MutedOliveTaupe)
         )

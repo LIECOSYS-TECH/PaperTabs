@@ -14,6 +14,7 @@ object PaperNoteWidgetPrefs {
     private const val PREFS_NAME = AppStorage.WIDGET_PREFS_NAME
     private const val KEY_PREFIX = "widget_note_id_"
     private const val KEY_ALPHA_PREFIX = "widget_alpha_"
+    private const val KEY_FOLDER_PREFIX = "widget_folder_"
     private const val KEY_THEME_PREFIX = "widget_theme_"
     private const val KEY_WITH_APP_LOCK_PREFIX = "widget_with_app_lock_"
     const val MOST_RECENT_NOTE_ID = -1L
@@ -36,6 +37,20 @@ object PaperNoteWidgetPrefs {
     fun setSelectedNoteId(context: Context, appWidgetId: Int, noteId: Long) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putLong("$KEY_PREFIX$appWidgetId", noteId).commit()
+        prefsVersion.value += 1L
+    }
+
+    fun getFolderId(context: Context, appWidgetId: Int): Long? =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong("$KEY_FOLDER_PREFIX$appWidgetId", 0L).takeIf { it > 0L }
+
+    fun observeFolderId(context: Context, appWidgetId: Int): Flow<Long?> {
+        val appContext = context.applicationContext
+        return prefsVersion.map { getFolderId(appContext, appWidgetId) }.distinctUntilChanged()
+    }
+
+    fun setFolderId(context: Context, appWidgetId: Int, folderId: Long?) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong("$KEY_FOLDER_PREFIX$appWidgetId", folderId ?: 0L).commit()
         prefsVersion.value += 1L
     }
 
@@ -95,6 +110,7 @@ object PaperNoteWidgetPrefs {
         prefs.edit()
             .remove("$KEY_PREFIX$appWidgetId")
             .remove("$KEY_ALPHA_PREFIX$appWidgetId")
+            .remove("$KEY_FOLDER_PREFIX$appWidgetId")
             .remove("$KEY_THEME_PREFIX$appWidgetId")
             .remove("$KEY_WITH_APP_LOCK_PREFIX$appWidgetId")
             .apply()

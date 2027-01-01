@@ -15,6 +15,16 @@ class SearchText(val folded: String, private val from: IntArray, private val unt
         }
         return found
     }
+
+    fun ranges(words: List<String>): List<IntRange> {
+        val found = mutableListOf<IntRange>()
+        words.flatMap { ranges(it) }.sortedBy { it.first }.forEach { next ->
+            val last = found.lastOrNull()
+            if (last == null || next.first > last.last + 1) found += next
+            else found[found.lastIndex] = last.first..maxOf(last.last, next.last)
+        }
+        return found
+    }
 }
 
 fun foldForSearch(text: String): SearchText {
@@ -41,7 +51,10 @@ fun foldForSearch(text: String): SearchText {
     return SearchText(folded.toString(), from, until)
 }
 
-fun String.foldedContains(query: String): Boolean = query.isEmpty() || foldForSearch(this).folded.contains(query)
+fun searchWords(typed: String): List<String> =
+    foldForSearch(typed).folded.split(BETWEEN_WORDS).filter { it.isNotEmpty() }.distinct()
+
+private val BETWEEN_WORDS = Regex("""\s+""")
 
 private val foldedLetters = arrayOfNulls<String>(0x700)
 
@@ -51,12 +64,18 @@ private fun foldLetter(code: Int): String {
     return foldedLetters[code] ?: foldSlowly(code).also { foldedLetters[code] = it }
 }
 
+private val DOTS_BELOW = setOf('\u093C', '\u09BC', '\u0A3C', '\u0ABC', '\u0B3C')
+
+private fun isAccent(letter: Char): Boolean = Character.getType(letter) == Character.NON_SPACING_MARK.toInt() &&
+    (letter < '\u0900' || letter in '\u1AB0'..'\u1DFF' || letter in '\u20D0'..'\uFE2F' && letter !in '\u3099'..'\u309A' || letter in DOTS_BELOW)
+
 private fun foldSlowly(code: Int): String {
     val plain = Normalizer.normalize(String(Character.toChars(code)), Normalizer.Form.NFKD).lowercase(Locale.ROOT)
     return buildString(plain.length) {
         plain.forEach { letter ->
             when {
-                Character.getType(letter) == Character.NON_SPACING_MARK.toInt() -> Unit
+                isAccent(letter) -> Unit
+                Character.getType(letter) == Character.DECIMAL_DIGIT_NUMBER.toInt() -> append(Character.digit(letter, 10))
                 letter == '\u0640' -> Unit
                 letter == '\u064A' || letter == '\u0649' -> append('\u06CC')
                 letter == '\u0643' -> append('\u06A9')

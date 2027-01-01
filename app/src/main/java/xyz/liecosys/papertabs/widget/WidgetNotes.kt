@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.local.BoxCount
+import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.data.local.NoteDao
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
@@ -43,8 +44,8 @@ internal data class StoredBoard(
     val total: Int
 )
 
-internal data class BoardRow(val note: NoteEntity, val line: NoteLineEntity?, val boxes: BoxCount?)
-internal data class WidgetBoard(val rows: List<BoardRow> = emptyList(), val total: Int = 0)
+internal data class BoardRow(val note: NoteEntity, val line: NoteLineEntity?, val boxes: BoxCount?, val rest: List<NoteLineEntity> = emptyList())
+internal data class WidgetBoard(val rows: List<BoardRow> = emptyList(), val total: Int = 0, val folder: String? = null)
 
 private typealias Decrypt = (text: String, aad: String) -> String
 
@@ -114,15 +115,16 @@ internal fun widgetNoteFlow(
 internal suspend fun loadStoredBoard(
     dao: NoteDao,
     limit: Int,
-    byEdit: Boolean = AppSettings.boardSort.value != AppSettings.SORT_MANUAL
+    byEdit: Boolean = AppSettings.boardSort.value != AppSettings.SORT_MANUAL,
+    folders: Set<Long>? = null
 ): StoredBoard {
-    val notes = dao.getFirstOpenNotes(limit, byEdit)
+    val notes = dao.getFirstOpenNotes(limit, byEdit, folders = folders)
     val ids = notes.map { it.id }
     return StoredBoard(
         notes = notes.map { it.copy(updatedAt = 0L, placedAt = null) },
         firstLines = dao.getFirstLines(ids),
         boxes = dao.countBoxes(ids),
-        total = dao.countOpenNotes()
+        total = dao.countOpenNotes(folders = folders)
     )
 }
 
@@ -149,22 +151,34 @@ internal fun readBoard(stored: StoredBoard, decrypt: Decrypt): WidgetBoard {
 internal fun widgetBoardFlow(
     context: Context,
     database: PaperTabsDatabase = PaperTabsDatabase.getInstance(context),
-    decrypt: Decrypt = decryptWith(context)
-): Flow<WidgetBoard> = AppSettings.appLockEnabled.flatMapLatest { isLocked ->
+    decrypt: Decrypt = decryptWith(context),
+    folder: Flow<FolderEntity?> = flowOf(null)
+): Flow<WidgetBoard> = combine(AppSettings.appLockEnabled, folder, ::Pair).flatMapLatest { (isLocked, shown) ->
     if (isLocked) {
         flowOf(WidgetBoard())
     } else {
-        combine(database.invalidationTracker.createFlow("notes", "note_lines"), AppSettings.boardSort) { _, sort ->
-            loadStoredBoard(database.noteDao(), WIDGET_MAX_NOTES, byEdit = sort != AppSettings.SORT_MANUAL)
+        combine(database.invalidationTracker.createFlow("notes", "note_lines", "folders"), AppSettings.boardSort) { _, sort ->
+            val inside = shown?.let { open -> database.noteDao().getAllFoldersOnce().filter { it.parentId == open.id }.map { it.id } + open.id }
+            loadStoredBoard(database.noteDao(), WIDGET_MAX_NOTES, byEdit = sort != AppSettings.SORT_MANUAL, folders = inside?.toSet())
         }
             .distinctUntilChanged()
-            .map { readBoard(it, decrypt) }
+            .map { readBoard(it, decrypt).copy(folder = shown?.name) }
             .catch { emit(WidgetBoard()) }
     }
 }.flowOn(Dispatchers.IO)
 
-internal suspend fun loadWidgetChoices(context: Context): List<BoardRow> =
-    readBoard(loadStoredBoard(PaperTabsDatabase.getInstance(context).noteDao(), limit = -1), decryptWith(context)).rows
+internal suspend fun loadWidgetChoices(context: Context): List<BoardRow> {
+    val dao = PaperTabsDatabase.getInstance(context).noteDao()
+    val decrypt = decryptWith(context)
+    val rows = readBoard(loadStoredBoard(dao, limit = -1), decrypt).rows
+    val lines = dao.getAllUnlockedNotesWithLinesIncludingTrash().associate { it.note.id to it.lines }
+    return rows.map { row ->
+        row.copy(rest = lines[row.note.id].orEmpty().mapNotNull { line ->
+            val text = runCatching { decrypt(PictureLine.body(line.text), "note:${row.note.id}:line") }.getOrNull() ?: return@mapNotNull null
+            if (PictureLine.blobOf(line.text) == null) line.copy(text = text) else line.copy(text = "", picture = text)
+        })
+    }
+}
 
 suspend fun awaitVault(context: Context) {
     (context.applicationContext as? PaperTabsApp)?.awaitVault()

@@ -306,6 +306,7 @@ class RemindersTest {
         assertTrue(repo.reminders.asksAboutZone.value)
         assertEquals(nine.toMillis(shanghai), row(id).reminderAt)
         assertEquals(listOf(nine.toMillis(shanghai)), alarmTimes())
+        assertEquals(nine.toMillis(shanghai) to nine.toMillis(karachi), repo.reminders.zoneTimes?.let { it.local to it.original })
         offMain { repo.reminders.answerZone(keepLocalTime = false) }
         assertFalse(repo.reminders.asksAboutZone.value)
         assertEquals(nine.toMillis(karachi), row(id).reminderAt)
@@ -447,5 +448,25 @@ class RemindersTest {
         } finally {
             xyz.liecosys.papertabs.data.settings.AppSettings.setAppLockEnabled(app, false)
         }
+    }
+
+    @Test
+    fun aRepeatingReminderIsDoneOnlyThisTime() {
+        val once = note()
+        val daily = note()
+        makeDue(once)
+        makeDue(daily, repeat = "DAILY")
+        check()
+        fun last(id: Long) = manager.activeNotifications.first { it.id == ReminderNotices.idFor(id) }.notification.actions.last().title
+        assertEquals("Done", last(once))
+        assertEquals("Done this time", last(daily))
+    }
+
+    @Test
+    fun aNoteWithoutATitleIsNotCalledLikeTheApp() {
+        val id = note()
+        offMain { repo.setDestruct(id, System.currentTimeMillis() + DAY, 15) }
+        DestructWarning.show(app, offMain { repo.getNoteRow(id) }!!)
+        assertEquals("An untitled note is about to be deleted", manager.activeNotifications.single().notification.extras.getCharSequence("android.title").toString())
     }
 }

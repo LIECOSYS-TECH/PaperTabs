@@ -60,7 +60,8 @@ internal enum class BackupStep(val title: Int, val isHeld: Boolean = false) {
     Export(R.string.choose_passphrase, isHeld = true),
     Import(R.string.type_passphrase, isHeld = true),
     Choose(R.string.restore_title, isHeld = true),
-    LockedInBackup(R.string.locked_in_backup_title)
+    LockedInBackup(R.string.locked_in_backup_title),
+    Saved(R.string.backup_saved)
 }
 
 internal class BackupExits(val onDismiss: () -> Unit, val onOpenNote: (Long) -> Unit, val onOpenFolder: (Long) -> Unit)
@@ -100,6 +101,7 @@ internal class BackupForm(
     var isChecking by mutableStateOf(false)
     var isKeyLost by mutableStateOf(false)
     var preview by mutableStateOf<BackupPreview?>(null)
+    var saved by mutableStateOf<BackupStage.Saved?>(null)
     var tooLong by mutableStateOf<TooLongForBackup?>(null)
     var meter by mutableStateOf<PassphraseMeter?>(null)
     var choice by mutableStateOf(RestoreChoice(withSettings = this.boardState.isLoaded && this.boardState.notes.isEmpty()))
@@ -263,7 +265,7 @@ internal class BackupForm(
             save = { listOf(it.mode.name, it.pendingImportUri, it.isPicking, it.withPictures, it.withoutLocked) },
             restore = { saved ->
                 make().apply {
-                    mode = BackupStep.valueOf(saved[0] as String)
+                    mode = BackupStep.valueOf(saved[0] as String).takeIf { it != BackupStep.Saved } ?: home
                     pendingImportUri = saved[1] as Uri?
                     isPicking = saved[2] as Boolean
                     withPictures = saved[3] as Boolean
@@ -303,6 +305,12 @@ internal fun BackupForm.FollowsTheWork(exportLauncher: ManagedActivityResultLaun
                 }
             }
             is BackupStage.Opened -> mode = BackupStep.Choose
+            is BackupStage.Saved -> {
+                saved = now
+                passphrase = ""
+                confirmPassphrase = ""
+                mode = BackupStep.Saved
+            }
             is BackupStage.Failed -> {
                 val problem = now.problem
                 viewModel.backup.settle()

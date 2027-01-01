@@ -32,7 +32,8 @@ internal object BackupJson {
         NoteLineEntity.TYPE_TEXT,
         NoteLineEntity.TYPE_CHECKBOX,
         NoteLineEntity.TYPE_BULLET,
-        NoteLineEntity.TYPE_NUMBER
+        NoteLineEntity.TYPE_NUMBER,
+        NoteLineEntity.TYPE_HEADING
     )
 
     fun write(notes: List<NoteWithLines>, folders: List<FolderEntity>, settings: BackupSettings?, blobs: List<BackupBlob>): ByteArray {
@@ -146,7 +147,8 @@ internal object BackupJson {
         "isChecked" to line.isChecked,
         "lineType" to line.lineType,
         "uuid" to line.uuid,
-        "picture" to line.picture
+        "picture" to line.picture,
+        "isIndented" to line.isIndented.takeIf { it }
     )
 
     private fun folderJson(folder: BackupFolder) = JSONObject().putKnown(
@@ -163,6 +165,7 @@ internal object BackupJson {
         "themeMode" to settings.themeMode,
         "appLockEnabled" to settings.appLockEnabled,
         "autoSortChecked" to settings.autoSortChecked,
+        "ticksOnBoard" to settings.ticksOnBoard,
         "appIconColor" to settings.appIconColor,
         "flagSecureEnabled" to settings.flagSecureEnabled,
         "hideLockedTitles" to settings.hideLockedTitles,
@@ -233,7 +236,8 @@ internal object BackupJson {
             isChecked = json.optBoolean("isChecked", false),
             lineType = type,
             uuid = knownUuid(json.optString("uuid", "")),
-            picture = picture
+            picture = picture,
+            isIndented = NoteLineEntity.isList(type) && json.optBoolean("isIndented", false)
         )
     }
 
@@ -251,6 +255,7 @@ internal object BackupJson {
         themeMode = json.text("themeMode"),
         appLockEnabled = json.flag("appLockEnabled"),
         autoSortChecked = json.flag("autoSortChecked"),
+        ticksOnBoard = json.flag("ticksOnBoard"),
         appIconColor = json.text("appIconColor"),
         flagSecureEnabled = json.flag("flagSecureEnabled"),
         hideLockedTitles = json.flag("hideLockedTitles"),

@@ -64,9 +64,9 @@ class QuickCaptureActivity : FragmentActivity() {
                         isAppLocked = { AppSettings.appLockEnabled.value && !AppLockSession.isUnlocked.value },
                         readFile = { readTextFile(app, it) },
                         onSaveFailed = { UnsavedNoteNotice.show(app) },
-                        onSaved = {
+                        onSaved = { isAdded ->
                             if (AppSettings.hapticsEnabled.value) window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                            Toast.makeText(app, R.string.saved_to_app, Toast.LENGTH_SHORT).show()
+                            Toast.makeText(app, if (isAdded) R.string.added_to_note else R.string.saved_to_app, Toast.LENGTH_SHORT).show()
                         },
                         rememberFolder = { AppSettings.quickFolder.set(app, it) }
                     )
@@ -161,6 +161,9 @@ class QuickCaptureActivity : FragmentActivity() {
     }
 
     private fun sharedFrom(intent: Intent?): Incoming? {
+        if (intent?.action == Intent.ACTION_PROCESS_TEXT) {
+            return Incoming.of(subject = null, text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT), file = null)
+        }
         if (intent?.action != Intent.ACTION_SEND) return null
         return Incoming.of(
             subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT),

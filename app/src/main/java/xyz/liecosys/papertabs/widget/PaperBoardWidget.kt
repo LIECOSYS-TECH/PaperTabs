@@ -35,10 +35,14 @@ import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import androidx.glance.unit.ColorProvider
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
+import xyz.liecosys.papertabs.data.repository.observeAllFolders
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.settings.ThemeMode
 import xyz.liecosys.papertabs.data.voice.lengthText
@@ -57,7 +61,11 @@ class PaperBoardWidget : GlanceAppWidget() {
         AppSettings.init(appContext)
         val appWidgetId = GlanceAppWidgetManager(appContext).getAppWidgetId(id)
         awaitVault(appContext)
-        val board = widgetBoardFlow(appContext)
+        val folders = (appContext as? PaperTabsApp)?.repository?.observeAllFolders() ?: flowOf(emptyList())
+        val folder = combine(PaperNoteWidgetPrefs.observeFolderId(appContext, appWidgetId), folders) { chosen, all ->
+            all.firstOrNull { it.id == chosen }
+        }.distinctUntilChanged()
+        val board = widgetBoardFlow(appContext, folder = folder)
         val first = board.first()
         provideContent {
             EditorWidgetRefresh.Following(appWidgetId)
@@ -105,7 +113,7 @@ internal fun BoardWidgetContent(board: WidgetBoard, isLocked: Boolean, alpha: Fl
                 Picture(
                     WidgetTextRenderer.draw(
                         context,
-                        context.getString(R.string.app_name),
+                        board.folder ?: context.getString(R.string.app_name),
                         TextLook(15.5f, ink.text, (widthDp - 80f).coerceAtLeast(40f), isBold = true)
                     )
                 )
@@ -245,17 +253,25 @@ private fun BoardCard(card: BoardPictures, ink: WidgetInk) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = GlanceModifier.defaultWeight()) {
-                card.title?.let { Picture(it, spoken = null) }
+                card.title?.let {
+                    Box(modifier = GlanceModifier.fillMaxWidth(), contentAlignment = Alignment(it.side(context), Alignment.Top)) {
+                        Picture(it, spoken = null)
+                    }
+                }
                 card.line?.let { line ->
                     Row(
-                        modifier = GlanceModifier.padding(top = if (card.title != null) 2.dp else 0.dp),
+                        modifier = GlanceModifier.fillMaxWidth().padding(top = if (card.title != null) 2.dp else 0.dp),
+                        horizontalAlignment = line.side(context),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val isOtherWay = line.isOtherWay(context)
+                        if (isOtherWay) Picture(line, spoken = null)
                         card.box?.let {
+                            if (isOtherWay) Spacer(modifier = GlanceModifier.width(6.dp))
                             Picture(it, spoken = null)
-                            Spacer(modifier = GlanceModifier.width(6.dp))
+                            if (!isOtherWay) Spacer(modifier = GlanceModifier.width(6.dp))
                         }
-                        Picture(line, spoken = null)
+                        if (!isOtherWay) Picture(line, spoken = null)
                     }
                 }
             }

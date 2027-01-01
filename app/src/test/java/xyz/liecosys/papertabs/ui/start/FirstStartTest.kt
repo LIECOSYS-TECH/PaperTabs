@@ -107,7 +107,7 @@ class FirstStartTest {
     @Test
     fun thePagesKeepWhatWasChosen() {
         prefs().edit().clear().commit()
-        AppSettings.setThemeMode(app, ThemeMode.LIGHT)
+        AppSettings.setThemeMode(app, ThemeMode.SYSTEM)
         screenLock(true)
         start {
             repeat(4) { tap("Next") }
@@ -123,7 +123,7 @@ class FirstStartTest {
             rule.waitFor { !has(WHAT) && !has("Start writing") }
             assertEquals(BackupReminder.WEEKLY, FirstStart.backupReminder.value)
         }
-        AppSettings.setThemeMode(app, ThemeMode.LIGHT)
+        AppSettings.setThemeMode(app, ThemeMode.SYSTEM)
     }
 
     @Test
@@ -146,10 +146,21 @@ class FirstStartTest {
     }
 
     @Test
-    fun aNewInstallIsLight() {
+    fun aNewInstallFollowsThePhoneAndAnOldOneStaysLight() {
         prefs().edit().clear().commit()
-        assertEquals(ThemeMode.LIGHT, AppSettings.readThemeMode(app))
-        assertFalse(AppSettings.isCustom)
+        repeat(2) {
+            AppSettings.load(app)
+            assertEquals(ThemeMode.SYSTEM, AppSettings.themeMode.value)
+            assertFalse(AppSettings.isCustom)
+        }
+        prefs().edit().clear().putInt("onboarding_version", 1).commit()
+        shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).run { lastUpdateTime = firstInstallTime + 1 }
+        repeat(2) {
+            AppSettings.load(app)
+            assertEquals(ThemeMode.LIGHT, AppSettings.themeMode.value)
+        }
+        shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).run { lastUpdateTime = firstInstallTime }
+        AppSettings.setThemeMode(app, ThemeMode.SYSTEM)
     }
 
     @Test

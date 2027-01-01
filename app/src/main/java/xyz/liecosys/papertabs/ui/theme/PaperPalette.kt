@@ -88,10 +88,10 @@ object PaperPalette {
         get() = CardBorder
 
     val DeleteIconTint: Color
-        get() = if (isDarkMode) Color(0xFFFF453A) else Color(0xFFB00000)
+        get() = if (isDarkMode) Color(0xFFFFA198) else Color(0xFFB00000)
 
     val DeleteIconBg: Color
-        get() = if (isDarkMode) Color(0x24FF453A) else Color(0x12CA0000)
+        get() = if (isDarkMode) Color(0x24FFA198) else Color(0x12CA0000)
 
     val DestroyFill: Color
         get() = if (isDarkMode) Color(0xFFD32020) else Color(0xFFC40000)
@@ -103,7 +103,7 @@ object PaperPalette {
         get() = if (isDarkMode) Color(0xFF211F1C) else Color(0xFFFCF9F0)
 
     val LinkInk: Color
-        get() = if (isDarkMode) Color(0xFF9CCBFF) else Color(0xFF0B57D0)
+        get() = if (isDarkMode) Color(0xFF9CCBFF) else Color(0xFF0A4CB8)
 
     val AccentTint: Color
         get() = if (isDarkMode) Color(0xFFA1D2FA) else Color(0xFF154E7A)

@@ -25,9 +25,10 @@ internal suspend fun writeMarkdownZip(
     withLocked: Boolean,
     withPictures: Boolean = false,
     format: SketchFormat = SketchFormat.Png,
+    only: Set<Long>? = null,
     onProgress: (Int, Int) -> Unit
 ): MarkdownExport = withContext(Dispatchers.IO) {
-    val notes = repository.getAllNotesOnce()
+    val notes = repository.getAllNotesOnce().filter { only == null || it.note.id in only }
     val folders = repository.getAllFoldersOnce().associateBy { it.id }
     fun pathOf(folderId: Long?): String {
         val folder = folders[folderId] ?: return ""
@@ -67,7 +68,7 @@ internal suspend fun writeMarkdownZip(
                 )
             } else {
                 val lines = item.sortedLines().filter { it.lineType != NoteLineEntity.TYPE_PICTURE }
-                    .map { MarkedLine(it.lineType, it.text, it.isChecked) }
+                    .map { MarkedLine(it.lineType, it.text, it.isChecked, it.isIndented) }
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(writeNote(item.note.title, lines, NoteText.Markdown).toByteArray())
                 zip.closeEntry()

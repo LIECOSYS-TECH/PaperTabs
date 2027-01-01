@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -54,23 +55,62 @@ import xyz.liecosys.papertabs.ui.components.PaperSteps
 import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.components.paperTextFieldColors
+import xyz.liecosys.papertabs.ui.components.rememberNow
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 object BackupRecord {
     private const val KEY_LAST_BACKUP = "last_backup_at"
     private const val KEY_WITHOUT_LOCKED = "last_backup_without_locked"
+    private const val KEY_TEXT_ONLY = "last_backup_text_only"
+
+    var count by mutableIntStateOf(0)
+        private set
 
     private fun prefs(context: Context) =
         AppStorage.settings(context)
 
-    fun save(context: Context, at: Long = System.currentTimeMillis(), withoutLocked: Boolean = false) {
-        prefs(context).edit().putLong(KEY_LAST_BACKUP, at).putBoolean(KEY_WITHOUT_LOCKED, withoutLocked).apply()
+    fun save(
+        context: Context,
+        at: Long = System.currentTimeMillis(),
+        withoutLocked: Boolean = false,
+        isTextOnly: Boolean = false
+    ) {
+        prefs(context).edit()
+            .putLong(KEY_LAST_BACKUP, at)
+            .putBoolean(KEY_WITHOUT_LOCKED, withoutLocked)
+            .putBoolean(KEY_TEXT_ONLY, isTextOnly)
+            .apply()
+        count++
     }
+
+    fun wasTextOnly(context: Context) = prefs(context).getBoolean(KEY_TEXT_ONLY, false)
 
     fun wasWithoutLocked(context: Context) = prefs(context).getBoolean(KEY_WITHOUT_LOCKED, false)
 
     fun lastAt(context: Context): Long? = prefs(context).getLong(KEY_LAST_BACKUP, 0L).takeIf { it > 0L }
+}
+
+private fun backupDay(context: Context, at: Long): String {
+    val zone = ZoneId.systemDefault()
+    val sameYear = Instant.ofEpochMilli(at).atZone(zone).year == LocalDate.now(zone).year
+    val year = if (sameYear) DateUtils.FORMAT_NO_YEAR else DateUtils.FORMAT_SHOW_YEAR
+    return dateText(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or year)
+}
+
+internal fun lastBackupText(context: Context): String {
+    val at = BackupRecord.lastAt(context) ?: return context.getString(R.string.last_backup_none)
+    return listOfNotNull(
+        context.getString(R.string.last_backup_on, backupDay(context, at)),
+        context.getString(R.string.last_backup_only_text).takeIf { BackupRecord.wasTextOnly(context) },
+        context.getString(R.string.last_backup_no_locked).takeIf { BackupRecord.wasWithoutLocked(context) }
+    ).joinToString(", ")
+}
+
+@Composable
+internal fun rememberLastBackup(): String {
+    val context = LocalContext.current
+    return remember(context, BackupRecord.count, rememberNow()) { lastBackupText(context) }
 }
 
 fun eraseSummary(context: Context, notes: Int?, trashed: Int, lastBackupAt: Long?): String {
@@ -82,15 +122,12 @@ fun eraseSummary(context: Context, notes: Int?, trashed: Int, lastBackupAt: Long
         context.resources.getQuantityString(R.plurals.erase_notes, notes, notes)
     }
     val backup = if (lastBackupAt != null) {
-        val zone = ZoneId.systemDefault()
-        val sameYear = Instant.ofEpochMilli(lastBackupAt).atZone(zone).year == LocalDate.now(zone).year
-        val day = dateText(
-            context,
-            lastBackupAt,
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or
-                if (sameYear) DateUtils.FORMAT_NO_YEAR else DateUtils.FORMAT_SHOW_YEAR
+        val day = backupDay(context, lastBackupAt)
+        val said = context.getString(
+            if (BackupRecord.wasWithoutLocked(context)) R.string.last_backup_without_locked else R.string.last_backup,
+            day
         )
-        context.getString(if (BackupRecord.wasWithoutLocked(context)) R.string.last_backup_without_locked else R.string.last_backup, day)
+        if (BackupRecord.wasTextOnly(context)) "$said ${context.getString(R.string.backup_was_text_only)}" else said
     } else {
         context.getString(R.string.no_backup_yet)
     }

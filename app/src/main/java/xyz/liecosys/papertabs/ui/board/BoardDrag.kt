@@ -74,6 +74,8 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
     private var hasMoved = false
     var travelled = 0f
         private set
+    var goesBack = false
+        private set
     private var leftIndex = -1
     private var leftAt = 0L
     private var notBack: Long? = null
@@ -103,6 +105,7 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
         val slot = slotOf(id) ?: return false
         place = slot.offset.toOffset()
         hasMoved = false
+        goesBack = false
         travelled = 0f
         leftIndex = -1
         notBack = null
@@ -164,6 +167,12 @@ internal class BoardDrag(private val grid: LazyStaggeredGridState, private val s
         return Offset(place.x, if (place.y < top) top + (place.y - top) * GIVE else place.y)
     }
 
+    fun putBack() {
+        goesBack = true
+        hasMoved = false
+        drop()
+    }
+
     fun drop(speed: Offset = Offset.Zero) {
         val id = noteId ?: return
         val from = offsetOf(id)
@@ -208,8 +217,9 @@ internal fun rememberBoardDrag(grid: LazyStaggeredGridState): BoardDrag {
 }
 
 @Composable
-internal fun BoardDrag.handleFor(noteId: Long, onBinned: () -> Unit, onLifted: () -> Unit): Modifier {
+internal fun BoardDrag.handleFor(noteId: Long, asksFirst: Boolean, onBinned: () -> Unit, onLifted: () -> Unit): Modifier {
     val bin by rememberUpdatedState(onBinned)
+    val asks by rememberUpdatedState(asksFirst)
     val coords = remember(noteId) { arrayOfNulls<LayoutCoordinates>(1) }
     return Modifier
         .onGloballyPositioned { coords[0] = it }
@@ -244,7 +254,15 @@ internal fun BoardDrag.handleFor(noteId: Long, onBinned: () -> Unit, onLifted: (
                         last = now
                     }
                 } finally {
-                    if (isLifted && DragBin.drop(isReleased) { bin() }) binned() else if (isLifted) drop(speed)
+                    if (isLifted && asks && isReleased && DragBin.isOver) {
+                        DragBin.clear()
+                        putBack()
+                        bin()
+                    } else if (isLifted && DragBin.drop(isReleased) { bin() }) {
+                        binned()
+                    } else if (isLifted) {
+                        drop(speed)
+                    }
                     letGo(noteId)
                 }
             }

@@ -31,6 +31,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.foldForSearch
+import xyz.liecosys.papertabs.data.searchWords
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperKeyboard
 import xyz.liecosys.papertabs.ui.components.PaperRoundButton
@@ -45,18 +47,14 @@ import xyz.liecosys.papertabs.ui.theme.written
 internal data class FindMatch(val key: Long?, val start: Int, val end: Int)
 
 internal fun findMatches(title: String, lines: List<Pair<Long, String>>, query: String): List<FindMatch> {
-    if (query.isEmpty()) return emptyList()
-    val found = mutableListOf<FindMatch>()
-    fun search(key: Long?, text: String) {
-        var at = text.indexOf(query, ignoreCase = true)
-        while (at >= 0) {
-            found += FindMatch(key, at, at + query.length)
-            at = text.indexOf(query, at + query.length, ignoreCase = true)
-        }
-    }
-    search(null, title)
-    lines.forEach { (key, text) -> search(key, text) }
-    return found
+    val whole = foldForSearch(query.trim()).folded
+    if (whole.isEmpty()) return emptyList()
+    val texts = (listOf<Pair<Long?, String>>(null to title) + lines).map { (key, text) -> key to foldForSearch(text) }
+    fun find(words: List<String>) = texts.flatMap { (key, text) -> text.ranges(words).map { FindMatch(key, it.first, it.last + 1) } }
+    find(listOf(whole)).ifEmpty { null }?.let { return it }
+    val words = searchWords(query)
+    val hasAll = words.size > 1 && words.all { word -> texts.any { (_, text) -> word in text.folded } }
+    return if (hasAll) find(words) else emptyList()
 }
 
 @Stable
@@ -72,10 +70,15 @@ internal class FindState {
     val current: FindMatch? get() = matches.getOrNull(position)
     val position: Int get() = at.coerceIn(0, (matches.size - 1).coerceAtLeast(0))
 
-    fun open() {
-        query = ""
+    var isFromSearch by mutableStateOf(false)
+        private set
+
+    fun open(words: String = "") {
+        query = words
         at = 0
+        isFromSearch = words.isNotEmpty()
         isOpen = true
+        if (isFromSearch) moves++
     }
 
     fun close() {
@@ -86,6 +89,7 @@ internal class FindState {
     fun search(next: String) {
         query = next
         at = 0
+        isFromSearch = false
         moves++
     }
 
@@ -99,7 +103,7 @@ internal class FindState {
 @Composable
 internal fun FindBar(state: FindState) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { if (!state.isFromSearch) runCatching { focus.requestFocus() } }
     val label = stringResource(R.string.find_in_note)
     Row(
         modifier = Modifier

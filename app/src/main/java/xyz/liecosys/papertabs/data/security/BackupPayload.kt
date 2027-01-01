@@ -7,7 +7,8 @@ data class BackupLine(
     val isChecked: Boolean,
     val lineType: String = "TEXT",
     val uuid: String? = null,
-    val picture: String? = null
+    val picture: String? = null,
+    val isIndented: Boolean = false
 )
 
 data class BackupBlob(val blob: String, val size: Long, val sha256: String, val isNewSketch: Boolean = false)
@@ -41,7 +42,8 @@ data class BackupSettings(
     val highQualityVoice: Boolean? = null,
     val voiceJumpSeconds: Int? = null,
     val voiceOnCards: Boolean? = null,
-    val boardOptions: List<String>? = null
+    val boardOptions: List<String>? = null,
+    val ticksOnBoard: Boolean? = null
 )
 
 data class BackupPayload(

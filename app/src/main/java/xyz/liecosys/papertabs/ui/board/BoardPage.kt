@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.searchWords
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.ui.components.DragBin
@@ -81,6 +82,8 @@ internal class BoardPage(
     var showRemindersDialog by mutableStateOf(false)
     var showExportMdWarning by mutableStateOf(false)
     var showMoveToFolderDialog by mutableStateOf(false)
+    var showsShare by mutableStateOf(false)
+    var asksToTrash by mutableStateOf(false)
     var startsSearch by mutableStateOf(false)
     var nextFolder by mutableStateOf<FolderFilter?>(null)
 
@@ -108,20 +111,32 @@ internal class BoardPage(
         isSearchActive = true
     }
 
-    fun showAll() {
-        activeFolderFilter = FolderFilter.All
+    val isFiltered get() = filterType != BoardFilterType.ALL || filterColorHex != null
+
+    fun clearFilter() {
         filterType = BoardFilterType.ALL
         filterColorHex = null
     }
 
+    fun showAll() {
+        activeFolderFilter = FolderFilter.All
+        clearFilter()
+    }
+
     fun open(note: NoteEntity) {
-        if (!note.isLocked) return exits.onOpenNote(note.id)
+        val words = shown.query
+        val go = {
+            val isInText = notes.any { it.note.id == note.id && it.isFoundBy(searchWords(words), hideLockedTitles = false) }
+            viewModel.found = words.takeIf { it.isNotBlank() && isInText }?.let { note.id to it }
+            exits.onOpenNote(note.id)
+        }
+        if (!note.isLocked) return go()
         OwnerCheck.authenticate(
             activity = context as? FragmentActivity,
             title = resources.getString(R.string.unlock_note),
             subtitle = resources.getString(R.string.verify_open_note),
             requireLockedKey = true,
-            onSuccess = { exits.onOpenNote(note.id) }
+            onSuccess = go
         )
     }
 
@@ -137,7 +152,10 @@ internal class BoardPage(
         resources.getString(R.string.trash_locked),
         resources.getString(R.string.verify_trash_locked),
         setOf(noteId)
-    ) { viewModel.trash(setOf(noteId)) }
+    ) {
+        if (notes.any { it.note.id == noteId && it.note.isLocked }) PaperFolds.fold(setOf(noteId))
+        viewModel.trash(setOf(noteId))
+    }
 
     val pinsSelected get() = notes.any { it.note.id in selectedIds && !it.note.isPinned }
 
@@ -171,6 +189,10 @@ internal class BoardPage(
             viewModel.trash(selectedIds)
             exitSelection()
         }
+    }
+
+    fun selectedDropped() {
+        if (selectedIds.size > 1) asksToTrash = true else trashSelected()
     }
 
     fun recolorSelected(colorKey: String) {
@@ -215,7 +237,7 @@ internal class BoardPage(
     }
 
     fun newNote() {
-        if (filterType == BoardFilterType.REMINDERS || filterType == BoardFilterType.OVERDUE) {
+        if (filterType != BoardFilterType.ALL && filterType != BoardFilterType.CHECKLISTS) {
             filterType = BoardFilterType.ALL
             PaperSonarController.show(resources.getString(R.string.filter_removed))
         }
@@ -252,7 +274,7 @@ internal class BoardPage(
         shown = next
         drag.isList = next.isListView
         drag.mates = { id ->
-            val section = if (next.canArrange) next.sections.firstOrNull { section -> section.notes.any { it.note.id == id } } else null
+            val section = if (next.canArrange && !isSelectionMode) next.sections.firstOrNull { section -> section.notes.any { it.note.id == id } } else null
             section?.notes?.mapTo(HashSet()) { it.note.id }.orEmpty()
         }
         drag.onSwap = { from, to ->
@@ -262,7 +284,7 @@ internal class BoardPage(
         drag.onDrop = { id, moved ->
             feel(HapticFeedbackType.GestureEnd)
             if (moved) drop(id) else viewModel.cancelDragOrder()
-            if (!moved && !DragBin.isOver && !next.sortMode.canArrange && !isSearchActive) offerManual()
+            if (!moved && !isSelectionMode && !drag.goesBack && !DragBin.isOver && !next.sortMode.canArrange && !isSearchActive) offerManual()
         }
     }
 

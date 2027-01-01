@@ -8,6 +8,9 @@ plugins {
 }
 
 val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
+val builtOnDay = runCatching {
+    providers.exec { commandLine("git", "log", "-1", "--format=%ct") }.standardOutput.asText.get().trim().toLong()
+}.getOrElse { System.currentTimeMillis() / 1_000L } / 86_400L
 val ciVersionName = (project.findProperty("versionName") as? String) ?: "0.1.0"
 
 android {
@@ -26,6 +29,7 @@ android {
         targetSdk = 36
         versionCode = ciVersionCode
         versionName = ciVersionName
+        resValue("integer", "built_on_day", "0")
 
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
@@ -44,6 +48,7 @@ android {
 
     buildTypes {
         release {
+            resValue("integer", "built_on_day", "$builtOnDay")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -60,6 +65,7 @@ android {
 
     buildFeatures {
         compose = true
+        resValues = true
     }
 
     dependenciesInfo {

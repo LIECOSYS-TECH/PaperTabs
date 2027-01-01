@@ -37,7 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.theme.PaperTypefaces
 
-internal const val TO_NAME_MS = 900L
+internal const val TO_NAME_MS = 700L
 private const val HURRY_MS = 120L
 private const val HANDOVER = 0.9f
 private const val APPEAR_MS = 70

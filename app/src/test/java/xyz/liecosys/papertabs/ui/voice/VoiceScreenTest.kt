@@ -285,6 +285,10 @@ class VoiceScreenTest {
             press("Back")
             shown("pill") { isThere("Stop") && top("Stop") < with(rule.density) { 180.dp.toPx() } }
             look("recording-pill")
+            press("Pause")
+            shown("paused") { VoiceRecorder.live.value?.isPaused == true && isThere("Resume") }
+            press("Resume")
+            shown("goes on") { VoiceRecorder.live.value?.isPaused == false }
             press("Stop")
             shown("saved") { VoiceRecorder.live.value == null && voices(id).size == 1 }
         }

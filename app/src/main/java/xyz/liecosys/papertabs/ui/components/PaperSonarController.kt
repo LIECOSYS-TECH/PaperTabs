@@ -145,6 +145,10 @@ object PaperSonarController {
         _toasts.update { list -> list.map { if (it.uid == uid && !it.leaving) it.copy(leaving = true) else it } }
     }
 
+    fun dismiss(key: String) {
+        _toasts.update { list -> list.map { if (it.source == key && !it.leaving) it.copy(leaving = true) else it } }
+    }
+
     internal fun remove(uid: Long) {
         _toasts.update { list -> list.filter { it.uid != uid } }
     }

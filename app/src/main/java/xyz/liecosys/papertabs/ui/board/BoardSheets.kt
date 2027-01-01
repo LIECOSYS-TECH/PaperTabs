@@ -19,9 +19,13 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.PaperIcons
+import xyz.liecosys.papertabs.ui.components.PaperMenuRow
+import xyz.liecosys.papertabs.ui.components.PaperMenuSheet
 import xyz.liecosys.papertabs.ui.components.PaperSwitchRow
 import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.pictures.DrawingFormats
@@ -47,6 +51,15 @@ internal fun BoardPage.BoardSheets(shown: BoardShown, files: BoardFiles) {
     }
     if (showExportMdWarning) ExportWarning(uiState, files)
     if (fileProblems.isNotEmpty()) FileProblems(fileProblems)
+    PaperMenuSheet(expanded = showsShare, onDismissRequest = { showsShare = false }, title = stringResource(R.string.share_chosen)) {
+        PaperMenuRow(stringResource(R.string.share_text), PaperIcons.MorphShare, onClick = { shareChosen() })
+        PaperMenuRow(stringResource(R.string.save_chosen_zip), PaperIcons.MorphExportFile, onClick = {
+            showsShare = false
+            AppLockSession.beginBriefExit()
+            files.chosen.launch("PaperTabs-Markdown-${SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())}.zip")
+        })
+    }
+    if (asksToTrash) TrashQuestion()
     if (showMoveToFolderDialog) {
         val chosen = uiState.notes.filter { it.note.id in selectedIds }.map { it.note.folderId }.distinct()
         MoveToFolderSheet(
@@ -57,6 +70,31 @@ internal fun BoardPage.BoardSheets(shown: BoardShown, files: BoardFiles) {
             onDismiss = { showMoveToFolderDialog = false }
         )
     }
+}
+
+@Composable
+private fun BoardPage.TrashQuestion() {
+    val count = selectedIds.size
+    val days by AppSettings.trashRetentionDays.collectAsStateWithLifecycle()
+    PaperAlertDialog(
+        titleContentColor = PaperPalette.PrimaryInk,
+        textContentColor = PaperPalette.PrimaryInk,
+        onDismissRequest = { asksToTrash = false },
+        title = { Text(pluralStringResource(R.plurals.trash_these, count, count)) },
+        text = { Text(pluralStringResource(R.plurals.trash_kept_about, days, days), style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            PaperButton(
+                destructive = true,
+                onClick = {
+                    asksToTrash = false
+                    trashSelected()
+                }
+            ) { Text(stringResource(R.string.delete)) }
+        },
+        dismissButton = {
+            PaperButton(onClick = { asksToTrash = false }) { Text(stringResource(R.string.cancel)) }
+        }
+    )
 }
 
 @Composable

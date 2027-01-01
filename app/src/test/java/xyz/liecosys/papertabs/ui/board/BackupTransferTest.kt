@@ -54,6 +54,8 @@ import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.security.BackupRecord
+import xyz.liecosys.papertabs.ui.security.eraseSummary
+import xyz.liecosys.papertabs.ui.security.lastBackupText
 
 private const val PASSPHRASE = "correct horse battery staple"
 
@@ -99,6 +101,8 @@ class BackupTransferTest {
         return board.backup.stage.value as T
     }
 
+    private lateinit var said: BackupStage.Saved
+
     private fun saved(withPictures: Boolean = true, withoutLocked: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
         board.backup.prepare(PASSPHRASE, withPictures, withoutLocked)
@@ -107,7 +111,7 @@ class BackupTransferTest {
         resolver.registerOutputStream(uri, out)
         resolver.registerInputStreamSupplier(uri) { ByteArrayInputStream(out.toByteArray()) }
         board.backup.save(app, uri)
-        waitFor<BackupStage.Done>()
+        said = waitFor<BackupStage.Saved>()
         board.backup.reset()
         return out.toByteArray()
     }
@@ -430,11 +434,11 @@ class BackupTransferTest {
         val file = saved()
         assertTrue(file.size > pixels.size)
         assertEquals(listOf(picture.blob), picturesShown().map { it.blob })
-        assertTrue(PaperSonarController.toasts.value.any { it.message == "Backup saved and checked" })
+        assertTrue(said.missing.isEmpty())
         val lost = repo.pictures.add(pixels, 100, 80)
         app.getSharedPreferences("papertabs_voice_waiting", 0).edit().putString(lost.blob, "$id,,L|broken").commit()
         saved()
-        assertTrue(PaperSonarController.toasts.value.any { it.message.contains("1 recording or picture still waits") })
+        assertTrue(said.missing.any { "1 recording or picture still waits" in it })
     }
 
     @Test
@@ -452,7 +456,7 @@ class BackupTransferTest {
         assertTrue(LockedNoteVault.isLostForGood(app))
         saved(withoutLocked = true)
         assertEquals(2, open().notes)
-        assertTrue(PaperSonarController.toasts.value.any { it.message.contains("1 locked note is not in it") })
+        assertTrue(said.missing.any { "1 locked note is not in it" in it })
         assertTrue(BackupRecord.wasWithoutLocked(app))
     }
 
@@ -469,5 +473,22 @@ class BackupTransferTest {
         file.writeBytes(ByteArray(50))
         restore(RestoreChoice(onlyMissing = true))
         assertTrue("a damaged one is repaired", repo.pictures.read(picture)!!.contentEquals(pixels))
+    }
+
+    @Test
+    fun aBackupWithoutPicturesSaysSoBesideTheDate() {
+        assertEquals("No backup yet", lastBackupText(app))
+        add("One", "a")
+        saved(withPictures = false)
+        assertFalse(said.isTextOnly)
+        assertFalse(lastBackupText(app).endsWith("text only"))
+        addPicture()
+        saved(withPictures = false)
+        assertTrue(said.isTextOnly)
+        assertTrue(lastBackupText(app).startsWith("Last backup: "))
+        assertTrue(lastBackupText(app).endsWith(", text only"))
+        assertTrue(eraseSummary(app, 1, 0, BackupRecord.lastAt(app)).endsWith("Pictures, drawings and voice notes were left out."))
+        saved()
+        assertFalse(lastBackupText(app).endsWith("text only"))
     }
 }

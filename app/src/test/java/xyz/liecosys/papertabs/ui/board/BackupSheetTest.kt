@@ -29,6 +29,7 @@ import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.repository.createNewNote
 import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
 import xyz.liecosys.papertabs.data.security.BackupCipher
 import xyz.liecosys.papertabs.data.security.BackupSettings
@@ -134,5 +135,34 @@ class BackupSheetTest {
         rule.onNode(hasSetTextAction()).assertIsDisplayed()
         rule.onNodeWithText("Next").performClick()
         waitUntil("the file is open", runTimers = true, timeoutMs = 60_000) { board.backup.stage.value is BackupStage.Opened }
+    }
+
+    @Test
+    fun theSheetStaysAndSaysWhereTheBackupIs() {
+        offMain { app.repository.createNewNote().also { app.repository.saveNote(it, "One", "#CBE1F5", listOf(NoteLineEntity(noteId = it, text = "a"))) } }
+        var isClosed by mutableStateOf(false)
+        rule.setContent {
+            PaperTabsTheme {
+                PaperSheetProvider {
+                    if (!isClosed) BackupRestoreDialog(board, onDismiss = { isClosed = true }, onOpenNote = {}, onOpenFolder = {}, startWith = uri)
+                }
+            }
+        }
+        val out = java.io.ByteArrayOutputStream()
+        shadowOf(app.contentResolver).registerOutputStream(uri, out)
+        shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream(out.toByteArray()) }
+        rule.runOnIdle { board.backup.prepare(PASS) }
+        waitUntil("ready", runTimers = true, timeoutMs = 60_000) { board.backup.stage.value is BackupStage.Ready }
+        rule.runOnIdle { board.backup.save(app, uri) }
+        waitUntil("saved", runTimers = true, timeoutMs = 60_000) { board.backup.stage.value is BackupStage.Saved }
+        rule.waitForIdle()
+        assertEquals(false, isClosed)
+        rule.onNodeWithText("Backup saved and checked").assertIsDisplayed()
+        rule.onNodeWithText("Copy it somewhere else.", substring = true).assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Done").performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals(true, isClosed)
     }
 }

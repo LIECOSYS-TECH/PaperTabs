@@ -38,13 +38,14 @@ private const val TAPE_HEIGHT = 44f
 private const val BOX_SIZE = 36f
 private const val BOX_INDENT = 52f
 private const val MARK_INDENT = 30f
+private const val ROW_INDENT = 48f
 
 private sealed interface DrawnLine {
     val height: Float
 
     class Picture(val bitmap: Bitmap, val width: Float, override val height: Float) : DrawnLine
 
-    class Written(val layout: StaticLayout, val indent: Float, val mark: String?, val isTicked: Boolean?) : DrawnLine {
+    class Written(val layout: StaticLayout, val indent: Float, val mark: String?, val isTicked: Boolean?, val from: Float) : DrawnLine {
         override val height get() = layout.height.toFloat()
     }
 }
@@ -70,6 +71,7 @@ internal class NotePicture(
     private val font = AppSettings.apply { init(context) }.currentStyle.value
     private val scale = PaperTypefaces.scaleOf(font)
     private val bodyPaint = paint(34f, colors.ink)
+    private val headingPaint = paint(37f, colors.ink, isBold = true)
     private val donePaint = paint(34f, colors.done).apply { isStrikeThruText = true }
     private val smallPaint = paint(26f, colors.muted)
     private val markPaint = paint(26f, colors.ink)
@@ -157,13 +159,19 @@ internal class NotePicture(
             mark != null -> maxOf(MARK_INDENT * scale, bodyPaint.measureText(mark) + 14f)
             else -> 0f
         }
-        val paint = if (isBox && line.isChecked) donePaint else bodyPaint
+        val from = if (line.isIndented) ROW_INDENT * scale else 0f
+        val paint = when {
+            isBox && line.isChecked -> donePaint
+            line.lineType == NoteLineEntity.TYPE_HEADING -> headingPaint
+            else -> bodyPaint
+        }
         val rows = if (room == null) Int.MAX_VALUE else (room / paint.fontSpacing - 1).toInt().coerceAtLeast(1)
         return DrawnLine.Written(
-            layoutOf(line.text, paint, innerWidth - indent.toInt(), rows),
+            layoutOf(line.text, paint, innerWidth - (from + indent).toInt(), rows),
             indent,
             mark,
-            line.isChecked.takeIf { isBox }
+            line.isChecked.takeIf { isBox },
+            from
         )
     }
 
@@ -186,14 +194,14 @@ internal class NotePicture(
 
     private fun drawWritten(canvas: Canvas, line: DrawnLine.Written, y: Float) {
         val isRtl = line.layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
-        if (line.isTicked != null) canvas.withTranslation(if (isRtl) NOTE_PICTURE_WIDTH - PAD - BOX_SIZE else PAD, y) {
+        if (line.isTicked != null) canvas.withTranslation(if (isRtl) NOTE_PICTURE_WIDTH - PAD - BOX_SIZE - line.from else PAD + line.from, y) {
             drawBox(this, line.isTicked, line.layout.getLineBottom(0) / 2f, if (line.isTicked) colors.done else colors.ink)
         }
         if (line.mark != null) {
-            val x = if (isRtl) NOTE_PICTURE_WIDTH - PAD - bodyPaint.measureText(line.mark) else PAD
+            val x = if (isRtl) NOTE_PICTURE_WIDTH - PAD - bodyPaint.measureText(line.mark) - line.from else PAD + line.from
             canvas.drawText(line.mark, x, y + line.layout.getLineBaseline(0), bodyPaint)
         }
-        canvas.withTranslation(if (isRtl) PAD else PAD + line.indent, y) { line.layout.draw(this) }
+        canvas.withTranslation(if (isRtl) PAD else PAD + line.from + line.indent, y) { line.layout.draw(this) }
     }
 
     private fun drawPicture(canvas: Canvas, picture: Bitmap, left: Float, top: Float, width: Float, height: Float) {

@@ -80,6 +80,10 @@ class MainBoardViewModel(
 
     var cardsInView = 0
 
+    internal var found: Pair<Long, String>? = null
+
+    fun takeFound(noteId: Long): String? = found?.takeIf { it.first == noteId }?.second.also { found = null }
+
     fun noteIsOpen() {
         lastLeft = null
     }
@@ -204,7 +208,12 @@ class MainBoardViewModel(
         initialValue = MainBoardUiState()
     )
 
-    val searchHits: StateFlow<SearchHits> = searchHits(searchText, uiState.map { it.notes }, AppSettings.hideLockedTitles).stateIn(
+    val searchHits: StateFlow<SearchHits> = searchHits(
+        searchText,
+        uiState.map { it.notes },
+        AppSettings.hideLockedTitles,
+        text(R.string.voice_note)
+    ).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = SearchHits.None
@@ -240,6 +249,19 @@ class MainBoardViewModel(
 
     fun bulkSetPinned(noteIds: Set<Long>, isPinned: Boolean): () -> Unit =
         changeNotes(noteIds, isPinned, { it.isPinned }, { NotePatch(pinned = it) }, repository::bulkSetPinned)
+
+    fun tick(noteId: Long, lineId: Long, isChecked: Boolean, canUndo: Boolean = true) {
+        change(BoardChange(mapOf(noteId to NotePatch(ticks = mapOf(lineId to isChecked))))) {
+            check(repository.setLineChecked(noteId, lineId, isChecked, keepsPlace = true)) { "not ticked" }
+            if (canUndo) PaperSonarController.show(
+                message = text(if (isChecked) R.string.ticked else R.string.unticked),
+                tone = SonarTone.SUCCESS,
+                actionLabel = text(R.string.undo),
+                onAction = { tick(noteId, lineId, !isChecked, canUndo = false) },
+                key = "board-tick"
+            )
+        }
+    }
 
     fun bulkUpdateColor(noteIds: Set<Long>, colorHex: String): () -> Unit =
         changeNotes(noteIds, colorHex, { it.colorHex }, { NotePatch(color = it) }, repository::bulkUpdateColor)

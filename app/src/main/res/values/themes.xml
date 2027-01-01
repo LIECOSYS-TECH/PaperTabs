@@ -6,9 +6,6 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_blue</item>
     </style>
 
-    <style name="Theme.PaperTabs.Start">
-        <item name="android:windowSplashScreenBackground">@color/paper_canvas_light</item>
-    </style>
     <style name="Theme.PaperTabs.Blue">
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_blue</item>
     </style>

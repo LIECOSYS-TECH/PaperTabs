@@ -8,7 +8,7 @@ internal data class SplitResult(val lines: List<EditableLine>, val focusIndex: I
 
 internal data class JoinResult(val lines: List<EditableLine>, val focusKey: Long, val focusOffset: Int)
 
-internal data class MarkedLine(val lineType: String, val text: String, val isChecked: Boolean = false)
+internal data class MarkedLine(val lineType: String, val text: String, val isChecked: Boolean = false, val isIndented: Boolean = false)
 
 internal data class CleanText(val text: String, val caret: Int)
 
@@ -54,8 +54,9 @@ internal fun splitListLine(
         dbId = if (first) line.dbId else 0L,
         uuid = if (first) line.uuid else null,
         text = text,
-        lineType = line.lineType,
-        isChecked = line.isChecked && ticked
+        lineType = if (line.isHeading && !first) NoteLineEntity.TYPE_TEXT else line.lineType,
+        isChecked = line.isChecked && ticked,
+        isIndented = line.isIndented
     )
 
     if (parts.size <= 2) {
@@ -64,6 +65,10 @@ internal fun splitListLine(
             ?: return SplitResult(listOf(row(top, first = true, ticked = true)), 0, caretCol)
         val bottom = if (caretRow == 1 && caretCol == 0) below.removePrefix(" ") else below
         val topBlank = top.isBlank()
+        if (line.isHeading && topBlank) {
+            val above = row(top, first = true, ticked = false).copy(lineType = NoteLineEntity.TYPE_TEXT)
+            return SplitResult(listOf(above, row(bottom, first = false, ticked = false).copy(lineType = line.lineType)), caretRow, caretCol)
+        }
         return SplitResult(
             listOf(
                 row(top, first = true, ticked = !topBlank),
@@ -99,15 +104,40 @@ internal fun splitListLine(
 internal fun placeForNewLine(lines: List<EditableLine>, sortsTicked: Boolean): Int {
     if (!sortsTicked || lines.lastOrNull()?.isChecklist != true) return lines.size
     val from = lines.indexOfLast { !it.isChecklist } + 1
-    val lastOpen = (from..lines.lastIndex).lastOrNull { !lines[it].isChecked } ?: return from
-    return lastOpen + 1
+    val lastOpen = (from..lines.lastIndex).lastOrNull { !lines[it].isChecked && !lines[it].isIndented } ?: return from
+    return lines.endOfGroup(lastOpen)
 }
 
-internal fun backspaceAtStart(lines: List<EditableLine>, key: Long): JoinResult? {
+internal fun List<EditableLine>.endOfGroup(at: Int): Int {
+    var end = at + 1
+    while (end < size && this[end].isIndented) end++
+    return end
+}
+
+internal fun List<EditableLine>.startOfGroup(at: Int): Int {
+    var start = at
+    while (start > 0 && this[start].isIndented) start--
+    return start
+}
+
+internal fun withItsRows(before: List<EditableLine>, now: List<EditableLine>, key: Long?): List<EditableLine> {
+    val from = before.indexOfFirst { it.clientKey == key }
+    if (from == -1 || before[from].isIndented || !NoteLineEntity.isList(before[from].lineType)) return now
+    val below = before.subList(from + 1, before.endOfGroup(from)).mapTo(HashSet()) { it.clientKey }
+    if (below.isEmpty()) return now
+    val (rows, rest) = now.partition { it.clientKey in below }
+    val at = rest.indexOfFirst { it.clientKey == key } + 1
+    return rest.subList(0, at) + rows + rest.subList(at, rest.size)
+}
+
+internal fun backspaceAtStart(lines: List<EditableLine>, key: Long, movesOut: Boolean = true): JoinResult? {
     val index = lines.indexOfFirst { it.clientKey == key }
     if (index == -1) return null
     val line = lines[index]
     if (line.isPicture) return null
+    if (movesOut && line.isIndented) {
+        return JoinResult(lines.map { if (it.clientKey == key) it.copy(isIndented = false) else it }, key, 0)
+    }
     if (index > 0 && lines[index - 1].isPicture) {
         if (line.text.isNotEmpty()) return null
         val land = lines.take(index).lastOrNull { !it.isPicture } ?: lines.drop(index + 1).firstOrNull { !it.isPicture } ?: return null
@@ -116,7 +146,7 @@ internal fun backspaceAtStart(lines: List<EditableLine>, key: Long): JoinResult?
     if (index > 0) {
         val above = lines[index - 1]
         val base = if (above.text.isBlank() && line.text.isNotBlank()) {
-            above.copy(text = "", lineType = line.lineType, isChecked = line.isChecked)
+            above.copy(text = "", lineType = line.lineType, isChecked = line.isChecked, isIndented = line.isIndented)
         } else {
             above
         }
@@ -175,15 +205,17 @@ internal fun pasteIntoList(
     val marked = parseMarkedRows(paste.rows)
     if (marked.all { it == null }) return null
     val rows = ArrayList<EditableLine>(paste.rows.size + 2)
-    fun add(text: String, type: String, ticked: Boolean) {
+    fun add(text: String, type: String, ticked: Boolean, isIndented: Boolean = line.isIndented) {
         val first = rows.isEmpty()
+        val kept = if (type == NoteLineEntity.TYPE_HEADING && !first) NoteLineEntity.TYPE_TEXT else type
         rows += EditableLine(
             clientKey = if (first) line.clientKey else newKey(),
             dbId = if (first) line.dbId else 0L,
             uuid = if (first) line.uuid else null,
             text = text,
-            lineType = type,
-            isChecked = ticked
+            lineType = kept,
+            isChecked = ticked,
+            isIndented = isIndented && NoteLineEntity.isList(kept)
         )
     }
     val hasBefore = paste.before.isNotBlank()
@@ -196,7 +228,12 @@ internal fun pasteIntoList(
         if (i == 0 && joinsFirst) {
             add(paste.before + text, line.lineType, line.isChecked)
         } else {
-            add(text, if (isBox) NoteLineEntity.TYPE_CHECKBOX else line.lineType, isBox && mark?.isChecked == true)
+            add(
+                text,
+                if (isBox) NoteLineEntity.TYPE_CHECKBOX else line.lineType,
+                isBox && mark?.isChecked == true,
+                line.isIndented || mark?.isIndented == true
+            )
         }
     }
     val focus = rows.lastIndex
@@ -219,7 +256,7 @@ internal fun pasteIntoPlain(
     val paste = pastedRows(line.text, clean.text, clean.caret) ?: return null
     val marked = parseMarkedRows(paste.rows).map { it ?: return null }
     val rows = ArrayList<EditableLine>(marked.size + 2)
-    fun add(text: String, type: String, ticked: Boolean) {
+    fun add(text: String, type: String, ticked: Boolean, isIndented: Boolean = false) {
         val first = rows.isEmpty()
         rows += EditableLine(
             clientKey = if (first) line.clientKey else newKey(),
@@ -227,13 +264,14 @@ internal fun pasteIntoPlain(
             uuid = if (first) line.uuid else null,
             text = text,
             lineType = type,
-            isChecked = ticked
+            isChecked = ticked,
+            isIndented = isIndented
         )
     }
     val before = paste.before.removeSuffix("\n")
     val after = paste.after.removePrefix("\n")
     if (before.isNotBlank()) add(before, NoteLineEntity.TYPE_TEXT, false)
-    marked.forEach { add(it.text, it.lineType, it.isChecked) }
+    marked.forEach { add(it.text, it.lineType, it.isChecked, it.isIndented) }
     val focus = rows.lastIndex
     if (after.isNotBlank()) add(after, NoteLineEntity.TYPE_TEXT, false)
     return SplitResult(rows, focus, rows[focus].text.length)
@@ -278,11 +316,16 @@ internal fun typeBreakInList(
     if (index == -1) return null
     val line = lines[index]
     if (line.text.isBlank() && newText.isBlank()) {
+        if (line.isIndented) return lines.with(index, SplitResult(listOf(line.copy(text = "", isIndented = false)), 0, 0))
         val plain = line.copy(text = "", lineType = NoteLineEntity.TYPE_TEXT, isChecked = false)
         return lines.with(index, SplitResult(listOf(plain), 0, 0))
     }
     val split = pasteIntoList(line, newText, caret, newKey) ?: splitListLine(line, newText, caret, newKey)
-    return lines.with(index, shortened(split, newKey))
+    val joinsRowsBelow = !line.isIndented && lines.getOrNull(index + 1)?.isIndented == true && split.lines.first().text.isNotBlank()
+    val rows = if (!joinsRowsBelow) split.lines else split.lines.mapIndexed { at, row ->
+        if (at > 0 && NoteLineEntity.isList(row.lineType)) row.copy(isIndented = true) else row
+    }
+    return lines.with(index, shortened(SplitResult(rows, split.focusIndex, split.focusOffset), newKey))
 }
 
 internal fun pasteMarkedRows(
@@ -307,9 +350,28 @@ internal fun rowsOf(line: EditableLine, lineType: String, newKey: () -> Long): L
             uuid = if (i == 0) line.uuid else null,
             text = text,
             lineType = lineType,
-            isChecked = line.isChecked && lineType == NoteLineEntity.TYPE_CHECKBOX
+            isChecked = line.isChecked && lineType == NoteLineEntity.TYPE_CHECKBOX,
+            isIndented = line.isIndented && NoteLineEntity.isList(lineType)
         )
     }
+}
+
+internal fun changeRows(line: EditableLine, from: Int, to: Int, lineType: String, newKey: () -> Long): SplitResult {
+    val text = line.text
+    val start = text.lastIndexOf('\n', from.coerceIn(0, text.length) - 1) + 1
+    val end = text.indexOf('\n', to.coerceIn(0, text.length)).let { if (it == -1) text.length else it }
+    fun rest(part: String) = if (part.isBlank()) emptyList() else {
+        listOf(line.copy(clientKey = newKey(), dbId = 0L, uuid = null, text = part))
+    }
+    val above = rest(text.substring(0, start).trimEnd('\n'))
+    val changed = rowsOf(line.copy(text = text.substring(start, end)), lineType, newKey)
+    val below = rest(text.substring(end).trimStart('\n'))
+    val last = changed.last().text.length
+    return SplitResult(
+        above + changed + below,
+        above.size + changed.lastIndex,
+        if (changed.size == 1) (to - start).coerceIn(0, last) else last
+    )
 }
 
 internal fun splitOldListLines(lines: List<EditableLine>, newKey: () -> Long): List<EditableLine> {
@@ -349,7 +411,8 @@ internal fun pasteIntoTitle(newTitle: String, lines: List<EditableLine>, newKey:
             clientKey = newKey(),
             text = mark?.text ?: raw,
             lineType = mark?.lineType ?: NoteLineEntity.TYPE_TEXT,
-            isChecked = mark?.isChecked == true
+            isChecked = mark?.isChecked == true,
+            isIndented = mark?.isIndented == true
         )
         shortened(SplitResult(listOf(line), 0, 0), newKey).lines
     }
@@ -416,7 +479,9 @@ internal class EnterCarry(private val allocate: () -> Long) {
         if ('\n' in text && line.lineType != NoteLineEntity.TYPE_TEXT) {
             if (line.text.isBlank() && text.isNotBlank() && text.substringBefore('\n').isBlank()) {
                 val rest = text.substringAfter('\n')
-                val plain = line.copy(text = rest, lineType = NoteLineEntity.TYPE_TEXT, isChecked = false)
+                val plain = if (line.isIndented) line.copy(text = rest, isIndented = false) else {
+                    line.copy(text = rest, lineType = NoteLineEntity.TYPE_TEXT, isChecked = false)
+                }
                 return JoinResult(base.map { if (it.clientKey == target) plain else it }, target, rest.length)
             }
             return typeBreakInList(base, target, text, caret, ::newKey)
@@ -445,7 +510,8 @@ internal class ChangedSpot(val key: Long, val offset: Int)
 
 internal fun changedSpot(before: List<EditableLine>, after: List<EditableLine>): ChangedSpot? {
     fun isSame(a: EditableLine, b: EditableLine) =
-        a.clientKey == b.clientKey && a.text == b.text && a.lineType == b.lineType && a.isChecked == b.isChecked && a.picture == b.picture
+        a.clientKey == b.clientKey && a.text == b.text && a.lineType == b.lineType && a.isChecked == b.isChecked && a.picture == b.picture &&
+            a.isIndented == b.isIndented
     val shorter = minOf(before.size, after.size)
     var start = 0
     while (start < shorter && isSame(before[start], after[start])) start++

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,9 +63,16 @@ fun NoteEditorScreen(
     onBackUp: () -> Unit,
     onDuplicated: (Duplicate) -> Unit,
     onDeleted: (NoteLeft.Trashed) -> Unit,
-    onClosed: (NoteClosed) -> Unit = {}
+    onClosed: (NoteClosed) -> Unit = {},
+    onStay: () -> Unit = {},
+    onLeaver: (() -> Unit, Boolean) -> Unit = { _, _ -> }
 ) {
-    val page = rememberNotePage(viewModel, NoteExits(onNavigateBack, onBackUp, onDuplicated, onDeleted))
+    val page = rememberNotePage(viewModel, NoteExits(onNavigateBack, onBackUp, onDuplicated, onDeleted, onStay))
+    DisposableEffect(page) {
+        val leave = page::handleBack
+        onLeaver(leave, true)
+        onDispose { onLeaver(leave, false) }
+    }
     val photo = rememberPagePhoto()
     val picture = remember(photo) { PagePicture(photo) }
     page.ClosesWithItsNote(picture, onClosed)
@@ -88,7 +96,8 @@ private fun NotePage.TakesBack() {
     val isStaying = LocalNavVisibilityScope.current?.transition?.targetState != EnterExitState.PostExit
     val isBlank by remember(fullState) { derivedStateOf { fullState.value.isBlank } }
     BackHandler(enabled = isStaying && (uiState.isLocked || isBlank || uiState.saveError != null), onBack = { handleBack() })
-    BackHandler(enabled = isStaying && linesController.find.isOpen, onBack = linesController.find::close)
+    val find = linesController.find
+    BackHandler(enabled = isStaying && find.isOpen && !find.isFromSearch, onBack = find::close)
 }
 
 @Composable

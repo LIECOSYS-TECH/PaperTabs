@@ -3,38 +3,51 @@ package xyz.liecosys.papertabs.data.voice
 
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.security.GeneralSecurityException
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureStore
 
 private const val HEADER = 7
-private const val LARGEST_SHARED = 256L * 1024 * 1024
 
 internal object VoiceExport {
-    fun aac(store: PictureStore, picture: Picture): ByteArray? {
+    fun isWhole(store: PictureStore, picture: Picture): Boolean = withFile(store, picture) { file ->
+        try {
+            val chunks = file.chunks()
+            chunks.forEach(file::read)
+            chunks.isNotEmpty()
+        } catch (problem: GeneralSecurityException) {
+            false
+        } catch (problem: IOException) {
+            false
+        }
+    }
+
+    fun write(store: PictureStore, picture: Picture, out: OutputStream) = withFile(store, picture) { file ->
+        file.chunks().forEach { chunk ->
+            val piece = ByteArrayOutputStream(chunk.size + chunk.frames * HEADER)
+            file.read(chunk).forEach { piece.addFrame(it) }
+            piece.writeTo(out)
+        }
+    }
+
+    private fun ByteArrayOutputStream.addFrame(frame: ByteArray) {
+        val whole = frame.size + HEADER
+        write(0xFF)
+        write(0xF1)
+        write(0x50)
+        write(0x40 or (whole shr 11))
+        write((whole shr 3) and 0xFF)
+        write(((whole and 7) shl 5) or 0x1F)
+        write(0xFC)
+        write(frame)
+    }
+
+    private fun <T> withFile(store: PictureStore, picture: Picture, use: (VoiceFile) -> T): T {
         val key = Base64.decode(picture.key, Base64.NO_WRAP)
         return try {
-            val file = VoiceFile(store, picture.blob, key)
-            val chunks = file.chunks()
-            if (chunks.isEmpty() || file.length() > LARGEST_SHARED) return null
-            val out = ByteArrayOutputStream(file.length().toInt())
-            chunks.forEach { chunk ->
-                file.read(chunk).forEach { frame ->
-                    val whole = frame.size + HEADER
-                    out.write(0xFF)
-                    out.write(0xF1)
-                    out.write(0x50)
-                    out.write(0x40 or (whole shr 11))
-                    out.write((whole shr 3) and 0xFF)
-                    out.write(((whole and 7) shl 5) or 0x1F)
-                    out.write(0xFC)
-                    out.write(frame)
-                }
-            }
-            out.toByteArray()
-        } catch (problem: Exception) {
-            null
-        } catch (problem: OutOfMemoryError) {
-            null
+            use(VoiceFile(store, picture.blob, key))
         } finally {
             key.fill(0)
         }

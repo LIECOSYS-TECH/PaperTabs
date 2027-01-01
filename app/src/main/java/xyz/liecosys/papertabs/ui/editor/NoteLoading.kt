@@ -112,7 +112,7 @@ internal suspend fun NoteEditorViewModel.takeOutsideChanges() {
     lastPersistedContent = PersistedContentSnapshot(
         now.title,
         now.colorHex,
-        now.lines.map { PersistedLineSnapshot(it.text, it.lineType, it.isChecked, it.picture) }
+        now.lines.map { PersistedLineSnapshot(it.text, it.lineType, it.isChecked, it.picture, it.isIndented) }
     )
 }
 

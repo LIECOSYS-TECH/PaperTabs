@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.util.Base64
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.FutureTask
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -76,6 +77,8 @@ object VoiceRecorder {
     private var session: Session? = null
     private var worker: Thread? = null
 
+    internal var longestFrames = LONGEST_FRAMES
+
     @Synchronized
     fun start(context: Context, noteId: Long, continuing: Picture? = null): Boolean {
         if (session != null) return false
@@ -140,10 +143,12 @@ object VoiceRecorder {
         var input: VoiceInput? = null
         var startFrames = 0L
         var frames = 0L
+        private var before = session.before
+        private var copy: FutureTask<Long>? = null
         val isEmpty get() = frames == startFrames
 
         fun written(): String {
-            val before = session.before?.voice
+            val before = before?.voice
             val info = VoiceInfo(
                 durationMs = millisOf(frames),
                 bars = joinedBars(before?.bars.orEmpty(), before?.durationMs ?: 0L, loudness.bars(), millisOf(frames - startFrames)),
@@ -154,11 +159,11 @@ object VoiceRecorder {
             return Picture(session.blob, Base64.encodeToString(session.key, Base64.NO_WRAP), 1, 1, file.length(), voice = info).write()
         }
 
-        fun keep() = VoiceInbox.keep(app, session.noteId, written(), session.before?.blob)
+        fun keep() = VoiceInbox.keep(app, session.noteId, written(), before?.blob)
 
-        fun flush() {
+        fun flush(isLast: Boolean = false) {
             if (session.isThrownAway) waiting.clear()
-            if (waiting.isEmpty()) return
+            if (waiting.isEmpty() || !isOldPartReady(isLast)) return
             file.append(waiting)
             waiting.clear()
             keep()
@@ -171,10 +176,42 @@ object VoiceRecorder {
 
         fun continueBefore(before: Picture) {
             val key = Base64.decode(before.key, Base64.NO_WRAP)
-            val length = checkNotNull(before.voice).durationMs
-            startFrames = VoiceFile(store, before.blob, key).copyTo(file, framesAt(length + FRAME_SAMPLES * 1000L / SAMPLE_RATE))
-            key.fill(0)
+            val wanted = framesAt(checkNotNull(before.voice).durationMs + FRAME_SAMPLES * 1000L / SAMPLE_RATE)
+            val old = VoiceFile(store, before.blob, key)
+            startFrames = minOf(old.frameCount(), wanted)
             frames = startFrames
+            copy = FutureTask {
+                try {
+                    old.copyTo(file, wanted)
+                } finally {
+                    key.fill(0)
+                }
+            }.also { Thread(it, "voice-copy").start() }
+        }
+
+        private fun isOldPartReady(isLast: Boolean): Boolean {
+            val running = copy ?: return true
+            if (!isLast && !running.isDone) return false
+            val isCopied = startFrames > 0L && runCatching { running.get() }.getOrNull() == startFrames
+            copy = null
+            if (!isCopied) startNewRecording()
+            return true
+        }
+
+        private fun startNewRecording() {
+            val skipped = millisOf(startFrames)
+            store.delete(listOf(session.blob))
+            before = null
+            frames -= startFrames
+            startFrames = 0L
+            session.elapsedMs = millisOf(frames)
+            session.moments.replaceAll { _, at -> (at - skipped).coerceAtLeast(0L) }
+            PaperSonarController.show(app.getString(R.string.voice_old_part_unreadable), tone = SonarTone.WARNING)
+        }
+
+        fun awaitCopy() {
+            copy?.let { runCatching { it.get() } }
+            copy = null
         }
 
         fun letGoOfMicrophone() {
@@ -193,10 +230,10 @@ object VoiceRecorder {
             encoder = VoiceHardware.machine.encoder(if (AppSettings.highQualityVoice.value) HIGH_BIT_RATE else CLEAR_BIT_RATE)
             listen(take, encoder)
             encoder.finish().forEach(take::add)
-            take.flush()
+            take.flush(isLast = true)
         } catch (problem: Exception) {
             failed = true
-            runCatching { take.flush() }
+            runCatching { take.flush(isLast = true) }
         } finally {
             take.letGoOfMicrophone()
             encoder?.release()
@@ -207,7 +244,7 @@ object VoiceRecorder {
     private fun listen(take: Take, encoder: VoiceEncoder) {
         val current = take.session
         val buffer = ShortArray(SAMPLES_A_LEVEL)
-        while (!current.isStopping && take.frames < LONGEST_FRAMES) {
+        while (!current.isStopping && take.frames < longestFrames) {
             if (current.isPaused) {
                 if (take.input != null) {
                     take.letGoOfMicrophone()
@@ -255,6 +292,7 @@ object VoiceRecorder {
 
     private fun finish(take: Take, failed: Boolean) {
         val current = take.session
+        take.awaitCopy()
         if (current.isThrownAway || take.isEmpty) {
             VoiceInbox.drop(take.app, current.blob)
             take.store.delete(listOf(current.blob))
@@ -265,6 +303,9 @@ object VoiceRecorder {
         synchronized(this) {
             session = null
             state.value = null
+        }
+        if (!failed && !current.isStopping && !take.isEmpty) {
+            PaperSonarController.show(take.app.getString(R.string.voice_full_length), tone = SonarTone.WARNING)
         }
         if (failed && !current.isThrownAway) {
             val problem = if (take.isEmpty) R.string.voice_record_nothing else R.string.voice_record_failed

@@ -123,4 +123,14 @@ class ReminderDialogTest {
         assertEquals(at("2026-12-25T18:00:00"), nextEvening(at("2026-12-24T17:58:00")))
         assertEquals(DayOfWeek.THURSDAY, nextEvening(at("2026-12-24T17:00:00")).dayOfWeek)
     }
+
+    @Test
+    fun theUsualTimesStayAndKeepTheRepeat() {
+        val at = LocalDateTime.now(zone).plusDays(2).withHour(8).toMillis(zone)
+        showFor(ReminderPlan.of(at, RepeatRule.DAILY))
+        rule.onNodeWithText("Pick date and time").assertDoesNotExist()
+        tap("In 1 hour")
+        assertEquals(RepeatRule.DAILY, set.single().repeat)
+        assertTrue(set.single().at - System.currentTimeMillis() in 59 * 60_000L..61 * 60_000L)
+    }
 }

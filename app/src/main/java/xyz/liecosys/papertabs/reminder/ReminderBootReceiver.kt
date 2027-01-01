@@ -4,6 +4,7 @@ package xyz.liecosys.papertabs.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import xyz.liecosys.papertabs.PaperTabsApp
 
 class ReminderBootReceiver : BroadcastReceiver() {
 
@@ -15,6 +16,9 @@ class ReminderBootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED -> true
             else -> false
         }
-        if (isExpected) work(context) { _, repository -> repository.checkReminders() }
+        if (isExpected) work(context) { app, repository ->
+            repository.checkReminders()
+            KeptLists.refresh(app as PaperTabsApp)
+        }
     }
 }

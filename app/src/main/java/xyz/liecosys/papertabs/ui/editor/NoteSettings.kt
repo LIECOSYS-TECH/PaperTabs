@@ -84,6 +84,11 @@ fun NoteEditorViewModel.setLocked(locked: Boolean, onResult: (Boolean) -> Unit =
     onResult = onResult
 ) { repository.setLocked(noteId, locked) }
 
+internal fun NoteEditorViewModel.lockAndHide(onResult: (Boolean) -> Unit) = setLocked(true) { worked ->
+    if (worked) dropPlaintext()
+    onResult(worked)
+}
+
 fun NoteEditorViewModel.setReminder(plan: ReminderPlan?, onResult: (Boolean) -> Unit = {}) {
     val before = _uiState.value
     change(

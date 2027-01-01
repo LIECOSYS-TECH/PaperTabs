@@ -216,7 +216,7 @@ class PictureTest {
         assertEquals(0, BitmapFactory.decodeByteArray(ready.bytes, 0, ready.bytes.size).getPixel(3, 3))
         val exported = exportedOf(repo.pictures, repo.pictures.add(ready.bytes, ready.width, ready.height))!!
         assertEquals("png", exported.extension)
-        assertArrayEquals(ready.bytes, exported.bytes)
+        assertArrayEquals(ready.bytes, java.io.ByteArrayOutputStream().also(exported.writeTo).toByteArray())
     }
 
     @Test

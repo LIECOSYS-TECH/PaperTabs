@@ -171,6 +171,39 @@ object PaperIcons {
         )
     }
 
+    val MorphHeading: MorphIconData by lazy {
+        MorphIconData(
+            name = "Heading",
+            strokes = listOf(
+                MorphStroke(listOf(Offset(6f, 5f), Offset(6f, 19f))),
+                MorphStroke(listOf(Offset(18f, 5f), Offset(18f, 19f))),
+                MorphStroke(listOf(Offset(6f, 12f), Offset(18f, 12f)))
+            )
+        )
+    }
+
+    val MorphMoveIn: MorphIconData by lazy {
+        MorphIconData(
+            name = "MoveIn",
+            strokes = listOf(
+                MorphStroke(listOf(Offset(4f, 5f), Offset(4f, 19f))),
+                MorphStroke(listOf(Offset(9f, 12f), Offset(20f, 12f))),
+                MorphStroke(listOf(Offset(15f, 7f), Offset(20f, 12f), Offset(15f, 17f)))
+            )
+        )
+    }
+
+    val MorphMoveOut: MorphIconData by lazy {
+        MorphIconData(
+            name = "MoveOut",
+            strokes = listOf(
+                MorphStroke(listOf(Offset(20f, 5f), Offset(20f, 19f))),
+                MorphStroke(listOf(Offset(15f, 12f), Offset(4f, 12f))),
+                MorphStroke(listOf(Offset(9f, 7f), Offset(4f, 12f), Offset(9f, 17f)))
+            )
+        )
+    }
+
     val MorphChecklistOff: MorphIconData by lazy {
         MorphIconData(
             name = "ChecklistOff",

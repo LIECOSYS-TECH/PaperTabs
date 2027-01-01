@@ -81,7 +81,7 @@ class ToggleWidgetLineAction : ActionCallback {
         val isSaved = app.appScope.async {
             runCatching {
                 val appWidgetId = GlanceAppWidgetManager(app).getAppWidgetId(glanceId)
-                !WidgetLock.isLockedFor(app, appWidgetId) && app.repository.setWidgetLineChecked(noteId, lineId, isChecked)
+                !WidgetLock.isLockedFor(app, appWidgetId) && app.repository.setLineChecked(noteId, lineId, isChecked)
             }.getOrDefault(false)
         }.await()
         if (isSaved) {
@@ -216,6 +216,7 @@ private class LinePicture(
     val image: Bitmap? = null
 )
 
+private const val INDENT_DP = 18f
 private const val PICTURES_SHOWN = 2
 private const val PICTURE_SIDE = 360
 private val PICTURE_HEIGHT = 120.dp
@@ -251,6 +252,7 @@ private fun linePictures(
                 continue
             }
             val isBox = line.isChecklist || line.lineType == NoteLineEntity.TYPE_CHECKBOX
+            val room = if (line.isIndented) widthDp - INDENT_DP else widthDp
             val isChecked = ticks[line.id] ?: line.isChecked
             val picture = if (isBox) {
                 WidgetTextRenderer.draw(
@@ -259,7 +261,7 @@ private fun linePictures(
                     TextLook(
                         sizeSp = 13.5f,
                         color = if (isChecked) ink.quiet else ink.text,
-                        widthDp = (widthDp - BOX_DP).coerceAtLeast(40f),
+                        widthDp = (room - BOX_DP).coerceAtLeast(40f),
                         maxLines = 8,
                         isStruck = isChecked
                     )
@@ -270,7 +272,7 @@ private fun linePictures(
                     line.lineType == NoteLineEntity.TYPE_BULLET -> "\u2022 ${line.text}"
                     else -> line.text
                 }
-                WidgetTextRenderer.draw(context, text, TextLook(13.5f, ink.text, widthDp, maxLines = 12))
+                WidgetTextRenderer.draw(context, text, TextLook(13.5f, ink.text, room, maxLines = 12, isBold = line.lineType == NoteLineEntity.TYPE_HEADING))
             }
             if (!budget.takes(picture)) break
             add(LinePicture(line, isBox, isChecked, picture))
@@ -289,22 +291,24 @@ private fun NoteText(view: WidgetView.Shown, ink: WidgetInk, widthDp: Float, isL
     val openNote = actionStartActivity(openAppIntent(context, note.id))
 
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Box(modifier = GlanceModifier.defaultWeight().clickable(openNote), contentAlignment = Alignment.CenterStart) {
-            if (title.isNotEmpty()) {
-                Picture(
-                    WidgetTextRenderer.draw(
-                        context,
-                        title,
-                        TextLook(
-                            sizeSp = if (isLow) 14.5f else 16f,
-                            color = ink.text,
-                            widthDp = (widthDp - 38f).coerceAtLeast(40f),
-                            maxLines = if (isLow) 1 else 2,
-                            isBold = true
-                        )
-                    )
+        val name = title.takeIf { it.isNotEmpty() }?.let {
+            WidgetTextRenderer.draw(
+                context,
+                it,
+                TextLook(
+                    sizeSp = if (isLow) 14.5f else 16f,
+                    color = ink.text,
+                    widthDp = (widthDp - 38f).coerceAtLeast(40f),
+                    maxLines = if (isLow) 1 else 2,
+                    isBold = true
                 )
-            }
+            )
+        }
+        Box(
+            modifier = GlanceModifier.defaultWeight().clickable(openNote),
+            contentAlignment = Alignment(name?.side(context) ?: Alignment.Start, Alignment.CenterVertically)
+        ) {
+            if (name != null) Picture(name)
         }
         Spacer(modifier = GlanceModifier.width(6.dp))
         WriteButton(ink, ink.chip)
@@ -331,7 +335,10 @@ private fun NoteText(view: WidgetView.Shown, ink: WidgetInk, widthDp: Float, isL
             if (row.isBox) {
                 TickRow(row, note.id, ink)
             } else {
-                Box(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.5.dp).clickable(openNote)) {
+                Box(
+                    modifier = GlanceModifier.fillMaxWidth().padding(vertical = 1.5.dp).clickable(openNote).indented(row, context),
+                    contentAlignment = Alignment(row.picture.side(context), Alignment.Top)
+                ) {
                     if (row.image == null) {
                         Picture(row.picture)
                     } else {
@@ -361,18 +368,34 @@ private fun NoteText(view: WidgetView.Shown, ink: WidgetInk, widthDp: Float, isL
     }
 }
 
+private fun GlanceModifier.indented(row: LinePicture, context: Context): GlanceModifier = when {
+    !row.line.isIndented -> this
+    row.picture.isOtherWay(context) -> padding(end = INDENT_DP.dp)
+    else -> padding(start = INDENT_DP.dp)
+}
+
 @Composable
 private fun TickRow(row: LinePicture, noteId: Long, ink: WidgetInk) {
-    Box(modifier = GlanceModifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-        Picture(row.picture, modifier = GlanceModifier.padding(start = BOX_DP.dp), spoken = null)
+    val isOtherWay = row.picture.isOtherWay(LocalContext.current)
+    val height = (row.picture.heightDp + 6f).coerceAtLeast(34f).dp
+    val toggle = actionRunCallback<ToggleWidgetLineAction>(actionParametersOf(KEY_NOTE_ID to noteId, KEY_LINE_ID to row.line.id))
+    val toggleByText = actionRunCallback<ToggleWidgetLineAction>(
+        actionParametersOf(KEY_NOTE_ID to noteId, KEY_LINE_ID to row.line.id, ToggleableStateKey to !row.isChecked)
+    )
+    Box(
+        modifier = GlanceModifier.fillMaxWidth().indented(row, LocalContext.current),
+        contentAlignment = if (isOtherWay) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Picture(
+            row.picture,
+            modifier = if (isOtherWay) GlanceModifier.padding(end = BOX_DP.dp) else GlanceModifier.padding(start = BOX_DP.dp),
+            spoken = null
+        )
+        if (isOtherWay) Box(modifier = GlanceModifier.fillMaxWidth().height(height).clickable(toggleByText)) {}
         CheckBox(
             checked = row.isChecked,
-            onCheckedChange = actionRunCallback<ToggleWidgetLineAction>(
-                actionParametersOf(KEY_NOTE_ID to noteId, KEY_LINE_ID to row.line.id)
-            ),
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .height((row.picture.heightDp + 6f).coerceAtLeast(34f).dp),
+            onCheckedChange = toggle,
+            modifier = (if (isOtherWay) GlanceModifier.width(BOX_DP.dp) else GlanceModifier.fillMaxWidth()).height(height),
             text = row.picture.shown,
             style = TextStyle(color = ColorProvider(Color.Transparent), fontSize = 1.sp),
             colors = CheckboxDefaults.colors(

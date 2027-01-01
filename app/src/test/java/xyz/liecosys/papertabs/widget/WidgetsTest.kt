@@ -169,19 +169,19 @@ class WidgetsTest {
     fun aTickMovesTheLineOnlyWithAutoSortAndOnlyInAnOpenNote() {
         val id = add("List", "a", "b", "c", type = NoteLineEntity.TYPE_CHECKBOX)
         val first = lines(id).first().id
-        assertTrue(offMain { app.repository.setWidgetLineChecked(id, first, true) })
+        assertTrue(offMain { app.repository.setLineChecked(id, first, true) })
         assertEquals(listOf("a", "b", "c"), lines(id).map { it.text })
-        assertFalse(offMain { app.repository.setWidgetLineChecked(id, first, true) })
-        offMain { app.repository.setWidgetLineChecked(id, first, false) }
+        assertFalse(offMain { app.repository.setLineChecked(id, first, true) })
+        offMain { app.repository.setLineChecked(id, first, false) }
         AppSettings.autoSortChecked.set(app, true)
-        offMain { app.repository.setWidgetLineChecked(id, first, true) }
+        offMain { app.repository.setLineChecked(id, first, true) }
         assertEquals(listOf("b", "c", "a"), lines(id).map { it.text })
-        offMain { app.repository.setWidgetLineChecked(id, first, false) }
+        offMain { app.repository.setLineChecked(id, first, false) }
         assertEquals(listOf("b", "c", "a"), lines(id).map { it.text })
         offMain { dao.setLocked(id, true) }
         val before = offMain { app.repository.getNoteRow(id)!!.updatedAt }
         Thread.sleep(5)
-        assertFalse(offMain { app.repository.setWidgetLineChecked(id, first, true) })
+        assertFalse(offMain { app.repository.setLineChecked(id, first, true) })
         assertEquals(before, offMain { app.repository.getNoteRow(id)!!.updatedAt })
     }
 
@@ -258,5 +258,21 @@ class WidgetsTest {
         val boxes = frame.all().filterIsInstance<CheckBox>()
         assertEquals(listOf("Coffee beans", "Fresh fruit", "Bread"), boxes.map { it.text.toString() })
         assertEquals(listOf(true, false, false), boxes.map { it.isChecked })
+    }
+
+    @Test
+    fun aLineFromTheRightHasItsBoxOnTheRight() {
+        val shown = WidgetPreviews.note(app)
+        val urdu = "\u062F\u0648\u062F\u06BE"
+        val lines = shown.item.lines.mapIndexed { at, line -> if (at == 0) line.copy(text = urdu) else line }
+        val view = shown.copy(item = shown.item.copy(note = shown.item.note.copy(title = urdu), lines = lines))
+        val frame = show(180, 200) { NoteWidgetContent(view, 1, 1f, ThemeMode.LIGHT, "") }
+        fun placeOf(view: View): Int = view.left + ((view.parent as? View)?.let(::placeOf) ?: 0)
+        val boxes = frame.all().filterIsInstance<CheckBox>()
+        fun textBeside(box: View): View = generateSequence(box.parent as? ViewGroup) { it.parent as? ViewGroup }
+            .firstNotNullOf { row -> row.all().filterIsInstance<android.widget.ImageView>().firstOrNull() }
+        val texts = boxes.map(::textBeside)
+        assertTrue(placeOf(boxes[0]) > placeOf(texts[0]))
+        assertTrue(placeOf(boxes[1]) <= placeOf(texts[1]))
     }
 }

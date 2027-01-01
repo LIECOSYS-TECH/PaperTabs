@@ -54,7 +54,7 @@ fun BackupRestoreDialog(
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         onDismissRequest = { if (!isBusy) close() },
-        keepOnLock = isBusy || mode.isHeld || mode == BackupStep.LockedInBackup,
+        keepOnLock = isBusy || mode.isHeld || mode == BackupStep.LockedInBackup || mode == BackupStep.Saved,
         canDismiss = { !isBusy && !mode.isHeld },
         onHeld = { exit -> if (!isBusy && exit != SheetExit.TapOutside) goBack() },
         containerColor = PaperPalette.BoardCanvas,
@@ -70,6 +70,7 @@ fun BackupRestoreDialog(
                         BackupStep.LockedInBackup -> LockedInBackupStep()
                         BackupStep.Choose -> ChooseStep()
                         BackupStep.Import -> ImportStep()
+                        BackupStep.Saved -> SavedStep()
                     }
                 }
             }
@@ -84,7 +85,7 @@ fun BackupRestoreDialog(
         },
         confirmButton = { MainButton(pickBackup) },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (mode != BackupStep.Saved) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (mode != home && !isBusy) {
                     PaperButton(
                         onClick = { goBack() }
@@ -111,8 +112,9 @@ private fun BackupForm.MainButton(pickBackup: () -> Unit) {
         BackupStep.LockedWarning -> R.string.go_on to { confirmLocked() }
         BackupStep.Export -> R.string.save_backup to { saveBackup() }
         BackupStep.Import -> R.string.next to { openBackup() }
+        BackupStep.Saved -> R.string.done to { close() }
         BackupStep.Choose -> R.string.restore to { restore(false) }
     }
-    val isEnabled = mode == BackupStep.LockedWarning || (!isBusy && (mode != BackupStep.Choose || hasWork))
+    val isEnabled = mode == BackupStep.LockedWarning || mode == BackupStep.Saved || (!isBusy && (mode != BackupStep.Choose || hasWork))
     PaperButton(primary = true, enabled = isEnabled, onClick = button.second) { Text(stringResource(button.first)) }
 }

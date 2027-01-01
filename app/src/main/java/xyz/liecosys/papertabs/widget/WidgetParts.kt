@@ -4,6 +4,7 @@ package xyz.liecosys.papertabs.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -80,6 +81,11 @@ internal fun GlanceModifier.widgetPaper(color: Color, alpha: Float): GlanceModif
     .appWidgetBackground()
     .background(ColorProvider(color.copy(alpha = alpha)))
     .cornerRadius(android.R.dimen.system_app_widget_background_radius)
+
+internal fun TextPicture.isOtherWay(context: Context): Boolean =
+    isFromRight != (context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+
+internal fun TextPicture.side(context: Context): Alignment.Horizontal = if (isOtherWay(context)) Alignment.End else Alignment.Start
 
 @Composable
 internal fun Picture(picture: TextPicture, modifier: GlanceModifier = GlanceModifier, spoken: String? = picture.shown) {

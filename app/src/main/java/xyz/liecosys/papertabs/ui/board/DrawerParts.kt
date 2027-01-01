@@ -149,13 +149,14 @@ internal fun FolderMenu(
 }
 
 @Composable
-internal fun DrawerFiles(onImport: () -> Unit, onOpenDrawing: () -> Unit, onExport: () -> Unit) {
+internal fun DrawerFiles(onBackUp: () -> Unit, onImport: () -> Unit, onOpenDrawing: () -> Unit, onExport: () -> Unit) {
     Text(
         text = stringResource(R.string.import_and_export),
         style = MaterialTheme.typography.bodySmall.copy(color = PaperPalette.MutedOliveTaupe),
         modifier = Modifier.padding(horizontal = 6.dp)
     )
 
+    DrawerAction(PaperIcons.MorphBackupShield, stringResource(R.string.backup_and_restore), onBackUp)
     DrawerAction(PaperIcons.MorphImport, stringResource(R.string.import_text_files), onImport)
     DrawerAction(PaperIcons.MorphEdit, stringResource(R.string.open_a_drawing), onOpenDrawing)
     DrawerAction(PaperIcons.MorphExportFile, stringResource(R.string.export_all), onExport)

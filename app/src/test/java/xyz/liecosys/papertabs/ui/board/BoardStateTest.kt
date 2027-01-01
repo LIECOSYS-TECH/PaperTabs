@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -232,10 +233,10 @@ class BoardStateTest {
         rule.waitForIdle()
         rule.onNodeWithText("1 selected").assertExists()
         goBack()
-        rule.onNodeWithText("Search: Inside 1").assertDoesNotExist()
-        rule.onNodeWithText("1 selected").assertExists()
-        goBack()
         rule.onNodeWithText("1 selected").assertDoesNotExist()
+        assertEquals("Inside 1", model.searchText.value)
+        goBack()
+        assertEquals("", model.searchText.value)
     }
 
     @Test
@@ -270,5 +271,38 @@ class BoardStateTest {
         rule.onRoot().performTouchInput { click(Offset(width * 0.3f, height * 0.7f)) }
         rule.waitForIdle()
         rule.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    @Test
+    fun backEndsTheSelectionThenTheSearchThenTheFilterThenTheFolder() {
+        val model = boardWithBack()
+        openWork()
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Sort and filter").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Reminders").performClick()
+        goBack()
+        goBack()
+        rule.onNodeWithText("No notes match this filter").assertExists()
+        goBack()
+        rule.onNodeWithText("Inside 0").assertExists()
+        rule.onNodeWithText("Outside").assertDoesNotExist()
+        rule.onNodeWithText("Search in Work").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("inside")
+        rule.waitFor { model.searchHits.value.query == "inside" }
+        rule.waitForIdle()
+        rule.onNodeWithText("Inside 0", substring = true).performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithText("1 selected").assertExists()
+        goBack()
+        rule.onNodeWithText("1 selected").assertDoesNotExist()
+        assertEquals("inside", model.searchText.value)
+        goBack()
+        assertEquals("", model.searchText.value)
+        rule.onNodeWithText("Outside").assertDoesNotExist()
+        goBack()
+        rule.onNodeWithText("Outside").assertExists()
     }
 }

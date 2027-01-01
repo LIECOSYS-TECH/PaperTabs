@@ -33,9 +33,14 @@ interface NoteDao {
 
     suspend fun getAllNotesWithLinesOnce(nowMs: Long = System.currentTimeMillis()): List<NoteWithLines>
 
-    suspend fun getFirstOpenNotes(limit: Int, byEdit: Boolean, nowMs: Long = System.currentTimeMillis()): List<NoteEntity>
+    suspend fun getFirstOpenNotes(
+        limit: Int,
+        byEdit: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        folders: Set<Long>? = null
+    ): List<NoteEntity>
 
-    suspend fun countOpenNotes(nowMs: Long = System.currentTimeMillis()): Int
+    suspend fun countOpenNotes(nowMs: Long = System.currentTimeMillis(), folders: Set<Long>? = null): Int
 
     suspend fun getFirstLines(noteIds: List<Long>): List<NoteLineEntity>
 
@@ -157,7 +162,14 @@ interface NoteDao {
 
     suspend fun touchNoteUpdated(noteId: Long, updatedAt: Long)
 
-    suspend fun setWidgetLineChecked(noteId: Long, lineId: Long, isChecked: Boolean, sorts: Boolean, updatedAt: Long): Boolean
+    suspend fun setLineChecked(
+        noteId: Long,
+        lineId: Long,
+        isChecked: Boolean,
+        sorts: Boolean,
+        updatedAt: Long,
+        keepsPlace: Boolean
+    ): Boolean
 
     suspend fun insertLines(lines: List<NoteLineEntity>): List<Long>
 

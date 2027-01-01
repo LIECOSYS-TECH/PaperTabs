@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.rememberNow
 
@@ -110,6 +111,8 @@ private fun notesIn(view: BoardView, uiState: MainBoardUiState, hits: SearchHits
             BoardFilterType.CHECKLISTS -> item.lines.any { it.isChecklist || it.lineType == NoteLineEntity.TYPE_CHECKBOX }
             BoardFilterType.REMINDERS -> note.reminderAt != null
             BoardFilterType.OVERDUE -> note.isOverdue(now)
+            BoardFilterType.PICTURES -> !note.isLocked && item.lines.any { line -> line.picture?.let(Picture::read)?.isVoice == false }
+            BoardFilterType.VOICES -> !note.isLocked && item.lines.any { line -> line.picture?.let(Picture::read)?.isVoice == true }
         }
         isInFolder && isOfType && (view.colorKey == null || note.colorHex.equals(view.colorKey, ignoreCase = true)) &&
             (hits == null || note.id in hits.noteIds)

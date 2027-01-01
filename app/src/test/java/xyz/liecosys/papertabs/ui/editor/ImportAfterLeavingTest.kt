@@ -32,6 +32,8 @@ import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 
 @RunWith(RobolectricTestRunner::class)
@@ -216,5 +218,17 @@ class ImportAfterLeavingTest {
         store.clear()
         machine.isFileHeld = false
         waitUntil("removed", timeoutMs = 10_000, runTimers = true) { offMain { app.repository.getNoteRow(id) } == null }
+    }
+
+    @Test
+    fun aLongImportSaysSoUntilItIsDone() {
+        val model = opened(note(), ViewModelStore().also { stores += it })
+        fun loading() = PaperSonarController.toasts.value.any { it.tone == SonarTone.LOADING && !it.leaving && it.message == "Adding audio\u2026" }
+        machine.isFileHeld = true
+        model.importAudio(app, listOf(Uri.parse("content://media/one")), null)
+        waitUntil("says so", runTimers = true) { loading() }
+        machine.isFileHeld = false
+        waitUntil("added", timeoutMs = 10_000, runTimers = true) { model.uiState.value.lines.any { it.isPicture } }
+        waitUntil("gone", runTimers = true) { !loading() }
     }
 }

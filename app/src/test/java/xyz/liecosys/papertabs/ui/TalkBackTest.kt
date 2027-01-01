@@ -133,13 +133,22 @@ class TalkBackTest {
         val model = board(3)
         fun order() = model.uiState.value.notes.map { it.note.title }
         val before = order()
-        assertEquals(setOf("Move down"), moves(before.first()).keys)
-        assertEquals(setOf("Move up"), moves(before.last()).keys)
+        assertEquals(setOf("Move down", "Tick milk"), moves(before.first()).keys)
+        assertEquals(setOf("Move up", "Tick milk"), moves(before.last()).keys)
         rule.runOnIdle { moves(before.first()).getValue("Move down").action() }
         rule.waitFor(20_000) { order() == listOf(before[1], before[0], before[2]) }
         rule.waitFor(20_000) {
             offMain { app.repository.getAllNotesOnce() }.map { it.note.title } == listOf(before[1], before[0], before[2])
         }
+    }
+
+    @Test
+    fun aBoxOnACardIsTickedWithoutTouchingIt() {
+        note("Shopping", isChecked = false)
+        board(1)
+        rule.runOnIdle { moves("Shopping").getValue("Tick milk").action() }
+        rule.waitFor(20_000) { "Untick milk" in moves("Shopping").keys }
+        rule.waitFor(20_000) { offMain { app.repository.getAllNotesOnce() }.single().lines.single().isChecked }
     }
 
     @Test

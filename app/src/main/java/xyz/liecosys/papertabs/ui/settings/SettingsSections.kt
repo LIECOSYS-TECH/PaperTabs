@@ -68,6 +68,7 @@ import xyz.liecosys.papertabs.ui.components.sharedSource
 import xyz.liecosys.papertabs.ui.components.untilText
 import xyz.liecosys.papertabs.ui.security.LockAgain
 import xyz.liecosys.papertabs.ui.security.OwnerCheck
+import xyz.liecosys.papertabs.ui.security.rememberLastBackup
 import xyz.liecosys.papertabs.ui.security.switchAppLock
 import xyz.liecosys.papertabs.ui.start.BackupReminderChips
 import xyz.liecosys.papertabs.ui.start.FirstStart
@@ -125,6 +126,7 @@ internal fun NotesSection() = SettingsSection(stringResource(R.string.settings_n
     val resources = LocalResources.current
     val defaultNoteColor by AppSettings.defaultNoteColor.collectAsStateWithLifecycle()
     val autoSortChecked by AppSettings.autoSortChecked.collectAsStateWithLifecycle()
+    val ticksOnBoard by AppSettings.ticksOnBoard.collectAsStateWithLifecycle()
     SettingBlock {
         SettingLabel(stringResource(R.string.new_note_color))
         ColorDots(
@@ -145,6 +147,12 @@ internal fun NotesSection() = SettingsSection(stringResource(R.string.settings_n
         AppSettings.autoSortChecked.set(context, enabled)
         say(resources.getString(if (enabled) R.string.sort_checked_on else R.string.sort_checked_off), key = "toggle-auto-sort")
     }
+    Hairline()
+    SettingSwitch(
+        title = stringResource(R.string.tick_on_board),
+        about = stringResource(R.string.tick_on_board_about),
+        checked = ticksOnBoard
+    ) { AppSettings.ticksOnBoard.set(context, it) }
     Hairline()
     PictureRows()
 }
@@ -220,7 +228,8 @@ internal fun KeepSection(
         title = stringResource(R.string.backup_and_restore),
         about = stringResource(R.string.backup_row_about),
         icon = PaperIcons.MorphBackup,
-        onClick = { onBackup() }
+        onClick = { onBackup() },
+        note = rememberLastBackup()
     )
     Hairline()
     SettingBlock {
@@ -290,6 +299,15 @@ internal fun AboutSection(onAbout: () -> Unit) = SettingsSection(stringResource(
         icon = PaperIcons.MorphExternalLink,
         onClick = { ExternalLinks.reportProblem(context) }
     )
+    var showsStops by rememberSaveable { mutableStateOf(false) }
+    Hairline()
+    SettingsRow(
+        title = stringResource(R.string.stops_row),
+        about = stringResource(R.string.stops_row_about),
+        icon = PaperIcons.MorphInfoCircle,
+        onClick = { showsStops = true }
+    )
+    if (showsStops) StopsSheet(onClose = { showsStops = false })
 }
 
 @Composable
@@ -331,7 +349,10 @@ private fun LockAgainChoice(activity: FragmentActivity?) {
                 LockAgain.entries.forEach { choice ->
                     PaperChip(stringResource(choice.label), choice == chosen, {
                         val apply = { AppSettings.lockAgain.set(context, choice) }
-                        if (choice.graceMs <= chosen.graceMs) apply() else OwnerCheck.lowerProtection(activity) { apply() }
+                        if (choice.graceMs <= chosen.graceMs) apply() else OwnerCheck.lowerProtection(
+                            activity,
+                            R.string.change_protection_reason
+                        ) { apply() }
                     })
                 }
             }

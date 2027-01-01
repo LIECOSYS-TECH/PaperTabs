@@ -152,10 +152,12 @@ internal fun NotePage.FindsWords() {
             }
         }
     }
-    LaunchedEffect(canUse) {
+    LaunchedEffect(canUse, uiState.isLoaded) {
         if (!canUse) {
             linesController.find.close()
             linesController.tapped = null
+        } else if (uiState.isLoaded) {
+            viewModel.takeWordsToFind()?.let(linesController.find::open)
         }
     }
 }
@@ -214,7 +216,7 @@ internal fun NotePage.AsksToNotify() {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
-        AppLockSession.whenUnlocked { showReminderDialog = true }
+        AppLockSession.whenUnlocked { if (keepsListAfterAsking) keepInNotifications() else showReminderDialog = true }
     }
     askToNotify = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }

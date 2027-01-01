@@ -68,7 +68,7 @@ class QuickDrafts(private val noteDao: NoteDao, private val appContext: Context)
             "lines",
             JSONArray().apply {
                 draft.lines.forEach { line ->
-                    put(JSONObject().put("text", line.text).put("type", line.lineType).put("done", line.isChecked))
+                    put(JSONObject().put("text", line.text).put("type", line.lineType).put("done", line.isChecked).put("in", line.isIndented))
                 }
             }
         )
@@ -86,7 +86,8 @@ class QuickDrafts(private val noteDao: NoteDao, private val appContext: Context)
                 QuickCaptureLineInput(
                     text = line.getString("text"),
                     lineType = line.getString("type"),
-                    isChecked = line.getBoolean("done")
+                    isChecked = line.getBoolean("done"),
+                    isIndented = line.optBoolean("in")
                 )
             }
         )

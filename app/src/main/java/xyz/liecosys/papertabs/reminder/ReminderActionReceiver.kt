@@ -4,6 +4,7 @@ package xyz.liecosys.papertabs.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.data.repository.keepNote
 
 class ReminderActionReceiver : BroadcastReceiver() {
@@ -13,6 +14,9 @@ class ReminderActionReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE_1H = "xyz.liecosys.papertabs.ACTION_SNOOZE_1H"
         const val ACTION_MARK_DONE = "xyz.liecosys.papertabs.ACTION_MARK_DONE"
         const val ACTION_KEEP_DESTRUCT = "xyz.liecosys.papertabs.ACTION_KEEP_DESTRUCT"
+        const val ACTION_TICK = "xyz.liecosys.papertabs.ACTION_TICK"
+        const val ACTION_STOP_KEEPING = "xyz.liecosys.papertabs.ACTION_STOP_KEEPING"
+        const val EXTRA_LINE_ID = "extra_action_line_id"
         const val EXTRA_NOTE_ID = "extra_action_note_id"
         const val EXTRA_TIME = "extra_action_time"
     }
@@ -28,6 +32,11 @@ class ReminderActionReceiver : BroadcastReceiver() {
                 repository.finishReminder(noteId, time)
                 ReminderNotices.cancelReminder(app, noteId)
             }
+            ACTION_TICK -> work(context) { app, repository ->
+                repository.setLineChecked(noteId, intent.getLongExtra(EXTRA_LINE_ID, -1L), isChecked = true)
+                KeptLists.refresh(app as PaperTabsApp)
+            }
+            ACTION_STOP_KEEPING -> work(context) { app, _ -> KeptLists.stop(app, noteId) }
             ACTION_KEEP_DESTRUCT -> work(context) { app, repository ->
                 repository.keepNote(noteId, time)
                 ReminderNotices.cancelDestruct(app, noteId)

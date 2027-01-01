@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.NoteTransitionKeys
@@ -24,6 +26,7 @@ import xyz.liecosys.papertabs.ui.components.PaperMenuPages
 import xyz.liecosys.papertabs.ui.components.aboveSharedPages
 import xyz.liecosys.papertabs.ui.components.screenInsets
 import xyz.liecosys.papertabs.ui.components.sharedSource
+import xyz.liecosys.papertabs.ui.security.AppLockSession
 
 @Composable
 internal fun BoardPage.BoardBottom(shown: BoardShown, modifier: Modifier) = with(shown) {
@@ -77,6 +80,7 @@ private fun BoardPage.PickedBar() {
         onColor = { recolorSelected(it.storedKey) },
         onMove = { showMoveToFolderDialog = true },
         onPin = { pinSelected() },
+        onShare = { showsShare = true },
         onTrash = { trashSelected() }
     )
 }
@@ -85,6 +89,9 @@ private fun BoardPage.PickedBar() {
 internal fun BoxScope.BoardMenu(page: BoardPage, shown: BoardShown) = with(page) {
     val sortMode = shown.sortMode
     val isListView = shown.isListView
+    val hasAppLock by AppSettings.appLockEnabled.collectAsStateWithLifecycle()
+    val lockAgain by AppSettings.lockAgain.collectAsStateWithLifecycle()
+    val waitsToLock = hasAppLock && lockAgain.graceMs > 0L
     PaperMenu(
         isOpen = isMenuOpen,
         title = stringResource(R.string.more_options),
@@ -124,7 +131,11 @@ internal fun BoxScope.BoardMenu(page: BoardPage, shown: BoardShown) = with(page)
                     onSettings = {
                         isMenuOpen = false
                         exits.onOpenSettings()
-                    }
+                    },
+                    onLockNow = {
+                        isMenuOpen = false
+                        AppLockSession.hide()
+                    }.takeIf { waitsToLock }
                 )
             }
         }

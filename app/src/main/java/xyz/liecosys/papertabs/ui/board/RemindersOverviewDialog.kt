@@ -26,6 +26,7 @@ import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.settings.AppSettings
+import xyz.liecosys.papertabs.reminder.ReminderAlert
 import xyz.liecosys.papertabs.ui.components.LastTap
 import xyz.liecosys.papertabs.ui.components.LocalPaperSheets
 import xyz.liecosys.papertabs.ui.components.PaperAlertDialog
@@ -195,7 +196,7 @@ private fun ReminderRow(
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 if (isOverdue) {
-                    PaperButton(onClick = onDone) { Text(stringResource(R.string.done)) }
+                    PaperButton(onClick = onDone) { Text(stringResource(ReminderAlert.doneWord(note.reminderRepeat))) }
                     PaperButton(onClick = onSnooze) { Text(stringResource(R.string.snooze_1h)) }
                 } else {
                     PaperButton(onClick = onCancelSnooze) { Text(stringResource(R.string.cancel_snooze)) }

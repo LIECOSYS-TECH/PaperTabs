@@ -85,7 +85,9 @@ internal enum class BoardFilterType(@StringRes val label: Int) {
     ALL(R.string.filter_all),
     CHECKLISTS(R.string.filter_checklists),
     REMINDERS(R.string.filter_reminders),
-    OVERDUE(R.string.filter_overdue)
+    OVERDUE(R.string.filter_overdue),
+    PICTURES(R.string.filter_pictures),
+    VOICES(R.string.filter_voices)
 }
 
 @Composable
@@ -158,7 +160,8 @@ internal fun BoardMenuRows(
     onSortAndFilter: () -> Unit,
     onSwitchView: () -> Unit,
     onSelect: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    onLockNow: (() -> Unit)? = null
 ) {
     PaperMenuRow(stringResource(R.string.sort_and_filter), PaperIcons.MorphSort, onSortAndFilter, enabled = hasNotes)
     PaperMenuRow(
@@ -168,6 +171,7 @@ internal fun BoardMenuRows(
         enabled = hasNotes
     )
     PaperMenuRow(stringResource(R.string.select_notes), PaperIcons.MorphSelectCircle, onSelect, enabled = hasNotes)
+    if (onLockNow != null) PaperMenuRow(stringResource(R.string.lock_now), PaperIcons.MorphLockClosed, onLockNow)
     PaperMenuRow(stringResource(R.string.settings), PaperIcons.MorphSettingsGear, onSettings)
 }
 
@@ -371,6 +375,7 @@ internal fun SelectionBar(
     onColor: (PastelSwatch) -> Unit,
     onMove: () -> Unit,
     onPin: () -> Unit,
+    onShare: () -> Unit,
     onTrash: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -390,6 +395,7 @@ internal fun SelectionBar(
                 onClick = onPin,
                 enabled = hasSelection
             )
+            PaperBarAction(stringResource(R.string.share), PaperIcons.MorphShare, onShare, hasSelection)
             PaperBarAction(stringResource(R.string.trash), PaperIcons.MorphTrashIdle, onTrash, hasSelection, PaperPalette.DeleteIconTint)
         }
     }

@@ -146,7 +146,9 @@ internal fun NotePage.BottomBar(showsLock: Boolean, onHeight: (Dp) -> Unit) {
                 RecorderBar(
                     shown,
                     { asksDiscard = true },
-                    Modifier.onSizeChanged { onHeight(with(density) { it.height.toDp() } + PaperTokens.Space2) }
+                    Modifier.onSizeChanged { onHeight(with(density) { it.height.toDp() } + PaperTokens.Space2) },
+                    canUndo = uiState.canUndo,
+                    onUndo = linesController::undo
                 )
             }
         } else EditorToolbar(

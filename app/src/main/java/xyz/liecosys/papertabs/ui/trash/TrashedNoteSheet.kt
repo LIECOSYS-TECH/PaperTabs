@@ -164,7 +164,10 @@ private fun TrashedLine(line: NoteLineEntity, number: Int, onTap: (SmartSpan) ->
     val strike = rememberStrike(isTask && line.isChecked)
     LineDirection(line.text) {
         Row(
-            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = if (line.isIndented) 20.dp else 0.dp)
+                .semantics(mergeDescendants = true) { if (line.lineType == NoteLineEntity.TYPE_HEADING) heading() },
             horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space2),
             verticalAlignment = if (isTask) Alignment.CenterVertically else Alignment.Top
         ) {
@@ -178,12 +181,14 @@ private fun TrashedLine(line: NoteLineEntity, number: Int, onTap: (SmartSpan) ->
             }
             Text(
                 text = remember(line.text, spans, tint) { AnnotatedString(line.text).marked(spans, emptyList(), null, tint) },
-                style = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
+                style = if (line.lineType == NoteLineEntity.TYPE_HEADING) MaterialTheme.typography.titleMedium.written() else {
+                    MaterialTheme.typography.bodyMedium.copy(color = strike.color).written()
+                },
                 onTextLayout = {
                     layout = it
                     strike.onLayout(it)
                 },
-                modifier = Modifier.weight(1f).tapOnSpan(spans, { layout }, onTap).then(strike.line)
+                modifier = Modifier.weight(1f).tapOnSpan(spans, { layout }, onTap = onTap).then(strike.line)
             )
         }
     }

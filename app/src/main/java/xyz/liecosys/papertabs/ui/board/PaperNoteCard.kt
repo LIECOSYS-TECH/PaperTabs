@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +71,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.settings.AppSettings
@@ -81,6 +84,7 @@ import xyz.liecosys.papertabs.ui.components.TapeStrip
 import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.dateText
 import xyz.liecosys.papertabs.ui.components.keepItsLayout
+import xyz.liecosys.papertabs.ui.components.opensWithKeys
 import xyz.liecosys.papertabs.ui.components.pressDown
 import xyz.liecosys.papertabs.ui.components.pressTint
 import xyz.liecosys.papertabs.ui.components.rememberFeel
@@ -109,12 +113,15 @@ internal fun cardSource(noteId: Long, colorHex: String) =
 
 private const val PRESS_WAIT_MS = 100L
 
+internal val LocalOpenNote = compositionLocalOf<Long?> { null }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PaperNoteCard(
     noteWithLines: NoteWithLines,
     isDragging: Boolean,
     isSelected: Boolean = false,
+    carried: Int = 1,
     searchQuery: String = "",
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
@@ -124,6 +131,7 @@ fun PaperNoteCard(
     height: Dp? = null,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
+    onTick: ((NoteLineEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val note = noteWithLines.note
@@ -146,13 +154,14 @@ fun PaperNoteCard(
         animationSpec = PaperMotion.fade(),
         label = "cardColor"
     )
+    val isOpenBeside = LocalOpenNote.current == note.id
     val borderColor = fadingColor(
-        targetValue = if (isSelected) PaperPalette.AccentTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(note.colorHex)),
+        targetValue = if (isSelected || isOpenBeside) PaperPalette.AccentTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(note.colorHex)),
         animationSpec = PaperMotion.fade(),
         label = "cardBorder"
     )
     val borderWidth = animateDpAsState(
-        targetValue = if (isSelected) 2.5.dp else 1.dp,
+        targetValue = if (isSelected || isOpenBeside) 2.5.dp else 1.dp,
         animationSpec = PaperMotion.fade(),
         label = "cardBorderWidth"
     )
@@ -169,6 +178,8 @@ fun PaperNoteCard(
 
     val moveUp = stringResource(R.string.move_up)
     val moveDown = stringResource(R.string.move_down)
+    val tickable = if (onTick == null || note.isLocked || content.isUnreadable) emptyList() else content.shownBoxes
+    val tickLabels = tickable.map { stringResource(if (it.isChecked) R.string.untick_named else R.string.tick_named, it.text) }
     val shared = sharedCard(NoteTransitionKeys.cardKey(note.id))
 
     Box(
@@ -176,6 +187,7 @@ fun PaperNoteCard(
             .fillMaxWidth()
             .padding(top = 8.dp)
             .then(shared.modifier)
+            .then(if (isOpenBeside) Modifier.semantics { selected = true } else Modifier)
             .graphicsLayer {
                 rotationZ = tiltDegrees * shared.rest.value
                 if (!isReduced) pressDown(pressed)
@@ -194,6 +206,7 @@ fun PaperNoteCard(
                 }
                 .cardPaper(turn, cardColor, borderColor, borderWidth)
                 .then(if (isReduced) Modifier.pressTint { pressed } else Modifier)
+                .opensWithKeys { currentOnClick() }
                 .pointerInput(onLongClick != null) {
                     showPresses(
                         scope = scope,
@@ -215,12 +228,14 @@ fun PaperNoteCard(
                     customActions = listOfNotNull(
                         onMoveUp?.let { CustomAccessibilityAction(moveUp) { it(); true } },
                         onMoveDown?.let { CustomAccessibilityAction(moveDown) { it(); true } }
-                    )
+                    ) + tickable.mapIndexed { at, line ->
+                        CustomAccessibilityAction(tickLabels[at]) { onTick?.invoke(line); true }
+                    }
                     onClick { currentOnClick(); true }
                     if (onLongClick != null) onLongClick { currentOnLongClick?.invoke(); true }
                 }
         ) {
-            CardBody(content, title, isTitleHidden, dragHandle != null, isSelecting, height, paper, turn)
+            CardBody(content, title, isTitleHidden, dragHandle != null, isSelecting, height, paper, turn, onTick)
         }
         if (dragHandle != null) DragHandle(isDragging, Modifier.graphicsLayer { alpha = turn.contentAlpha }, dragHandle)
         TapeStrip(
@@ -232,7 +247,7 @@ fun PaperNoteCard(
                 },
             word = if (note.isPinned) stringResource(R.string.tape_word) else null
         )
-        SelectedBadge(isSelected)
+        SelectedBadge(isSelected, isDragging, carried)
     }
 }
 
@@ -312,13 +327,15 @@ private fun BoxScope.DragHandle(isDragging: Boolean, fade: Modifier, handle: Mod
 }
 
 @Composable
-private fun SelectedBadge(isSelected: Boolean) {
+private fun SelectedBadge(isSelected: Boolean, isDragging: Boolean, carried: Int) {
+    val sticksOut by animateDpAsState(if (isDragging || carried > 1) 0.dp else 6.dp, PaperMotion.press(), label = "badgePlace")
     val badge by animateFloatAsState(if (isSelected) 1f else 0f, PaperMotion.press(), label = "badge")
     if (badge > 0.01f) {
         Box(
             modifier = Modifier
-                .offset(x = (-6).dp, y = 1.dp)
-                .size(22.dp)
+                .offset(x = -sticksOut, y = 1.dp)
+                .height(22.dp)
+                .widthIn(min = 22.dp)
                 .graphicsLayer {
                     scaleX = badge
                     scaleY = badge
@@ -326,7 +343,11 @@ private fun SelectedBadge(isSelected: Boolean) {
                 .background(PaperPalette.AccentTint, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            MorphIcon(
+            if (isDragging && carried > 1) Text(
+                text = "$carried",
+                style = MaterialTheme.typography.labelMedium.copy(color = PaperPalette.CheckboxTick),
+                modifier = Modifier.padding(horizontal = 6.dp)
+            ) else MorphIcon(
                 icon = if (isSelected) PaperIcons.MorphTickCheck else PaperIcons.MorphTickDash,
                 contentDescription = null,
                 tint = PaperPalette.CheckboxTick,
@@ -393,7 +414,8 @@ private fun CardBody(
     isSelecting: Boolean,
     height: Dp?,
     paper: Color,
-    turn: CardTurn
+    turn: CardTurn,
+    onTick: ((NoteLineEntity) -> Unit)?
 ) {
     Column(
         modifier = Modifier
@@ -409,7 +431,7 @@ private fun CardBody(
                 if (height != null) Modifier.weight(1f) else Modifier
             ).fillMaxWidth().fadeWhenCut(252.dp, paper, cut),
             verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) { CardText(content, title, isTitleHidden, hasHandle, isSelecting, cut) }
+        ) { CardText(content, title, isTitleHidden, hasHandle, isSelecting, cut, onTick) }
         CardFoot(content, isTitleHidden)
     }
 }

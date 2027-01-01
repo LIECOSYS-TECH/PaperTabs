@@ -32,6 +32,7 @@ import xyz.liecosys.papertabs.data.repository.NoteRepository
 import xyz.liecosys.papertabs.data.repository.QuickCaptureLineInput
 import xyz.liecosys.papertabs.data.repository.QuickDraft
 import xyz.liecosys.papertabs.data.repository.StoredDraft
+import xyz.liecosys.papertabs.data.repository.addLines
 import xyz.liecosys.papertabs.data.repository.createFolder
 import xyz.liecosys.papertabs.data.repository.createNoteFromQuickCaptureLines
 import xyz.liecosys.papertabs.data.repository.observeAllFolders
@@ -42,12 +43,17 @@ import xyz.liecosys.papertabs.ui.editor.EditableLine
 import xyz.liecosys.papertabs.ui.editor.EnterCarry
 import xyz.liecosys.papertabs.ui.editor.JoinResult
 import xyz.liecosys.papertabs.ui.editor.LineEditor
+import xyz.liecosys.papertabs.ui.editor.ParsedNote
 import xyz.liecosys.papertabs.ui.editor.TypedMark
 import xyz.liecosys.papertabs.ui.editor.backspaceAtStart
 import xyz.liecosys.papertabs.ui.editor.cleanBreaks
+import xyz.liecosys.papertabs.ui.editor.parseMarkedRows
+import xyz.liecosys.papertabs.ui.editor.parseNote
 import xyz.liecosys.papertabs.ui.editor.pasteIntoTitle
 import xyz.liecosys.papertabs.ui.editor.pasteMarkedRows
 import xyz.liecosys.papertabs.ui.editor.rowsOf
+import xyz.liecosys.papertabs.widget.BoardRow
+import xyz.liecosys.papertabs.widget.loadWidgetChoices
 
 internal data class Incoming(
     val subject: String = "",
@@ -89,8 +95,38 @@ internal data class QuickCaptureState(
         title = title,
         colorHex = colorHex,
         listMode = listMode,
-        lines = lines.map { QuickCaptureLineInput(it.text, it.lineType, it.isChecked) }
+        lines = lines.map { QuickCaptureLineInput(it.text, it.lineType, it.isChecked, isIndented = it.isIndented) }
     )
+}
+
+private val BARE_BOX = Regex("""^\s*\[([ xX]?)] """)
+
+internal fun sharedLines(body: String): List<QuickCaptureLineInput> {
+    val text = cleanBreaks(body).text
+    val block = LongText.split(text).map { QuickCaptureLineInput(it, NoteLineEntity.TYPE_TEXT) }
+    val rows = text.split('\n')
+    val marks = parseMarkedRows(rows.map { row -> BARE_BOX.replace(row) { "- [${it.groupValues[1].ifEmpty { " " }}] " } })
+    if (marks.all { it == null }) return block
+    val lines = ArrayList<QuickCaptureLineInput>()
+    val plain = ArrayList<String>()
+    fun add(text: String, type: String, isChecked: Boolean = false) {
+        if (text.isNotBlank()) LongText.split(text).forEach { lines += QuickCaptureLineInput(it, type, isChecked) }
+    }
+    fun closePlain() {
+        add(plain.joinToString("\n").trim('\n'), NoteLineEntity.TYPE_TEXT)
+        plain.clear()
+    }
+    rows.forEachIndexed { at, row ->
+        val mark = marks[at]
+        if (mark == null) {
+            plain += row
+        } else {
+            closePlain()
+            add(mark.text, mark.lineType, mark.isChecked)
+        }
+    }
+    closePlain()
+    return if (lines.isEmpty() || lines.size > TextLimits.LINES) block else lines
 }
 
 @OptIn(FlowPreview::class)
@@ -102,7 +138,7 @@ internal class QuickCaptureViewModel(
     private val isAppLocked: () -> Boolean,
     private val readFile: (Uri) -> Result<TextFile>,
     private val onSaveFailed: () -> Unit,
-    private val onSaved: () -> Unit = {},
+    private val onSaved: (isAdded: Boolean) -> Unit = {},
     private val rememberFolder: (Long?) -> Unit = {}
 ) : ViewModel(), LineEditor {
 
@@ -183,11 +219,18 @@ internal class QuickCaptureViewModel(
         var title = incoming.subject
         var body = incoming.text
         val file = incoming.file
+        var fromFile: ParsedNote? = null
         if (file != null && body.isBlank()) {
             withContext(Dispatchers.IO) { readFile(file) }
                 .onSuccess {
-                    body = it.text
-                    if (title.isBlank()) title = it.name.substringBeforeLast('.')
+                    val parsed = if (it.name.endsWith(".md", ignoreCase = true)) parseNote(it.name, it.text) else null
+                    if (parsed != null && parsed.lines.size <= TextLimits.SHARED_LINES) {
+                        fromFile = parsed
+                        title = parsed.title.ifBlank { title }
+                    } else {
+                        body = it.text
+                        if (title.isBlank()) title = it.name.substringBeforeLast('.')
+                    }
                 }
                 .onFailure { failure ->
                     _state.update { it.copy(error = plainError(repository::text, failure, R.string.file_unreadable)) }
@@ -198,10 +241,8 @@ internal class QuickCaptureViewModel(
             title = title.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty(),
             colorHex = AppSettings.defaultNoteColor.value,
             listMode = NoteLineEntity.TYPE_TEXT,
-            lines = LongText.split(cleanBreaks(body).text).map {
-                QuickCaptureLineInput(it, NoteLineEntity.TYPE_TEXT)
-            }
-        )
+            lines = fromFile?.lines?.map { QuickCaptureLineInput(it.text, it.lineType, it.isChecked, isIndented = it.isIndented) } ?: sharedLines(body)
+        ).let { made -> made.copy(listMode = made.lines.map { it.lineType }.distinct().singleOrNull() ?: NoteLineEntity.TYPE_TEXT) }
         when {
             draft.isBlank -> Unit
             _state.value.isBlank -> storing.withLock {
@@ -221,7 +262,7 @@ internal class QuickCaptureViewModel(
     private fun show(draft: QuickDraft, id: Int?) {
         carry.clear()
         val lines = draft.lines.map {
-            EditableLine(clientKey = newKey(), text = it.text, lineType = it.lineType, isChecked = it.isChecked)
+            EditableLine(clientKey = newKey(), text = it.text, lineType = it.lineType, isChecked = it.isChecked, isIndented = it.isIndented)
         }.ifEmpty { listOf(EditableLine(clientKey = newKey())) }
         draftId = id
         stored = draft.takeIf { id != null }
@@ -313,7 +354,14 @@ internal class QuickCaptureViewModel(
         saveNote(onFailure = { it.copy(arrived = arrived) }) { finish() }
     }
 
-    private fun saveNote(onFailure: (QuickCaptureState) -> QuickCaptureState, onKept: () -> Unit) {
+    suspend fun openNotes(): List<BoardRow> = loadWidgetChoices(repository.appContext)
+
+    fun addToNote(noteId: Long) {
+        val arrived = _state.value.arrived
+        saveNote(onFailure = { it.copy(arrived = arrived) }, into = noteId) { finish() }
+    }
+
+    private fun saveNote(onFailure: (QuickCaptureState) -> QuickCaptureState, into: Long? = null, onKept: () -> Unit) {
         val current = _state.value
         if (current.isSaving || isOver) return
         _state.update { it.copy(isSaving = true, error = null, arrived = null) }
@@ -335,9 +383,11 @@ internal class QuickCaptureViewModel(
                 }
                 if (!kept) return@launch
                 runCatching {
-                    repository.createNoteFromQuickCaptureLines(draft.title, draft.lines, draft.colorHex, folderId)
-                }.onSuccess {
-                    withContext(Dispatchers.Main) { onSaved() }
+                    val isAdded = into != null && repository.addLines(into, draft.title, draft.lines)
+                    if (!isAdded) repository.createNoteFromQuickCaptureLines(draft.title, draft.lines, draft.colorHex, folderId)
+                    isAdded
+                }.onSuccess { isAdded ->
+                    withContext(Dispatchers.Main) { onSaved(isAdded) }
                     runCatching { id?.let { repository.drafts.delete(it) } }
                 }.onFailure { onSaveFailed() }
             } finally {
@@ -474,20 +524,18 @@ internal class QuickCaptureViewModel(
 
     private var justMarked: TypedMark? = null
 
-    override fun startList(clientKey: Long, typed: TypedMark) {
-        rewrite(clientKey) { it.copy(text = typed.rest, lineType = typed.lineType) }
+    override fun startList(clientKey: Long, typed: TypedMark): Boolean {
+        val rows = typed.turn(line(clientKey) ?: return false, ::newKey)
+        edit { state -> state.copy(lines = state.lines.flatMap { if (it.clientKey == clientKey) rows else listOf(it) }) }
+        if (line(clientKey)?.lineType != typed.lineType) return false
         justMarked = typed
-    }
-
-    private fun rewrite(clientKey: Long, change: (EditableLine) -> EditableLine) = edit { state ->
-        state.copy(lines = state.lines.map { if (it.clientKey == clientKey) change(it) else it })
+        return true
     }
 
     private fun bringMarkBack(clientKey: Long): Boolean {
-        val typed = justMarked?.takeIf { mark -> line(clientKey)?.let(mark::isStillFresh) == true } ?: return false
+        val back = justMarked?.takeIf { it.key == clientKey }?.bringBack(_state.value.lines) ?: return false
         justMarked = null
-        rewrite(clientKey) { it.copy(text = typed.mark + typed.rest, lineType = NoteLineEntity.TYPE_TEXT) }
-        _state.update { it.copy(pendingFocusKey = clientKey, pendingFocusOffset = typed.mark.length) }
+        show(back)
         return true
     }
 
@@ -496,7 +544,11 @@ internal class QuickCaptureViewModel(
         if (last.lineType == NoteLineEntity.TYPE_TEXT || last.text.isBlank()) {
             _state.update { it.copy(pendingFocusKey = last.clientKey, pendingFocusOffset = last.text.length) }
         } else {
-            val line = EditableLine(clientKey = newKey(), lineType = last.lineType)
+            val line = EditableLine(
+                clientKey = newKey(),
+                lineType = if (last.isHeading) NoteLineEntity.TYPE_TEXT else last.lineType,
+                isIndented = last.isIndented
+            )
             show(JoinResult(_state.value.lines + line, line.clientKey, 0))
         }
     }

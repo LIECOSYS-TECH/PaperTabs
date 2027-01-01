@@ -6,7 +6,10 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -38,6 +41,8 @@ import xyz.liecosys.papertabs.data.repository.createNewNote
 import xyz.liecosys.papertabs.data.repository.getAllFoldersOnce
 import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
 import xyz.liecosys.papertabs.data.repository.getNoteWithLines
+import xyz.liecosys.papertabs.data.repository.setLocked
+import xyz.liecosys.papertabs.data.security.LockedNoteVault
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.data.voice.VoicePlayer
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
@@ -200,6 +205,29 @@ class DragBinTest {
     private fun has(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     @Test
+    fun severalChosenNotesGoInTheBinTogetherOnlyAfterAYes() {
+        listOf("Keep", "Milk", "Bread").forEach { note(it, "x") }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            shown("board") { has("Keep") && has("Milk") && has("Bread") }
+            rule.onNodeWithText("Milk").performTouchInput { longClick() }
+            shown("chosen") { has("1 selected") }
+            rule.onNodeWithText("Bread").performClick()
+            shown("both chosen") { has("2 selected") }
+            fun inTrash() = 3 - offMain { app.repository.getAllNotesOnce() }.size
+            carry(handle("Drag to reorder"), bin(), "many")
+            shown("question") { has("Move 2 notes to Trash?") }
+            assertEquals(0, inTrash())
+            rule.onNodeWithText("Cancel").performClick()
+            shown("still chosen") { !has("Move 2 notes to Trash?") && has("2 selected") }
+            assertEquals(0, inTrash())
+            carry(handle("Drag to reorder"), bin())
+            shown("asked again") { has("Move 2 notes to Trash?") }
+            rule.onNode(hasText("Delete") and hasClickAction()).performClick()
+            shown("gone") { inTrash() == 2 && !has("Milk") && !has("Bread") && has("Keep") }
+        }
+    }
+
+    @Test
     fun aVoiceNoteDroppedInTheBinGoesAndUndoBringsItBack() {
         val id = recorded("Trip", "one", "two")
         ActivityScenario.launch<MainActivity>(openAppIntent(app, id)).use {
@@ -274,6 +302,44 @@ class DragBinTest {
                     rule.onAllNodesWithText("Work", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(1, offMain { app.repository.getAllFoldersOnce() }.size)
+        }
+    }
+
+    private fun openNotes() = offMain { app.repository.getAllNotesOnce() }.count { it.note.deletedAt == null }
+
+    private fun waitForHandle() = shown("card") {
+        rule.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w1000dp-h700dp-xhdpi")
+    fun besideTheBinNothingIsDeleted() {
+        note("Zebra", "one")
+        ActivityScenario.launch<MainActivity>(openAppIntent(app)).use {
+            waitForHandle()
+            carry(handle("Drag to reorder"), Offset(rule.onRoot().fetchSemanticsNode().size.width - 40f, height - 60f))
+            assertEquals(false, DragBin.isOffered)
+            assertEquals(1, openNotes())
+            waitForHandle()
+            carry(handle("Drag to reorder"), checkNotNull(DragBin.bounds).center)
+            shown("in Trash") { openNotes() == 0 }
+        }
+    }
+
+    @Test
+    fun aLockedCardStaysOnTheBoardWhileThePhoneAsks() {
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(true)
+        val id = note("Diary", "one")
+        LockedNoteVault.unseal(app)
+        offMain { app.repository.setLocked(id, true) }
+        LockedNoteVault.seal()
+        ActivityScenario.launch<MainActivity>(openAppIntent(app)).use {
+            waitForHandle()
+            val place = handle("Drag to reorder")
+            carry(place, bin())
+            assertEquals(null, DragBin.falling)
+            assertEquals(1, openNotes())
+            assertEquals(place, handle("Drag to reorder"))
         }
     }
 }

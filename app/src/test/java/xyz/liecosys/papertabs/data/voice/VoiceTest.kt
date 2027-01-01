@@ -10,6 +10,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -22,11 +23,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import xyz.liecosys.papertabs.PaperTabsApp
+import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.Picture
 import xyz.liecosys.papertabs.data.pictures.PictureLine
 import xyz.liecosys.papertabs.data.pictures.VoiceInfo
 import xyz.liecosys.papertabs.data.repository.cleanupExpiredDestructNotes
+import xyz.liecosys.papertabs.data.repository.createFolder
 import xyz.liecosys.papertabs.data.repository.createNewNote
 import xyz.liecosys.papertabs.data.repository.getAllNotesOnce
 import xyz.liecosys.papertabs.data.repository.getNoteWithLines
@@ -35,6 +38,7 @@ import xyz.liecosys.papertabs.data.repository.setDestruct
 import xyz.liecosys.papertabs.data.repository.setLocked
 import xyz.liecosys.papertabs.data.repository.tidyUp
 import xyz.liecosys.papertabs.data.security.LockedNoteVault
+import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.support.FakeAndroidKeyStore
 import xyz.liecosys.papertabs.support.FakeVoiceMachine
 import xyz.liecosys.papertabs.support.forgetDatabase
@@ -42,6 +46,8 @@ import xyz.liecosys.papertabs.support.forgetVault
 import xyz.liecosys.papertabs.support.offMain
 import xyz.liecosys.papertabs.support.waitForVault
 import xyz.liecosys.papertabs.support.waitUntil
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.voice.noteFromAudio
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -158,6 +164,106 @@ class VoiceTest {
         assertEquals(millisOf(150), voice.voice!!.durationMs)
         assertEquals(listOf(millisOf(100)), voice.voice!!.joins)
         assertEquals(150L, fileOf(voice).frameCount())
+    }
+
+    @Test
+    fun theMicrophoneListensWhileTheOldPartIsCopied() {
+        val id = note("")
+        record(id, 200)
+        val old = voices(id).single()
+        assertTrue(VoiceRecorder.start(app, id, old))
+        machine.hear(3)
+        waitUntil("heard") { machine.toHear == 0 }
+        assertEquals(millisOf(203), VoiceRecorder.live.value!!.elapsedMs)
+        VoiceRecorder.stop()
+        waitUntil("ended") { VoiceRecorder.live.value == null }
+        offMain { repo.saves.awaitIdle(10_000) }
+        assertEquals(203L, fileOf(voices(id).single()).frameCount())
+    }
+
+    @Test
+    fun anOldPartThatCannotBeReadLosesNothingNew() {
+        val id = note("")
+        record(id, 100)
+        val old = voices(id).single()
+        val stored = repo.pictures.file(old.blob)
+        stored.setWritable(true)
+        java.io.RandomAccessFile(stored, "rw").use {
+            it.seek(40)
+            it.write(ByteArray(8))
+        }
+        record(id, 90, old)
+        val both = voices(id)
+        assertEquals(2, both.size)
+        assertTrue(both.any { it.blob == old.blob })
+        val new = both.single { it.blob != old.blob }
+        assertEquals(90L, fileOf(new).frameCount())
+        assertEquals(millisOf(90), new.voice!!.durationMs)
+        assertFalse(VoiceExport.isWhole(repo.pictures, old))
+    }
+
+    private fun framesOf(voice: Picture) = fileOf(voice).let { file -> file.chunks().flatMap(file::read) }
+
+    @Test
+    fun aCutKeepsExactlyTheChosenFrames() {
+        val id = note("")
+        record(id, 400)
+        val old = voices(id).single()
+        val all = framesOf(old)
+        val from = millisOf(100) + 1
+        val to = millisOf(250) + 1
+        val info = old.voice!!.copy(marks = listOf(millisOf(50), millisOf(120), millisOf(300)), moments = mapOf("a" to millisOf(40), "b" to millisOf(200)))
+        val inside = cutVoice(repo.pictures, old.copy(voice = info), from, to, keepsInside = true)
+        assertEquals(all.subList(100, 250).map { it.toList() }, framesOf(inside).map { it.toList() })
+        assertEquals(millisOf(150), inside.voice!!.durationMs)
+        assertEquals(1, inside.voice.marks.size)
+        assertEquals(setOf("b"), inside.voice.moments.keys)
+        val outside = cutVoice(repo.pictures, old.copy(voice = info), from, to, keepsInside = false)
+        assertEquals((all.take(100) + all.drop(250)).map { it.toList() }, framesOf(outside).map { it.toList() })
+        assertEquals(listOf(millisOf(50), millisOf(150)), outside.voice!!.marks)
+        assertEquals(listOf(millisOf(100)), outside.voice.joins)
+        assertEquals(old.voice.bars.length, outside.voice.bars.length)
+        assertNotEquals(old.key, outside.key)
+        assertTrue(repo.pictures.file(old.blob).isFile)
+    }
+
+    @Test
+    fun aCutThatCannotBeReadLeavesNothingBehind() {
+        val id = note("")
+        record(id, 200)
+        val old = voices(id).single()
+        val before = repo.pictures.file(old.blob).parentFile!!.list()!!.size
+        val wrongKey = old.copy(key = Base64.encodeToString(ByteArray(64), Base64.NO_WRAP))
+        assertThrows(Exception::class.java) { cutVoice(repo.pictures, wrongKey, 0L, millisOf(100), keepsInside = true) }
+        assertEquals(before, repo.pictures.file(old.blob).parentFile!!.list()!!.size)
+    }
+
+    @Test
+    fun aMissingOldPartIsNotReplacedByTheNewOne() {
+        val id = note("")
+        record(id, 100)
+        val old = voices(id).single()
+        repo.pictures.file(old.blob).delete()
+        record(id, 90, old)
+        assertEquals(2, voices(id).size)
+        assertEquals(millisOf(90), voices(id).single { it.blob != old.blob }.voice!!.durationMs)
+    }
+
+    @Test
+    fun theHeadsetPausesAndPlaysWithoutTheTitle() {
+        val id = note("")
+        record(id, 90)
+        VoicePlayer.load(app, voices(id).single(), id, false)
+        val control = org.robolectric.Robolectric.buildService(VoiceService::class.java).create()
+        VoicePlayer.play()
+        control.startCommand(0, 1)
+        val session = VoiceService::class.java.getDeclaredField("buttons").apply { isAccessible = true }
+            .get(control.get()) as android.media.session.MediaSession
+        assertTrue(session.isActive)
+        val title = session.controller.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+        if (title != null) assertEquals(app.getString(R.string.voice_note), title)
+        control.destroy()
+        VoicePlayer.stop()
     }
 
     @Test
@@ -375,7 +481,8 @@ class VoiceTest {
     fun aSharedCopyIsARealAudioFile() {
         val id = note("")
         record(id, 90)
-        val bytes = VoiceExport.aac(repo.pictures, voices(id).single())!!
+        val bytes = java.io.ByteArrayOutputStream().also { VoiceExport.write(repo.pictures, voices(id).single(), it) }.toByteArray()
+        assertTrue(VoiceExport.isWhole(repo.pictures, voices(id).single()))
         assertEquals(0xFF.toByte(), bytes[0])
         assertEquals(0xF1.toByte(), bytes[1])
         var at = 0
@@ -535,5 +642,32 @@ class VoiceTest {
         record(id, 100)
         VoicePlayer.load(app, voices(id).single(), id, false)
         assertFalse(VoicePlayer.now.value!!.isLooping)
+    }
+
+    @Test
+    fun aRecordingThatReachesItsLengthSaysSoAndIsKept() {
+        val usual = VoiceRecorder.longestFrames
+        VoiceRecorder.longestFrames = 40
+        try {
+            val id = note("one")
+            assertTrue(VoiceRecorder.start(app, id))
+            machine.hear(90)
+            waitUntil("ended") { VoiceRecorder.live.value == null }
+            offMain { repo.saves.awaitIdle(10_000) }
+            assertEquals(1, voices(id).size)
+            assertTrue(PaperSonarController.toasts.value.any { it.message == "Recording stopped at 6 hours. What was recorded is kept." })
+        } finally {
+            VoiceRecorder.longestFrames = usual
+        }
+    }
+
+    @Test
+    fun sharedAudioGoesToTheLastFolder() {
+        val folder = offMain { repo.createFolder("Work") }
+        AppSettings.quickFolder.set(app, folder)
+        val (id, failed) = offMain { noteFromAudio(app, repo, listOf(Uri.parse("content://somewhere/sound"))) }
+        AppSettings.quickFolder.set(app, null)
+        assertEquals(0, failed)
+        assertEquals(folder, offMain { repo.getNoteRow(checkNotNull(id)) }?.folderId)
     }
 }

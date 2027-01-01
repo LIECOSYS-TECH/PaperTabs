@@ -39,7 +39,7 @@ internal fun tileAnswer(code: Int): TileAnswer = when (code) {
     else -> TileAnswer.NOT_OFFERED
 }
 
-private fun askForTile(context: Context, onAnswer: (TileAnswer) -> Unit) {
+internal fun askForTile(context: Context, onAnswer: (TileAnswer) -> Unit) {
     val bar = context.getSystemService(StatusBarManager::class.java) ?: return onAnswer(TileAnswer.NOT_OFFERED)
     AppLockSession.beginBriefExit()
     runCatching {

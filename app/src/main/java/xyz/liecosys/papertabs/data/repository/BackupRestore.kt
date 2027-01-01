@@ -192,7 +192,8 @@ private fun NoteRepository.restoredLines(restore: BackupRestore, note: BackupNot
             lineOrder = index,
             lineType = line.lineType,
             uuid = uuids[index],
-            picture = line.picture?.withMoments(renamed)
+            picture = line.picture?.withMoments(renamed),
+            isIndented = line.isIndented
         )
     }
 }

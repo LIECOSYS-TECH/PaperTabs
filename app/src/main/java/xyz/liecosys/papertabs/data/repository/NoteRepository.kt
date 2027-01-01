@@ -31,7 +31,11 @@ private const val DELIVERY_MS = 10_000L
 class NewNote(
     val title: String,
     val lines: List<QuickCaptureLineInput>,
-    val colorHex: String? = null
+    val colorHex: String? = null,
+    val folderId: Long? = null,
+    val isPinned: Boolean = false,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
 )
 
 enum class NotesGo { ToUnfiled, ToParent, ToTrash }
@@ -166,7 +170,7 @@ class NoteRepository(
             val old = before[index]
             val new = lines[index]
             old.id == new.id && old.text == new.text && old.isChecked == new.isChecked &&
-                old.isChecklist == new.isChecklist && old.lineType == new.lineType
+                old.isChecklist == new.isChecklist && old.lineType == new.lineType && old.isIndented == new.isIndented
         }
     }
 
@@ -212,9 +216,9 @@ class NoteRepository(
         PaperNoteWidgetUpdater.request(appContext)
     }
 
-    suspend fun setWidgetLineChecked(noteId: Long, lineId: Long, isChecked: Boolean): Boolean {
-        val isSaved = noteDao.setWidgetLineChecked(
-            noteId, lineId, isChecked, AppSettings.autoSortChecked.value, System.currentTimeMillis()
+    suspend fun setLineChecked(noteId: Long, lineId: Long, isChecked: Boolean, keepsPlace: Boolean = false): Boolean {
+        val isSaved = noteDao.setLineChecked(
+            noteId, lineId, isChecked, AppSettings.autoSortChecked.value, System.currentTimeMillis(), keepsPlace
         )
         if (isSaved) PaperNoteWidgetUpdater.updateAll(appContext)
         return isSaved

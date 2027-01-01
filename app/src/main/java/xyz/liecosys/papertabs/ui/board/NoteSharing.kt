@@ -53,7 +53,7 @@ object NoteSharing {
             pictures.mapIndexed { index, picture ->
                 val exported = requireNotNull(exportedOf(store, picture, format))
                 types.add(exported.type)
-                File(dir, "papertabs_picture_${index + 1}.${exported.extension}").also { it.writeBytes(exported.bytes) }
+                File(dir, "papertabs_picture_${index + 1}.${exported.extension}").also(exported::writeTo)
             }
         }
         val isLong = text.length > TextLimits.MESSAGE_CHARS
@@ -116,7 +116,7 @@ object NoteSharing {
             cleanupTempFiles(context)
             val exported = requireNotNull(exportedOf(store, picture))
             val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
-            File(dir, "papertabs_picture.${exported.extension}").also { it.writeBytes(exported.bytes) } to exported.type
+            File(dir, "papertabs_picture.${exported.extension}").also(exported::writeTo) to exported.type
         }
         shareFile(context, file, type, context.getString(R.string.app_name))
     }
@@ -131,7 +131,7 @@ object NoteSharing {
         val file = withContext(Dispatchers.Default) {
             cleanupTempFiles(context)
             val dir = File(context.cacheDir, "shared_notes").apply { mkdirs() }
-            File(dir, "papertabs_drawing.${format.extension}").also { it.writeBytes(exportedOf(store, sketch, format, look).bytes) }
+            File(dir, "papertabs_drawing.${format.extension}").also { exportedOf(store, sketch, format, look).writeTo(it) }
         }
         shareFile(context, file, format.type, context.getString(R.string.app_name))
     }

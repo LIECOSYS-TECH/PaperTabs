@@ -6,7 +6,7 @@ PaperTabs incorporates the following open-source libraries and fonts. Each compo
 
 ## 1. AndroidX, Jetpack Compose, Room, Glance & Kotlin Libraries
 
-- **AndroidX Core, Lifecycle, Activity, Navigation, ProfileInstaller, Biometric**
+- **AndroidX Core, Lifecycle, Activity, Navigation, ProfileInstaller, Biometric, WorkManager, DataStore**
 - **Jetpack Compose (UI, Foundation, Graphics, Material3)**
 - **AndroidX Room & Glance AppWidget**
 - **Kotlin Standard Library, KSP & Kotlinx Coroutines**
@@ -82,7 +82,7 @@ THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
 
 ---
 
-## Lucide Icons
+## 4. Lucide Icons
 
 The icon shapes used in the app are derived from Lucide (https://lucide.dev), converted into the app's own icon definitions.
 
@@ -132,7 +132,7 @@ SOFTWARE.
 
 ---
 
-## Passphrase word lists
+## 5. Passphrase word lists
 
 The words in "Suggest a passphrase" are the EFF large word list by the Electronic Frontier Foundation (https://www.eff.org/dice), licensed under Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/us/). The dice numbers were removed.
 

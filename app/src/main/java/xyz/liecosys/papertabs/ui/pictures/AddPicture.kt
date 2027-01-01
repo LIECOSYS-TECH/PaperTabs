@@ -10,6 +10,16 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,18 +28,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.pictures.PictureStore
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperMenuRow
 import xyz.liecosys.papertabs.ui.components.PaperMenuSheet
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.leaveAppOnce
+import xyz.liecosys.papertabs.ui.components.paperPress
 import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.ui.theme.PaperPalette
+import xyz.liecosys.papertabs.ui.theme.PaperTokens
 
 internal const val MOST_AT_ONCE = 20
 private const val CAMERA_FOLDER = "camera"
@@ -41,7 +65,11 @@ internal fun fromOthers(context: Context, uris: List<Uri?>): List<Uri> = uris.fi
     .filter {
         it.scheme == "content" && it.authority?.substringAfterLast('@')?.equals(context.packageName + OWN_FILES, ignoreCase = true) == false
     }
-    .take(MOST_AT_ONCE)
+    .take(MOST_AT_ONCE + 1)
+
+internal fun sayIfTooMany(context: Context, uris: List<Uri>) {
+    if (uris.size > MOST_AT_ONCE) PaperSonarController.show(context.getString(R.string.only_first_added), tone = SonarTone.WARNING)
+}
 
 internal fun imagesIn(context: Context, clip: ClipData?): List<Uri> {
     if (clip == null) return emptyList()
@@ -67,6 +95,7 @@ internal fun AddPicture(
     onImport: (List<Uri>, Boolean, File?) -> Unit
 ) {
     val context = LocalContext.current
+    val addFailed = stringResource(R.string.picture_add_failed)
     val asksSize by AppSettings.fullPictures.collectAsStateWithLifecycle()
     var chosen by rememberSaveable(stateSaver = Chosen) { mutableStateOf<Pair<List<Uri>, File?>?>(null) }
     val take: (List<Uri>, File?) -> Unit = { uris, file ->
@@ -76,14 +105,9 @@ internal fun AddPicture(
         if (uris.isNotEmpty()) take(uris, null)
     }
     val audio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) onAudio(uris.take(MOST_AT_ONCE))
+        if (uris.isNotEmpty()) onAudio(uris.take(MOST_AT_ONCE + 1))
     }
-    var shot by rememberSaveable { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val file = shot?.let { name -> File(cameraFolder(context), name) }
-        shot = null
-        if (file != null && file.length() > 0L) take(listOf(Uri.fromFile(file)), file) else file?.delete()
-    }
+    val takePhoto = rememberCamera { uri, file -> take(listOf(uri), file) }
 
     LaunchedEffect(dropped) {
         if (dropped != null) {
@@ -117,13 +141,7 @@ internal fun AddPicture(
         })
         PaperMenuRow(stringResource(R.string.take_photo), PaperIcons.MorphCamera, onClick = {
             onClose()
-            val file = File(cameraFolder(context).apply { mkdirs() }, "${System.nanoTime()}.jpg")
-            val intent = cameraIntent(context, file)
-            leaveAppOnce {
-                shot = file.name
-                AppLockSession.beginBriefExit()
-                runCatching { camera.launch(intent) }.onFailure { shot = null }
-            }
+            takePhoto()
         })
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val canPaste = remember(isOpen) {
@@ -135,6 +153,7 @@ internal fun AddPicture(
             onClose()
             val uris = imagesIn(context, clipboard.primaryClip)
             if (uris.isNotEmpty()) take(uris, null)
+            else PaperSonarController.show(addFailed, tone = SonarTone.DESTRUCTIVE)
         })
     }
 
@@ -149,6 +168,55 @@ internal fun AddPicture(
         chosen = null
     }
 }
+
+@Composable
+internal fun rememberCamera(onPhoto: (Uri, File) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val noCamera = stringResource(R.string.no_camera)
+    var shot by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val file = shot?.let { name -> File(cameraFolder(context), name) }
+        shot = null
+        if (file != null && file.length() > 0L) onPhoto(Uri.fromFile(file), file) else file?.delete()
+    }
+    return {
+        val file = File(cameraFolder(context).apply { mkdirs() }, "${System.nanoTime()}.jpg")
+        val intent = cameraIntent(context, file)
+        leaveAppOnce {
+            shot = file.name
+            AppLockSession.beginBriefExit()
+            runCatching { camera.launch(intent) }.onFailure {
+                shot = null
+                AppLockSession.endBriefExit()
+                PaperSonarController.show(noCamera, tone = SonarTone.WARNING)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun NotePictures(store: PictureStore, pictures: List<Picture>, onChoose: (Picture) -> Unit) = FlowRow(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = PaperTokens.Space4, vertical = PaperTokens.Space2),
+    horizontalArrangement = Arrangement.spacedBy(PaperTokens.Space2),
+    verticalArrangement = Arrangement.spacedBy(PaperTokens.Space2)
+) {
+    pictures.forEach { picture ->
+        val loaded = rememberPicture(store, picture, NOTE_PICTURE_SIDE)
+        val label = stringResource(R.string.picture)
+        Box(
+            Modifier
+                .size(96.dp)
+                .paperPress { onChoose(picture) }
+                .clip(RoundedCornerShape(PaperTokens.CornerMedium))
+                .background(PaperPalette.CanvasWell)
+                .semantics { contentDescription = label }
+        ) {
+            loaded.bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+    }
+}
+
+private const val NOTE_PICTURE_SIDE = 400
 
 @Composable
 private fun SizeQuestion(isOpen: Boolean, onCancel: () -> Unit, onAdd: (Boolean) -> Unit) {

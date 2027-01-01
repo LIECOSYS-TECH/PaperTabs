@@ -85,4 +85,32 @@ class LockedNoteAsksAgainTest {
         rule.runOnIdle { viewModel.reveal() }
         rule.waitFor(5_000) { rule.onAllNodesWithText("secret").fetchSemanticsNodes().isNotEmpty() }
     }
+
+    @Test
+    fun lockingHidesTheTextAtOnce() {
+        waitForVault(app)
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)
+        val id = offMain {
+            assertEquals(UnsealResult.Ready, LockedNoteVault.unseal(app))
+            app.repository.createNewNote().also {
+                app.repository.saveNote(it, "", "#CBE1F5", listOf(NoteLineEntity(noteId = it, text = "secret")))
+            }
+        }
+        val viewModel = stopAtEnd(NoteEditorViewModel(id, app.repository))
+        waitUntil("open") { viewModel.uiState.value.isLoaded }
+        AppLockSession.unlock()
+        rule.setContent {
+            PaperTabsTheme { PaperSheetProvider { NoteEditorScreen(viewModel, {}, {}, {}, {}) } }
+        }
+        rule.onNodeWithText("secret").assertExists()
+        var worked: Boolean? = null
+        rule.runOnIdle { viewModel.lockAndHide { worked = it } }
+        rule.waitFor { worked != null && viewModel.uiState.value.lines.isEmpty() }
+        rule.waitForIdle()
+        assertEquals(true, worked)
+        rule.onNodeWithText("secret").assertDoesNotExist()
+        rule.onNodeWithText("Tap to unlock").assertExists()
+        rule.runOnIdle { viewModel.reveal() }
+        rule.waitFor(5_000) { rule.onAllNodesWithText("secret").fetchSemanticsNodes().isNotEmpty() }
+    }
 }

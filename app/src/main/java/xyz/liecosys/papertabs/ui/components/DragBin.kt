@@ -124,7 +124,8 @@ internal object DragBin {
     fun move(at: Offset): Boolean {
         if (!isOffered || falling != null) return false
         finger = at
-        isOver = bounds?.let { at.y >= it.top - if (isOver) stays else reach } == true
+        val room = if (isOver) stays else reach
+        isOver = bounds?.let { at.y >= it.top - room && at.x in it.left - room..it.right + room } == true
         return isOver
     }
 

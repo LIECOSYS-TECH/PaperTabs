@@ -2,8 +2,12 @@
 package xyz.liecosys.papertabs.ui.editor
 
 import android.content.Context
+import android.graphics.ImageDecoder
 import android.net.Uri
+import androidx.lifecycle.viewModelScope
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.map
@@ -23,8 +27,14 @@ import xyz.liecosys.papertabs.data.voice.CLEAR_BIT_RATE
 import xyz.liecosys.papertabs.data.voice.HIGH_BIT_RATE
 import xyz.liecosys.papertabs.data.voice.VoiceImport
 import xyz.liecosys.papertabs.data.voice.VoiceInbox
+import xyz.liecosys.papertabs.data.voice.VoicePlayer
+import xyz.liecosys.papertabs.data.voice.cutVoice
+import xyz.liecosys.papertabs.ui.board.exportedOf
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
+import xyz.liecosys.papertabs.ui.components.whileShowing
+import xyz.liecosys.papertabs.ui.pictures.MOST_AT_ONCE
+import xyz.liecosys.papertabs.ui.pictures.sayIfTooMany
 import xyz.liecosys.papertabs.ui.sketch.addPhoto
 
 internal fun NoteEditorViewModel.addVoice(written: String, replaces: String?): Boolean {
@@ -55,6 +65,9 @@ fun NoteEditorViewModel.addPictures(added: List<String>, atKey: Long?): Long? {
     flushSave()
     return rows[from].clientKey
 }
+
+private const val ADDING_PICTURES = "picture-adding"
+private const val ADDING_AUDIO = "voice-adding"
 
 private fun NoteEditorViewModel.bringIn(context: Context, work: suspend () -> Unit) {
     repository.saves.begin()
@@ -103,10 +116,13 @@ private suspend fun NoteEditorViewModel.arrived(context: Context, added: List<St
     }
 }
 
-internal fun NoteEditorViewModel.importSketchPhoto(context: Context, uri: Uri) {
+internal fun NoteEditorViewModel.importSketchPhoto(context: Context, uri: Uri, leftover: File? = null) {
     val resolver = context.applicationContext.contentResolver
     bringIn(context) {
-        val ready = withContext(Dispatchers.Default) { runCatching { PictureImport.read(resolver, uri, false) }.getOrNull() }
+        val ready = whileShowing(repository.quantityText(R.plurals.picture_adding, 1), ADDING_PICTURES) {
+            withContext(Dispatchers.Default) { runCatching { PictureImport.read(resolver, uri, false) }.getOrNull() }
+        }
+        leftover?.delete()
         val session = sketching.takeUnless { isCleared }
         if (ready == null) {
             PaperSonarController.show(repository.text(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
@@ -124,41 +140,87 @@ internal fun NoteEditorViewModel.importSketchPhoto(context: Context, uri: Uri) {
     }
 }
 
-fun NoteEditorViewModel.importPictures(context: Context, uris: List<Uri>, isFull: Boolean, leftover: File?, atKey: Long?) {
+internal fun NoteEditorViewModel.putOnBoard(picture: Picture) {
+    val session = sketching ?: return
+    viewModelScope.launch {
+        val image = withContext(Dispatchers.Default) {
+            runCatching {
+                val exported = checkNotNull(exportedOf(pictures, picture))
+                val bytes = ByteArrayOutputStream().also(exported.writeTo).toByteArray()
+                val ready = PictureImport.ready(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), isFull = false)
+                SketchImage(ready.bytes, ready.width, ready.height)
+            }.getOrNull()
+        }
+        if (image == null) PaperSonarController.show(repository.text(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
+        else if (!session.addPhoto(image)) PaperSonarController.show(repository.text(R.string.board_photos_full))
+    }
+}
+
+fun NoteEditorViewModel.importPictures(context: Context, sent: List<Uri>, isFull: Boolean, leftover: File?, atKey: Long?) {
     val resolver = context.applicationContext.contentResolver
     bringIn(context) {
+        val uris = sent.take(MOST_AT_ONCE)
         var isTooBig = false
-        val added = withContext(Dispatchers.Default) {
-            uris.mapNotNull { uri ->
-                runCatching {
-                    val ready = PictureImport.read(resolver, uri, isFull)
-                    repository.pictures.add(ready.bytes, ready.width, ready.height).write()
-                }.onFailure { if (it is OutOfMemoryError) isTooBig = true }.getOrNull()
-            }
+        val added = whileShowing(repository.quantityText(R.plurals.picture_adding, uris.size), ADDING_PICTURES) {
+            withContext(Dispatchers.Default) {
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        val ready = PictureImport.read(resolver, uri, isFull)
+                        repository.pictures.add(ready.bytes, ready.width, ready.height).write()
+                    }.onFailure { if (it is OutOfMemoryError) isTooBig = true }.getOrNull()
+                }
+            }.also { arrived(context, it, atKey) }
         }
-        arrived(context, added, atKey)
         leftover?.delete()
         if (added.size < uris.size) {
             PaperSonarController.show(
                 repository.text(if (isTooBig) R.string.picture_too_big else R.string.picture_add_failed),
-                tone = SonarTone.DESTRUCTIVE
+                tone = SonarTone.DESTRUCTIVE,
+                key = ADDING_PICTURES
             )
+        } else {
+            sayIfTooMany(context, sent)
         }
     }
 }
 
-fun NoteEditorViewModel.importAudio(context: Context, uris: List<Uri>, atKey: Long?) {
+fun NoteEditorViewModel.importAudio(context: Context, sent: List<Uri>, atKey: Long?) {
     val app = context.applicationContext
-    PaperSonarController.show(repository.text(R.string.voice_adding), key = "voice-adding")
     bringIn(context) {
+        val uris = sent.take(MOST_AT_ONCE)
         val rate = if (AppSettings.highQualityVoice.value) HIGH_BIT_RATE else CLEAR_BIT_RATE
-        val added = withContext(Dispatchers.Default) {
-            uris.mapNotNull { uri -> runCatching { VoiceImport.read(app, repository.pictures, uri, rate) }.getOrNull() }
+        val added = whileShowing(repository.text(R.string.voice_adding), ADDING_AUDIO) {
+            withContext(Dispatchers.Default) {
+                uris.mapNotNull { uri -> runCatching { VoiceImport.read(app, repository.pictures, uri, rate) }.getOrNull() }
+            }.also { arrived(context, it, atKey) }
         }
-        arrived(context, added, atKey)
         if (added.size < uris.size) {
-            PaperSonarController.show(repository.text(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
+            PaperSonarController.show(repository.text(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE, key = ADDING_AUDIO)
+        } else {
+            sayIfTooMany(context, sent)
         }
+    }
+}
+
+internal fun NoteEditorViewModel.cutRecording(clientKey: Long, voice: Picture, fromMs: Long, toMs: Long, keepsInside: Boolean) {
+    if (!canEdit) return
+    VoicePlayer.stop()
+    viewModelScope.launch {
+        val cut = withContext(Dispatchers.IO) { runCatching { cutVoice(pictures, voice, fromMs, toMs, keepsInside) } }.getOrNull()
+        val isSame = canEdit && line(clientKey)?.picture?.let(Picture::read)?.blob == voice.blob
+        if (cut == null || !isSame) {
+            if (cut != null) pictures.delete(listOf(cut.blob))
+            PaperSonarController.show(repository.text(R.string.voice_cut_failed), tone = SonarTone.DESTRUCTIVE)
+            return@launch
+        }
+        val old = line(clientKey)?.picture
+        changePicture(clientKey, cut.write())
+        PaperSonarController.show(
+            message = repository.text(R.string.voice_cut_done),
+            tone = SonarTone.SUCCESS,
+            actionLabel = repository.text(R.string.undo),
+            onAction = { if (old != null) changePicture(clientKey, old) }
+        )
     }
 }
 

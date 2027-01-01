@@ -127,7 +127,7 @@ private fun NotePage.Questions() {
         PaperAlertDialog(
             titleContentColor = PaperPalette.PrimaryInk,
             textContentColor = PaperPalette.PrimaryInk,
-            onDismissRequest = { showDiscardDialog = false },
+            onDismissRequest = ::staysHere,
             title = { Text(stringResource(R.string.discard_title)) },
             text = {
                 Text(uiState.saveError?.let { stringResource(R.string.discard_body_failed, it) } ?: stringResource(R.string.discard_body))
@@ -145,7 +145,7 @@ private fun NotePage.Questions() {
                 PaperButton(
                     primary = true,
                     onClick = {
-                        showDiscardDialog = false
+                        if (uiState.saveError == null) staysHere() else showDiscardDialog = false
                         if (uiState.saveError != null) handleBack() else unlockThen { viewModel.unlockAndSave() }
                     }
                 ) { Text(stringResource(if (uiState.saveError != null) R.string.retry else R.string.unlock_to_save)) }

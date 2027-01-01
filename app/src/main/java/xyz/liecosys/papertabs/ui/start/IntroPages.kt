@@ -94,7 +94,7 @@ internal fun IntroPages(isFirst: Boolean, onRestore: () -> Unit) {
     val stored by FirstStart.backupReminder.collectAsStateWithLifecycle()
     var reminder by rememberSaveable { mutableStateOf(if (isFirst) BackupReminder.MONTHLY else stored) }
 
-    fun finish() = FirstStart.finish(context, reminder)
+    fun finish(isSkipped: Boolean = false) = FirstStart.finish(context, reminder, isSkipped)
 
     fun turnTo(page: Int) {
         scope.launch { pager.animateScrollToPage(page) }
@@ -117,7 +117,7 @@ internal fun IntroPages(isFirst: Boolean, onRestore: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
-            PaperButton(onClick = ::finish) { Text(stringResource(if (isFirst) R.string.intro_skip else R.string.close)) }
+            PaperButton(onClick = { finish(isSkipped = isFirst) }) { Text(stringResource(if (isFirst) R.string.intro_skip else R.string.close)) }
         }
         HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { number ->
             val page = pages[number]

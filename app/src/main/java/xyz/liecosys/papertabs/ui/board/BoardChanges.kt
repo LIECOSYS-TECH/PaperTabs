@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.data.local.NoteEntity
+import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 
 internal class FolderChoice(val folderId: Long?)
@@ -17,7 +18,8 @@ internal data class NotePatch(
     val color: String? = null,
     val folder: FolderChoice? = null,
     val hidden: Boolean = false,
-    val hiddenInTrash: Boolean = false
+    val hiddenInTrash: Boolean = false,
+    val ticks: Map<Long, Boolean> = emptyMap()
 ) {
     fun on(note: NoteEntity): NoteEntity = note.copy(
         isPinned = pinned ?: note.isPinned,
@@ -25,7 +27,10 @@ internal data class NotePatch(
         folderId = if (folder != null) folder.folderId else note.folderId
     )
 
-    fun isIn(note: NoteEntity): Boolean = !hidden && on(note) == note
+    fun on(lines: List<NoteLineEntity>): List<NoteLineEntity> =
+        if (ticks.isEmpty()) lines else lines.map { line -> ticks[line.id]?.let { line.copy(isChecked = it) } ?: line }
+
+    fun isIn(item: NoteWithLines): Boolean = !hidden && on(item.note) == item.note && on(item.lines) == item.lines
 }
 
 internal data class FolderPatch(val place: Int? = null, val hidden: Boolean = false)
@@ -40,7 +45,7 @@ internal class BoardChange(
         val live = stored.notes.associateBy { it.note.id }
         val trashed = stored.trashed.mapTo(HashSet()) { it.note.id }
         return notes.all { (id, patch) ->
-            live[id]?.let { patch.isIn(it.note) } ?: true && !(patch.hiddenInTrash && id in trashed)
+            live[id]?.let { patch.isIn(it) } ?: true && !(patch.hiddenInTrash && id in trashed)
         } && stored.folders.all { folder ->
             val patch = folders[folder.id] ?: return@all true
             !patch.hidden && (patch.place == null || patch.place == folder.sortOrder)
@@ -77,7 +82,10 @@ internal class BoardChanges {
             when {
                 patches.isEmpty() -> item
                 patches.any { it.hidden } -> null
-                else -> item.copy(note = patches.fold(item.note) { note, patch -> patch.on(note) }).also {
+                else -> item.copy(
+                    note = patches.fold(item.note) { note, patch -> patch.on(note) },
+                    lines = patches.fold(item.lines) { lines, patch -> patch.on(lines) }
+                ).also {
                     it.hasDecryptError = item.hasDecryptError
                     it.isSealed = item.isSealed
                     it.isDamaged = item.isDamaged

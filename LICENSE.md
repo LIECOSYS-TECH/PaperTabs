@@ -8,13 +8,15 @@ The Owner retains full copyright, title, and ownership over the original PaperTa
 2. Permitted Uses
 Permission is hereby granted to any individual to:
   (a) view, audit, and compile the source code from this repository solely for personal, non-commercial use and independent security review;
-  (b) install and use, for personal non-commercial purposes, the official release builds published by the Owner on this repository's Releases page or at https://papertabs.liecosys.xyz.
+  (b) install and use the official release builds published by the Owner on this repository's Releases page or at https://papertabs.liecosys.xyz, for any purpose, including their own work.
+
+This License covers PaperTabs only. It grants no rights to any other LIECOSYS product or service.
 
 3. Prohibited Uses
 Without prior written permission from the Owner (request it by emailing legal@liecosys.xyz or by opening an issue in this repository), you may NOT:
   (a) Distribute, publish, or redistribute compiled APKs, AABs, or modified/unmodified builds of PaperTabs;
   (b) Publish clones, forks, or derivative applications to Google Play, F-Droid, or any other app store or distribution platform;
-  (c) Use the source code, UI design, or original assets, in whole or in part, for any commercial purpose.
+  (c) Use the source code, UI design, or original assets, in whole or in part, for any commercial purpose. Using an official release build as 2(b) allows is not affected.
 
 4. Third-Party Components Carve-Out
 This License applies exclusively to the original work of the Owner. Third-party libraries (including AndroidX, Jetpack Compose, Room, Glance, Kotlin, and Kotlinx Coroutines under the Apache License 2.0, and Bouncy Castle Crypto APIs under the Bouncy Castle License, an MIT-style license) bundled fonts (Plus Jakarta Sans, Caveat, and Comic Neue under the SIL Open Font License 1.1), and icon shapes derived from Lucide (ISC License) remain governed by their own respective open-source licenses. Their full notices and license texts are preserved in CREDITS.md.

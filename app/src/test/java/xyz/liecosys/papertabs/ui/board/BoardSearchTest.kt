@@ -15,6 +15,7 @@ import xyz.liecosys.papertabs.data.local.FolderEntity
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.searchWords
 
 class BoardSearchTest {
     private fun note(id: Long, title: String, text: String = "", folder: Long? = null, locked: Boolean = false, reminder: Long? = null) =
@@ -56,9 +57,9 @@ class BoardSearchTest {
     @Test
     fun aLockedNoteIsFoundByItsTitleOnlyIfThatShows() {
         val locked = note(1, "Diary", "secret", locked = true)
-        assertTrue(locked.isFoundBy("diary", hideLockedTitles = false))
-        assertEquals(false, locked.isFoundBy("diary", hideLockedTitles = true))
-        assertEquals(false, locked.isFoundBy("secret", hideLockedTitles = false))
+        assertTrue(locked.isFoundBy(listOf("diary"), hideLockedTitles = false))
+        assertEquals(false, locked.isFoundBy(listOf("diary"), hideLockedTitles = true))
+        assertEquals(false, locked.isFoundBy(listOf("secret"), hideLockedTitles = false))
     }
 
     @Test
@@ -79,5 +80,28 @@ class BoardSearchTest {
     fun anAccentAloneFindsNothing() = runBlocking {
         val hits = searchHits(MutableStateFlow("\u0301"), MutableStateFlow(listOf(note(1, "Milk", "bread"))), MutableStateFlow(false))
         assertEquals(emptySet<Long>(), hits.first().noteIds)
+    }
+
+    @Test
+    fun wordsAreFoundInAnyOrderAndAnyPlace() {
+        val weekend = note(1, "Weekend", "Book the train")
+        assertTrue(weekend.isFoundBy(searchWords("weekend train"), hideLockedTitles = true))
+        assertTrue(weekend.isFoundBy(searchWords("train book"), hideLockedTitles = true))
+        assertEquals(false, weekend.isFoundBy(searchWords("weekend plane"), hideLockedTitles = true))
+        val locked = note(2, "Weekend", "Book the train", locked = true)
+        assertEquals(false, locked.isFoundBy(searchWords("weekend train"), hideLockedTitles = false))
+    }
+
+    @Test
+    fun twoFoldersWithOneNameShowTheirParent() {
+        val work = FolderEntity(id = 1, name = "Work")
+        val inWork = FolderEntity(id = 2, name = "2026", parentId = 1)
+        val home = FolderEntity(id = 3, name = "Home")
+        val inHome = FolderEntity(id = 4, name = "2026 ", parentId = 3)
+        val bills = FolderEntity(id = 5, name = "Bills", parentId = 3)
+        val all = listOf(work, inWork, home, inHome, bills)
+        assertEquals(listOf("Work", "Work / 2026", "Home", "Home / 2026 ", "Bills"), all.map { it.nameAmong(all) })
+        val shown = sectionsOf(listOf(note(1, "a", folder = 2), note(2, "b", folder = 4)), all)
+        assertEquals(listOf("Work / 2026", "Home / 2026 "), shown.map { it.folderName })
     }
 }

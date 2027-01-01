@@ -6,7 +6,7 @@ import xyz.liecosys.papertabs.data.local.NoteLineEntity
 import xyz.liecosys.papertabs.data.pictures.Picture
 
 internal fun NoteEditorViewModel.written(style: NoteText): String = _uiState.value.let { state ->
-    writeNote(state.title, state.lines.filterNot { it.isPicture }.map { MarkedLine(it.lineType, it.text, it.isChecked) }, style)
+    writeNote(state.title, state.lines.filterNot { it.isPicture }.map { MarkedLine(it.lineType, it.text, it.isChecked, it.isIndented) }, style)
 }
 
 internal fun NoteEditorViewModel.exportLines(): List<NoteLineEntity> = _uiState.value.lines.mapIndexed { index, line ->
@@ -18,7 +18,8 @@ internal fun NoteEditorViewModel.exportLines(): List<NoteLineEntity> = _uiState.
         isChecked = line.isChecked,
         lineOrder = index,
         lineType = line.lineType,
-        picture = line.picture
+        picture = line.picture,
+        isIndented = line.isIndented
     )
 }
 

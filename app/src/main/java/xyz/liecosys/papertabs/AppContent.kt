@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -22,9 +23,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.liecosys.papertabs.R
+import xyz.liecosys.papertabs.data.repository.ZoneTimes
 import xyz.liecosys.papertabs.data.security.VaultInitState
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.reminder.ReminderNotices
@@ -50,6 +54,7 @@ import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.UnderTheFinger
 import xyz.liecosys.papertabs.ui.components.openNotificationSettings
+import xyz.liecosys.papertabs.ui.components.timeText
 import xyz.liecosys.papertabs.ui.editor.BurnAbovePages
 import xyz.liecosys.papertabs.ui.editor.LocalPageBurn
 import xyz.liecosys.papertabs.ui.editor.rememberPageBurn
@@ -143,7 +148,7 @@ private fun Pages(
         SharedTransitionLayout(if (intro == Intro.Hidden) Modifier else Modifier.clearAndSetSemantics { }) {
             CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalPageBurn provides pageBurn) { pages.PageHost() }
         }
-        BurnAbovePages(pageBurn)
+        Box(Modifier.fillMaxSize().padding(start = boardHalfWidth() ?: 0.dp)) { BurnAbovePages(pageBurn) }
         if (!locked) VoicePillHost(nav, pages::openNote)
         AnimatedVisibility(
             visible = intro != Intro.Hidden,
@@ -175,7 +180,7 @@ private fun AppPages.RemindersCheck(locked: Boolean) {
     val lifecycle = activity.lifecycle
     val asksAboutZone by repository.reminders.asksAboutZone.collectAsStateWithLifecycle()
     if (asksAboutZone && !locked) {
-        ZoneQuestion { keepLocalTime ->
+        ZoneQuestion(repository.reminders.zoneTimes) { keepLocalTime ->
             app.appScope.launch {
                 if (runCatching { repository.reminders.answerZone(keepLocalTime) }.isFailure) {
                     PaperSonarController.show(activity.getString(R.string.reminder_failed), tone = SonarTone.DESTRUCTIVE)
@@ -201,18 +206,21 @@ private suspend fun AppPages.sayWhatWasMissed() {
 }
 
 @Composable
-private fun ZoneQuestion(onAnswer: (Boolean) -> Unit) {
+internal fun ZoneQuestion(times: ZoneTimes?, onAnswer: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val local = times?.let { timeText(context, it.local) }
+    val original = times?.let { timeText(context, it.original) }
     PaperAlertDialog(
         onDismissRequest = { onAnswer(true) },
         titleContentColor = PaperPalette.PrimaryInk,
         textContentColor = PaperPalette.PrimaryInk,
         title = { Text(stringResource(R.string.zone_title)) },
-        text = { Text(stringResource(R.string.zone_about)) },
+        text = { Text(if (local == null) stringResource(R.string.zone_about) else stringResource(R.string.zone_about_time, local)) },
         confirmButton = {
-            PaperButton(primary = true, onClick = { onAnswer(true) }) { Text(stringResource(R.string.zone_keep)) }
+            PaperButton(primary = true, onClick = { onAnswer(true) }) { Text(if (local == null) stringResource(R.string.zone_keep) else stringResource(R.string.zone_ring, local)) }
         },
         dismissButton = {
-            PaperButton(onClick = { onAnswer(false) }) { Text(stringResource(R.string.zone_move)) }
+            PaperButton(onClick = { onAnswer(false) }) { Text(if (original == null) stringResource(R.string.zone_move) else stringResource(R.string.zone_ring, original)) }
         }
     )
 }

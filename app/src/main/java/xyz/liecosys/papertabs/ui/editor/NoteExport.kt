@@ -40,7 +40,8 @@ internal fun NotePage.rememberExports() = NoteExports(
         if (uri != null) write(uri, resources.getString(R.string.saved_markdown)) { viewModel.written(NoteText.Markdown) }
     },
     text = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) write(uri, resources.getString(R.string.saved_plain)) { viewModel.written(NoteText.Plain) }
+        val message = if (viewModel.shownPictures().isEmpty()) R.string.saved_plain else R.string.saved_plain_only
+        if (uri != null) write(uri, resources.getString(message)) { viewModel.written(NoteText.Plain) }
     },
     zip = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")

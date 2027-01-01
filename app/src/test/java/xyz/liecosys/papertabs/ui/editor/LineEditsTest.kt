@@ -137,4 +137,16 @@ class LineEditsTest {
         assertEquals(4, shown.focusOffset)
         assertEquals(shown.lines[1].clientKey, shown.focusKey)
     }
+
+    @Test
+    fun onlyTheChosenRowsChange() {
+        fun change(text: String, from: Int, to: Int = from) = changeRows(plain(text), from, to, TYPE_CHECKBOX, ::newKey)
+        assertEquals(listOf("Tmilk", "[ ]eggs", "Tbread"), shown(change("milk\neggs\nbread", 5).lines))
+        assertEquals(listOf("[ ]milk", "[ ]eggs", "Tbread"), shown(change("milk\neggs\nbread", 2, 6).lines))
+        assertEquals(listOf("Tmilk", "[ ]"), shown(change("milk\n\n", 6).lines))
+        assertEquals(listOf("[ ]milk", "Teggs\nbread"), shown(change("milk\n\neggs\nbread", 4).lines))
+        val kept = change("milk\neggs", 7)
+        assertEquals(plain("").clientKey, kept.lines[kept.focusIndex].clientKey)
+        assertEquals(2, kept.focusOffset)
+    }
 }

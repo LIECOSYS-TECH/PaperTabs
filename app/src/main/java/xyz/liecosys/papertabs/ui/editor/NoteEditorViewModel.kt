@@ -63,7 +63,8 @@ internal fun NoteLineEntity.toEditableLine(key: Long) = EditableLine(
     lineType = effectiveType(),
     isChecked = isChecked,
     uuid = uuid,
-    picture = picture
+    picture = picture,
+    isIndented = isIndented
 )
 
 @OptIn(FlowPreview::class)
@@ -268,23 +269,32 @@ class NoteEditorViewModel(
         shown()?.let { carry.more(it, newText, caret, isSettled) }?.let(::show)
     }
 
-    override fun startList(clientKey: Long, typed: TypedMark) {
-        if (!canEdit) return
-        updateLineText(clientKey, typed.mark + typed.rest)
+    override fun startList(clientKey: Long, typed: TypedMark): Boolean {
+        if (!canEdit) return false
+        val added = typed.turn(line(clientKey) ?: return false) { 0L }.drop(1)
+        if (added.isNotEmpty() && !fits(_uiState.value.lines + added)) return false
+        updateLineText(clientKey, typed.text)
         pushUndoSnapshot()
-        rewrite(clientKey) { it.copy(text = typed.rest, lineType = typed.lineType) }
+        putRows(clientKey, typed.turn(line(clientKey) ?: return false, ::allocateKey))
         justMarked = typed
         markDirty()
+        return true
     }
 
-    override fun backspaceAtLineStart(clientKey: Long, isSettled: Boolean): Boolean {
+    internal var wordsToFind: String? = null
+
+    internal fun takeWordsToFind(): String? = wordsToFind.also { wordsToFind = null }
+
+    override fun backspaceAtLineStart(clientKey: Long, isSettled: Boolean): Boolean = joinUp(clientKey, isSettled, movesOut = true)
+
+    private fun joinUp(clientKey: Long, isSettled: Boolean, movesOut: Boolean): Boolean {
         if (!canEdit) return false
         if (bringMarkBack(clientKey)) return true
         if (isEnterWaiting(clientKey, isSettled)) {
             shown()?.let(carry::back)?.let(::show)
             return true
         }
-        val result = backspaceAtStart(_uiState.value.lines, clientKey) ?: return false
+        val result = backspaceAtStart(_uiState.value.lines, clientKey, movesOut) ?: return false
         carry.clear()
         pushUndoSnapshot()
         show(result)
@@ -294,7 +304,7 @@ class NoteEditorViewModel(
     override fun deleteAtLineEnd(clientKey: Long): Boolean {
         val lines = _uiState.value.lines
         val below = lines.getOrNull(lines.indexOfFirst { it.clientKey == clientKey } + 1) ?: return false
-        return below.clientKey != lines.first().clientKey && backspaceAtLineStart(below.clientKey, isSettled = true)
+        return below.clientKey != lines.first().clientKey && joinUp(below.clientKey, isSettled = true, movesOut = false)
     }
 
     val pictures: PictureStore get() = repository.pictures
@@ -307,6 +317,7 @@ class NoteEditorViewModel(
     internal val ticked = ArrayList<Long>()
     internal var sorting: Job? = null
     internal var lineDragBase: EditorSnapshot? = null
+    internal var lineDragKey: Long? = null
 
     fun clearPendingFocus() {
         carry.clear()

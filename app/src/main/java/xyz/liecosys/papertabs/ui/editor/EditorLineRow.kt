@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +71,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -103,6 +105,7 @@ import xyz.liecosys.papertabs.ui.theme.written
 internal val HandleWidth = 40.dp
 internal val BoxInset = 10.dp
 private val MarkSlot = 24.dp
+private val IndentStep = 24.dp
 private val LineShape = RoundedCornerShape(PaperTokens.CornerMedium)
 
 @Composable
@@ -111,6 +114,8 @@ internal fun LazyItemScope.EditorLineRow(
     number: Int,
     place: String,
     isOnlyLine: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
     isDragging: Boolean,
     focusAt: Int?,
     controller: EditorLinesController
@@ -141,7 +146,7 @@ internal fun LazyItemScope.EditorLineRow(
     val isSketch = remember(line.picture) { line.isSketch }
     val isVoice = remember(line.picture) { line.picture?.let(Picture::read)?.isVoice == true }
     val spans = rememberSpans(line.text)
-    val actions = lineActions(line, spans, isVoice, isSketch, canMove = !isOnlyLine, controller)
+    val actions = lineActions(line, spans, isVoice, isSketch, canMoveUp = !isFirst, canMoveDown = !isLast, controller)
     val binId = remember(key) { "line:$key" }
     val lift by animateDpAsState(if (isDragging) 6.dp else 0.dp, PaperMotion.move(), label = "lineLift")
     val arrival = remember { Animatable(if (line.dbId == 0L && focusAt == null) 0f else 1f) }
@@ -174,6 +179,8 @@ internal fun LazyItemScope.EditorLineRow(
                     .padding(horizontal = BoxInset, vertical = 8.dp),
                 verticalAlignment = Alignment.Top
             ) {
+                val step by animateDpAsState(if (line.isIndented) IndentStep else 0.dp, PaperMotion.move(), label = "lineIndent")
+                Spacer(Modifier.width(step.coerceAtLeast(0.dp)))
                 LineMark(line, number, onToggle = { controller.toggleChecked(key) })
                 val voice = remember(line.picture) { line.picture?.let(Picture::read)?.takeIf { it.isVoice } }
                 if (voice != null) {
@@ -185,13 +192,13 @@ internal fun LazyItemScope.EditorLineRow(
                 }
                 if (line.picture == null) line.uuid?.let { controller.momentChip(it) }
             }
-        }
-        LineHandle(key, binId, isVisible = !isOnlyLine || line.isPicture, isDragging, controller) {
-            when {
-                isVoice -> R.string.reorder_voice
-                isSketch -> R.string.reorder_drawing
-                line.isPicture -> R.string.reorder_picture
-                else -> R.string.reorder_line
+            LineHandle(key, binId, isVisible = !isOnlyLine || line.isPicture, isDragging, controller) {
+                when {
+                    isVoice -> R.string.reorder_voice
+                    isSketch -> R.string.reorder_drawing
+                    line.isPicture -> R.string.reorder_picture
+                    else -> R.string.reorder_line
+                }
             }
         }
         LaunchedEffect(focusAt) {
@@ -206,7 +213,8 @@ private fun lineActions(
     spans: List<SmartSpan>,
     isVoice: Boolean,
     isSketch: Boolean,
-    canMove: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     controller: EditorLinesController
 ): Modifier {
     val key = line.clientKey
@@ -215,16 +223,21 @@ private fun lineActions(
     val moveUp = stringResource(R.string.move_up)
     val moveDown = stringResource(R.string.move_down)
     val lineType = stringResource(R.string.line_type)
+    val moveIn = stringResource(R.string.move_in)
+    val moveOut = stringResource(R.string.move_out)
     val deleteLine = stringResource(R.string.delete_line)
     return Modifier.semantics {
+        if (line.isHeading) heading()
         customActions = buildList {
             if (line.isPicture && !isVoice) add(CustomAccessibilityAction(openPicture) { controller.view(key); true })
             spans.forEachIndexed { at, span ->
                 add(CustomAccessibilityAction(openWords[at]) { controller.tapped = TappedSpan(span, key); true })
             }
-            if (canMove) add(CustomAccessibilityAction(moveUp) { controller.move(key, -1); true })
-            if (canMove) add(CustomAccessibilityAction(moveDown) { controller.move(key, 1); true })
-            if (!line.isPicture) add(CustomAccessibilityAction(lineType) { controller.menuKey = key; true })
+            if (canMoveUp) add(CustomAccessibilityAction(moveUp) { controller.move(key, -1); true })
+            if (canMoveDown) add(CustomAccessibilityAction(moveDown) { controller.move(key, 1); true })
+            if (line.isIndented) add(CustomAccessibilityAction(moveOut) { controller.setIndented(key, false); true })
+            if (controller.canMoveIn(key)) add(CustomAccessibilityAction(moveIn) { controller.setIndented(key, true); true })
+            if (!line.isPicture) add(CustomAccessibilityAction(lineType) { controller.openMenu(key); true })
             add(CustomAccessibilityAction(deleteLine) { controller.delete(key); true })
         }
     }
@@ -270,14 +283,17 @@ private fun LineText(
                     strike.onLayout(it)
                 },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = strike.color).written(),
+                textStyle = (if (line.isHeading) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium.copy(color = strike.color))
+                    .written(),
                 cursorBrush = SolidColor(PaperPalette.PrimaryInk),
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(strike.line)
                     .then(actions)
                     .bringIntoViewRequester(reveal)
-                    .tapOnSpan(spans, { field.layout }) { controller.tapped = TappedSpan(it, key) }
+                    .tapOnSpan(spans, { field.layout }, { controller.isTyping && controller.focusedKey == key }) {
+                        controller.tapped = TappedSpan(it, key)
+                    }
                     .focusRequester(field.focus)
                     .onFocusChanged {
                         if (it.isFocused) {

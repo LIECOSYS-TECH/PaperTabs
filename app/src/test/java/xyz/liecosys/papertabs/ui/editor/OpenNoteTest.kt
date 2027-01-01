@@ -77,8 +77,8 @@ class OpenNoteTest {
         val editor = open(id)
         val lines = stored(id)
         offMain {
-            app.repository.setWidgetLineChecked(id, lines[0].id, true)
-            app.repository.setWidgetLineChecked(id, lines[1].id, true)
+            app.repository.setLineChecked(id, lines[0].id, true)
+            app.repository.setLineChecked(id, lines[1].id, true)
         }
         editor.updateLineText(editor.uiState.value.lines[2].clientKey, "eggs!")
         waitUntil("saved", runTimers = true) { stored(id)[2].text == "eggs!" }

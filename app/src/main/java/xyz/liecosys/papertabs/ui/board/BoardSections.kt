@@ -14,7 +14,7 @@ private const val OTHERS = "others"
 internal val NoteEntity.section: String
     get() = if (isPinned) PINNED else folderId?.let { "folder-$it" } ?: OTHERS
 
-internal class BoardSection(val key: String, val folder: FolderEntity?, val notes: List<NoteWithLines>, val hasLabel: Boolean)
+internal class BoardSection(val key: String, val folder: FolderEntity?, val notes: List<NoteWithLines>, val hasLabel: Boolean, val folderName: String? = folder?.name)
 
 internal fun sectionsOf(notes: List<NoteWithLines>, folders: List<FolderEntity>, openFolderId: Long? = null): List<BoardSection> {
     val rows = folderRows(folders).map { it.folder }
@@ -23,7 +23,13 @@ internal fun sectionsOf(notes: List<NoteWithLines>, folders: List<FolderEntity>,
     val places = listOf(PINNED to null) + rows.map { "folder-${it.id}" to it } + (OTHERS to null)
     val filled = places.filter { (key, _) -> key in groups }
     val home = openFolderId?.let { "folder-$it" } ?: OTHERS
-    return filled.map { (key, folder) -> BoardSection(key, folder, groups.getValue(key), hasLabel = filled.size > 1 || key != home) }
+    return filled.map { (key, folder) -> BoardSection(key, folder, groups.getValue(key), filled.size > 1 || key != home, folder?.nameAmong(rows)) }
+}
+
+internal fun FolderEntity.nameAmong(folders: List<FolderEntity>): String {
+    val parent = folders.firstOrNull { it.id == parentId } ?: return name
+    val isTwice = folders.any { it.id != id && it.name.trim().equals(name.trim(), ignoreCase = true) }
+    return if (isTwice) "${parent.name} / $name" else name
 }
 
 internal fun List<BoardSection>.placeOf(index: Int): Int {
@@ -38,4 +44,4 @@ internal fun List<BoardSection>.placeOf(index: Int): Int {
 }
 
 @Composable
-internal fun BoardSection.label(): String = folder?.name ?: stringResource(if (key == PINNED) R.string.pinned else R.string.other_notes)
+internal fun BoardSection.label(): String = folderName ?: stringResource(if (key == PINNED) R.string.pinned else R.string.unfiled)

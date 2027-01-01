@@ -27,6 +27,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import xyz.liecosys.papertabs.PaperTabsApp
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.pictures.Picture
@@ -34,11 +35,14 @@ import xyz.liecosys.papertabs.data.repository.Duplicate
 import xyz.liecosys.papertabs.data.sketch.Photo
 import xyz.liecosys.papertabs.data.sketch.SketchFormat
 import xyz.liecosys.papertabs.data.voice.VoiceRecorder
+import xyz.liecosys.papertabs.reminder.KeptLists
+import xyz.liecosys.papertabs.reminder.ReminderNotices
 import xyz.liecosys.papertabs.ui.components.Feel
 import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.leaveAppOnce
+import xyz.liecosys.papertabs.ui.components.openNotificationSettings
 import xyz.liecosys.papertabs.ui.components.rememberFeel
 import xyz.liecosys.papertabs.ui.security.AppLockSession
 import xyz.liecosys.papertabs.ui.security.FirstLockWarning
@@ -66,6 +70,7 @@ internal class NotePage(
     var addingAt by addingAt
     var showsColors by showsColors
     var askToNotify: () -> Unit = {}
+    var keepsListAfterAsking = false
     var withMicrophone: (() -> Unit) -> Unit = {}
 
     var showReminderDialog by mutableStateOf(false)
@@ -97,6 +102,7 @@ internal class NotePage(
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     fun openReminderPicker() {
+        keepsListAfterAsking = false
         if (!canNotify()) {
             leaveAppOnce {
                 AppLockSession.beginBriefExit()
@@ -105,6 +111,38 @@ internal class NotePage(
         } else {
             showReminderDialog = true
         }
+    }
+
+    fun keepInNotifications() {
+        if (!canNotify() && !keepsListAfterAsking) {
+            keepsListAfterAsking = true
+            leaveAppOnce {
+                AppLockSession.beginBriefExit()
+                askToNotify()
+            }
+            return
+        }
+        keepsListAfterAsking = false
+        KeptLists.ensureChannel(context)
+        if (!ReminderNotices.canShow(context, KeptLists.CHANNEL)) {
+            PaperSonarController.show(
+                message = resources.getString(R.string.kept_blocked),
+                tone = SonarTone.WARNING,
+                actionLabel = resources.getString(R.string.turn_on),
+                onAction = { openNotificationSettings(context, KeptLists.CHANNEL) }
+            )
+            return
+        }
+        viewModel.saveThen { isSaved ->
+            if (!isSaved) return@saveThen didNotWork(R.string.save_failed)
+            KeptLists.keep(context, uiState.noteId)
+            PaperSonarController.show(resources.getString(R.string.kept_now), tone = SonarTone.SUCCESS, morphIcon = PaperIcons.MorphBellActive)
+        }
+    }
+
+    fun stopKeeping() {
+        val noteId = uiState.noteId
+        scope.launch { KeptLists.stop(context.applicationContext, noteId) }
     }
 
     fun askPictures(canChooseFormat: Boolean, action: (Boolean) -> Unit) {
@@ -136,7 +174,7 @@ internal class NotePage(
                 subtitle = resources.getString(R.string.verify_lock_note),
                 requireLockedKey = true,
                 onSuccess = {
-                    viewModel.setLocked(true) { worked ->
+                    viewModel.lockAndHide { worked ->
                         if (worked) {
                             feel.toggle(true)
                             PaperSonarController.show(
@@ -252,6 +290,11 @@ internal class NotePage(
         withMicrophone { VoiceRecorder.start(context.applicationContext as PaperTabsApp, uiState.noteId, continuing) }
     }
 
+    fun staysHere() {
+        showDiscardDialog = false
+        exits.onStay()
+    }
+
     fun discardEdits() {
         viewModel.discardEdits()
         exits.onNavigateBack()
@@ -266,7 +309,8 @@ internal class NoteExits(
     val onNavigateBack: () -> Unit,
     val onBackUp: () -> Unit,
     val onDuplicated: (Duplicate) -> Unit,
-    val onDeleted: (NoteLeft.Trashed) -> Unit
+    val onDeleted: (NoteLeft.Trashed) -> Unit,
+    val onStay: () -> Unit = {}
 )
 
 @Composable

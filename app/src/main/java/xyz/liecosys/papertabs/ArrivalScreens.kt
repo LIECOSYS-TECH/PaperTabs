@@ -39,8 +39,11 @@ import xyz.liecosys.papertabs.ui.components.PaperIcons
 import xyz.liecosys.papertabs.ui.components.PaperSonarController
 import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.Text
+import xyz.liecosys.papertabs.ui.components.whileShowing
+import xyz.liecosys.papertabs.ui.pictures.MOST_AT_ONCE
 import xyz.liecosys.papertabs.ui.pictures.SharedPicturesQuestion
 import xyz.liecosys.papertabs.ui.pictures.noteFromPictures
+import xyz.liecosys.papertabs.ui.pictures.sayIfTooMany
 import xyz.liecosys.papertabs.ui.security.OwnerCheck
 import xyz.liecosys.papertabs.ui.sketch.ReceivedDrawing
 import xyz.liecosys.papertabs.ui.sketch.isDrawingFile
@@ -117,8 +120,11 @@ internal fun AppPages.TakesArrivals(locked: Boolean) {
         if (uris.isEmpty() || locked || app.awaitVault() != VaultInitState.Ready) return@LaunchedEffect
         arrivals.audio = emptyList()
         app.appScope.launch(Dispatchers.Main) {
-            val (newId, failed) = noteFromAudio(app, repository, uris)
+            val (newId, failed) = whileShowing(activity.getString(R.string.voice_adding), "voice-adding") {
+                noteFromAudio(app, repository, uris.take(MOST_AT_ONCE))
+            }
             if (failed > 0) PaperSonarController.show(message = activity.getString(R.string.voice_add_failed), tone = SonarTone.DESTRUCTIVE)
+            else sayIfTooMany(activity, uris)
             newId?.let { arrivals.noteId = it }
         }
     }
@@ -166,13 +172,18 @@ internal fun AppPages.TakesArrivals(locked: Boolean) {
         }
     }
     if (!locked && arrivals.pictures.isNotEmpty()) {
-        SharedPicturesQuestion(arrivals.pictures.size, onDismiss = { arrivals.pictures = emptyList() }) { isFull ->
+        SharedPicturesQuestion(arrivals.pictures.size.coerceAtMost(MOST_AT_ONCE), onDismiss = { arrivals.pictures = emptyList() }) { isFull ->
             val uris = arrivals.pictures
             arrivals.pictures = emptyList()
             scope.launch {
-                val (newId, failed) = app.appScope.async { noteFromPictures(app, repository, uris, isFull) }.await()
+                val (newId, failed) = whileShowing(
+                    activity.resources.getQuantityString(R.plurals.picture_adding, uris.size.coerceAtMost(MOST_AT_ONCE)),
+                    "picture-adding"
+                ) { app.appScope.async { noteFromPictures(app, repository, uris.take(MOST_AT_ONCE), isFull) }.await() }
                 if (failed > 0) {
                     PaperSonarController.show(message = activity.getString(R.string.picture_add_failed), tone = SonarTone.DESTRUCTIVE)
+                } else {
+                    sayIfTooMany(activity, uris)
                 }
                 newId?.let(::showNote)
             }

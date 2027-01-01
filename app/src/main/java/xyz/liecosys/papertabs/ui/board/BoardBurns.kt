@@ -79,7 +79,7 @@ internal class BoardBurns {
         val left = burning.filter { it.id !in there }
         if (left.isEmpty()) return sections
         val all = left.fold(sections, ::with)
-        return if (all.size < 2) all else all.map { BoardSection(it.key, it.folder, it.notes, hasLabel = true) }
+        return if (all.size < 2) all else all.map { BoardSection(it.key, it.folder, it.notes, hasLabel = true, it.folderName) }
     }
 
     private fun with(sections: List<BoardSection>, note: BurningNote): List<BoardSection> {
@@ -91,7 +91,7 @@ internal class BoardBurns {
         return sections.map { section ->
             if (section.key != note.section) return@map section
             val notes = section.notes.toMutableList().apply { add(note.index.coerceAtMost(size), note.item) }
-            BoardSection(section.key, section.folder, notes, section.hasLabel)
+            BoardSection(section.key, section.folder, notes, section.hasLabel, section.folderName)
         }
     }
 

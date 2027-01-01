@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -149,6 +150,7 @@ internal class EditorLinesController(
             isLocked = state.isLocked,
             onChange = { viewModel.changePicture(key, it.write()) },
             onRecordMore = { recordMore(voice) },
+            onCut = { from, to, keepsInside -> viewModel.cutRecording(key, voice, from, to, keepsInside) },
             modifier = modifier
         )
     }
@@ -335,8 +337,14 @@ internal class EditorLinesController(
 
     var menuKey by mutableStateOf<Long?>(null)
 
+    var menuChoice by mutableStateOf<TextRange?>(null)
+        private set
+    var changesAllRows by mutableStateOf(false)
+
     fun changeType(key: Long, lineType: String) {
-        if (!viewModel.setLineType(key, lineType)) return
+        val chosen = menuChoice?.takeIf { !changesAllRows }
+        if (chosen != null) viewModel.forgetCursor()
+        if (!viewModel.setLineType(key, lineType, chosen)) return
         PaperSonarController.show(
             message = resources.getString(R.string.line_now_plain),
             actionLabel = resources.getString(R.string.join_lines),
@@ -345,11 +353,20 @@ internal class EditorLinesController(
         )
     }
 
-    fun openMenuForCursor() {
-        menuKey = focusedKey
+    fun openMenuForCursor() = focusedKey?.let(::openMenu) ?: Unit
+
+    fun openMenu(key: Long) {
+        val text = viewModel.lineText(key).orEmpty()
+        menuChoice = fields[key]?.value?.selection?.takeIf { focusedKey == key && '\n' in text }
+        changesAllRows = false
+        menuKey = key
     }
 
     fun move(key: Long, by: Int) = viewModel.moveLine(key, by)
+
+    fun setIndented(key: Long, isIndented: Boolean) = viewModel.setIndented(key, isIndented)
+
+    fun canMoveIn(key: Long) = viewModel.canMoveIn(key)
 
     fun delete(key: Long) = viewModel.deleteLine(key)
 
@@ -415,7 +432,7 @@ internal class EditorLinesController(
     fun startDrag(key: Long) {
         val row = rowOf(key) ?: return
         buzz(HapticFeedbackType.LongPress)
-        viewModel.beginLineDrag()
+        viewModel.beginLineDrag(key)
         dragTop = row.offset.toFloat()
         dragged = 0f
         droppedKey = null
@@ -584,6 +601,8 @@ internal fun EditorLines(
                     number = numbers[index],
                     place = stringResource(R.string.item_of, index + 1, lines.size),
                     isOnlyLine = lines.size == 1,
+                    isFirst = index == 0,
+                    isLast = index == lines.lastIndex,
                     isDragging = controller.draggingKey == line.clientKey,
                     focusAt = if (pendingKey == line.clientKey) state.value.pendingFocusOffset else null,
                     controller = controller
@@ -599,6 +618,6 @@ private class RoomBelow(private val room: Float) : BringIntoViewSpec {
         super.calculateScrollDistance(offset, (size + room).coerceAtMost(maxOf(size, containerSize)), containerSize)
 }
 
-internal fun lineNumbers(lines: List<EditableLine>): IntArray = numberLines(lines, { it.lineType }, { it.text })
+internal fun lineNumbers(lines: List<EditableLine>): IntArray = numberLines(lines, { it.lineType }, { it.text }, { it.isIndented })
 
 private fun String.withoutBreaks() = filterNot { it == '\n' || it == '\r' }

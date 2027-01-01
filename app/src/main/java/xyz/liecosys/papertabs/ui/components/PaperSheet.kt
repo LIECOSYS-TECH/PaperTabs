@@ -456,11 +456,20 @@ fun PaperMenuSheet(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     containerColor: Color = Color.Unspecified,
+    title: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!expanded) return
     PaperSheet(onDismissRequest, containerColor) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) { content() }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            if (title != null) Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                color = PaperPalette.PrimaryInk,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() }
+            )
+            content()
+        }
     }
 }
 

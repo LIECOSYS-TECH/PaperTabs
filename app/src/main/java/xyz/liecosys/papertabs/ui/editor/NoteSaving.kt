@@ -32,7 +32,7 @@ internal fun NoteEditorViewModel.computeContentSnapshot(
 ): PersistedContentSnapshot = PersistedContentSnapshot(
     title = title,
     colorHex = colorHex,
-    lines = lines.map { PersistedLineSnapshot(it.text, it.lineType, it.isChecked, it.picture) }
+    lines = lines.map { PersistedLineSnapshot(it.text, it.lineType, it.isChecked, it.picture, it.isIndented) }
 )
 
 fun NoteEditorViewModel.wouldLoseEdits(): Boolean {
@@ -185,7 +185,8 @@ internal suspend fun NoteEditorViewModel.persistHoldingLock(): Boolean {
             lineOrder = index,
             lineType = line.lineType,
             uuid = uuids[line.clientKey],
-            picture = line.picture
+            picture = line.picture,
+            isIndented = line.isIndented
         )
     }
     val savedAt = System.currentTimeMillis()
@@ -209,7 +210,9 @@ internal suspend fun NoteEditorViewModel.persistHoldingLock(): Boolean {
                 state.title,
                 state.colorHex,
                 state.lines.mapIndexed { index, line ->
-                    SavedLine(persistedIds[index], line.text, line.lineType, line.isChecked, uuids[line.clientKey], line.picture)
+                    SavedLine(
+                        persistedIds[index], line.text, line.lineType, line.isChecked, uuids[line.clientKey], line.picture, line.isIndented
+                    )
                 }
             )
         } else {

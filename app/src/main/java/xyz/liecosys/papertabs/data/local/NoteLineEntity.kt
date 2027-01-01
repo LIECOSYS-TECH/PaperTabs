@@ -10,7 +10,8 @@ data class NoteLineEntity(
     val lineOrder: Int = 0,
     val lineType: String = TYPE_TEXT,
     val uuid: String? = null,
-    val picture: String? = null
+    val picture: String? = null,
+    val isIndented: Boolean = false
 ) {
     companion object {
         const val TYPE_TEXT = "TEXT"
@@ -18,5 +19,8 @@ data class NoteLineEntity(
         const val TYPE_BULLET = "BULLET"
         const val TYPE_NUMBER = "NUMBER"
         const val TYPE_PICTURE = "PICTURE"
+        const val TYPE_HEADING = "HEADING"
+
+        fun isList(type: String) = type == TYPE_CHECKBOX || type == TYPE_BULLET || type == TYPE_NUMBER
     }
 }

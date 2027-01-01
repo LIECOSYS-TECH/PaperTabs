@@ -58,15 +58,17 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import xyz.liecosys.papertabs.R
-import xyz.liecosys.papertabs.data.foldForSearch
 import xyz.liecosys.papertabs.data.local.NoteEntity
 import xyz.liecosys.papertabs.data.local.NoteWithLines
+import xyz.liecosys.papertabs.data.pictures.Picture
+import xyz.liecosys.papertabs.data.searchWords
 import xyz.liecosys.papertabs.data.settings.AppSettings
 import xyz.liecosys.papertabs.ui.board.BoardBar
 import xyz.liecosys.papertabs.ui.board.MainBoardViewModel
 import xyz.liecosys.papertabs.ui.board.SearchPill
 import xyz.liecosys.papertabs.ui.board.SelectAllButton
 import xyz.liecosys.papertabs.ui.board.isFoundBy
+import xyz.liecosys.papertabs.ui.board.nameAmong
 import xyz.liecosys.papertabs.ui.board.stopReading
 import xyz.liecosys.papertabs.ui.components.BackPill
 import xyz.liecosys.papertabs.ui.components.BarHeight
@@ -139,9 +141,10 @@ fun TrashScreen(
     page.trashed = trashed
     NewUnderTheFinger(page.isSelecting)
     val now = rememberNow()
-    val query = remember(page.searchText, page.isSearching) { if (page.isSearching) foldForSearch(page.searchText.trim()).folded else "" }
-    val shown = remember(trashed, query, hideLockedTitles) {
-        if (query.isEmpty()) trashed else trashed.filter { it.isFoundBy(query, hideLockedTitles) }
+    val voiceWord = stringResource(R.string.voice_note)
+    val words = remember(page.searchText, page.isSearching) { if (page.isSearching) searchWords(page.searchText) else emptyList() }
+    val shown = remember(trashed, words, hideLockedTitles, voiceWord) {
+        if (words.isEmpty()) trashed else trashed.filter { it.isFoundBy(words, hideLockedTitles, voiceWord) }
     }
     val hasBar = page.isSelecting || page.isSearching || trashed.size > SEARCH_ABOVE
     val leaves: @Composable (NoteEntity) -> String = { leavesText(trashLeaves(it, retentionDays, now)) }
@@ -162,7 +165,7 @@ fun TrashScreen(
                     visible = shown.isEmpty() && uiState.isTrashLoaded,
                     enter = fadeIn(tween(EMPTY_MS, delayMillis = EMPTY_AFTER_MS)),
                     exit = fadeOut(PaperMotion.fade())
-                ) { NothingInTrash(page.searchText.trim().takeIf { query.isNotEmpty() }, retentionDays) }
+                ) { NothingInTrash(page.searchText.trim().takeIf { words.isNotEmpty() }, retentionDays) }
             }
         }
         AnimatedVisibility(
@@ -181,7 +184,7 @@ fun TrashScreen(
         TrashedNoteSheet(
             item = note,
             leaves = leaves(note.note),
-            folder = note.goneFolder ?: uiState.folders.firstOrNull { it.id == note.note.folderId }?.name,
+            folder = note.goneFolder ?: uiState.folders.firstOrNull { it.id == note.note.folderId }?.nameAmong(uiState.folders),
             onRestore = { page.restoreRead(noteId) },
             onDelete = { page.toDelete = setOf(noteId) },
             onDismiss = viewModel::stopReading
@@ -375,6 +378,12 @@ private fun TrashPage.Questions(count: Int) {
     }
 }
 
+private fun kindOf(item: NoteWithLines): Int? {
+    if (item.note.isLocked || item.lines.any { it.text.isNotBlank() }) return null
+    val first = item.sortedLines().firstNotNullOfOrNull { it.picture?.let(Picture::read) } ?: return null
+    return if (first.isVoice) R.string.voice_note else if (first.isSketch) R.string.drawing else R.string.picture
+}
+
 @Composable
 private fun TrashRow(
     item: NoteWithLines,
@@ -390,12 +399,13 @@ private fun TrashRow(
 ) {
     val cardColor = PaperPalette.colorFromHex(item.note.colorHex).copy(alpha = 0.6f).compositeOver(PaperPalette.BoardCanvas)
     val title = if (hidesTitle) stringResource(R.string.private_note) else item.note.title.trim()
+    val kind = remember(item) { kindOf(item) }?.let { stringResource(it) }.orEmpty()
     val preview = if (item.note.isLocked) {
         stringResource(R.string.locked_note)
     } else {
-        remember(item) { item.sortedLines().firstOrNull { it.text.isNotBlank() }?.text.orEmpty() }
+        remember(item) { item.sortedLines().firstOrNull { it.text.isNotBlank() }?.text } ?: kind
     }
-    val spokenTitle = title.ifEmpty { stringResource(R.string.untitled_note) }
+    val spokenTitle = title.ifEmpty { kind }.ifEmpty { stringResource(R.string.untitled_note) }
     val shape = RoundedCornerShape(PaperTokens.CornerMedium)
     val edge by fadingColor(
         if (isSelected) PaperPalette.AccentTint else PaperPalette.edgeOf(PaperPalette.colorFromHex(item.note.colorHex)).copy(alpha = 0.6f),

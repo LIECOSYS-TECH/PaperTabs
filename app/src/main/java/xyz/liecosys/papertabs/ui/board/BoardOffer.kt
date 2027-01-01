@@ -22,44 +22,62 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.liecosys.papertabs.R
 import xyz.liecosys.papertabs.data.local.NoteWithLines
 import xyz.liecosys.papertabs.ui.components.PaperButton
+import xyz.liecosys.papertabs.ui.components.PaperSonarController
+import xyz.liecosys.papertabs.ui.components.SonarTone
 import xyz.liecosys.papertabs.ui.components.Text
 import xyz.liecosys.papertabs.ui.components.paperBorder
 import xyz.liecosys.papertabs.ui.components.rememberNow
 import xyz.liecosys.papertabs.ui.security.AppLockSession
+import xyz.liecosys.papertabs.ui.settings.ExternalLinks
 import xyz.liecosys.papertabs.ui.start.FirstStart
+import xyz.liecosys.papertabs.ui.start.TileAnswer
+import xyz.liecosys.papertabs.ui.start.askForTile
 import xyz.liecosys.papertabs.ui.theme.PaperMotion
 import xyz.liecosys.papertabs.ui.theme.PaperPalette
 import xyz.liecosys.papertabs.ui.theme.PaperTokens
 import xyz.liecosys.papertabs.widget.PaperNoteWidgetReceiver
 
-private enum class Offer { Backup, Widget }
+private enum class Offer { Backup, OldVersion, Widget, Tile }
 
 private val NoteWithLines.isWritten: Boolean
     get() = note.isLocked || note.title.isNotBlank() || lines.any { it.text.isNotBlank() }
 
 @Composable
-internal fun BoardOffer(notes: List<NoteWithLines>, isQuiet: Boolean, onBackUp: () -> Unit) {
+internal fun BoardOffer(
+    notes: List<NoteWithLines>,
+    isQuiet: Boolean,
+    onBackUp: () -> Unit,
+    builtOnDay: Long = integerResource(R.integer.built_on_day).toLong()
+) {
     val context = LocalContext.current
+    val toldOldVersion by FirstStart.toldOldVersion.collectAsStateWithLifecycle()
     val now = rememberNow()
     val reminder by FirstStart.backupReminder.collectAsStateWithLifecycle()
     val askedAt by FirstStart.backupAskedAt.collectAsStateWithLifecycle()
     val offersWidget by FirstStart.offersWidget.collectAsStateWithLifecycle()
+    val offersTile by FirstStart.offersTile.collectAsStateWithLifecycle()
+    val offeredWidgetNow = rememberSaveable { offersWidget }
+    val byHand = stringResource(R.string.tile_by_hand, stringResource(R.string.tile_new_papertab))
     val written = remember(notes) { notes.count { it.isWritten } }
-    val offer = remember(written, isQuiet, now, reminder, askedAt, offersWidget) {
+    val offer = remember(written, isQuiet, now, reminder, askedAt, offersWidget, toldOldVersion, builtOnDay, offersTile) {
         when {
             isQuiet || written == 0 -> null
             FirstStart.isBackupDue(context, written, System.currentTimeMillis()) -> Offer.Backup
+            FirstStart.isVersionOld(builtOnDay, System.currentTimeMillis()) -> Offer.OldVersion
             offersWidget && canPin(context) -> Offer.Widget
+            offersTile && !offeredWidgetNow -> Offer.Tile
             else -> null
         }
     }
@@ -81,6 +99,16 @@ internal fun BoardOffer(notes: List<NoteWithLines>, isQuiet: Boolean, onBackUp: 
                 },
                 onLater = { FirstStart.askedForBackup(context) }
             )
+            Offer.OldVersion -> OfferCard(
+                text = stringResource(R.string.old_version_offer),
+                action = stringResource(R.string.check_updates),
+                later = stringResource(R.string.not_now),
+                onAction = {
+                    FirstStart.toldOldVersion(context, builtOnDay)
+                    ExternalLinks.open(context, ExternalLinks.releasesUrl(context))
+                },
+                onLater = { FirstStart.toldOldVersion(context, builtOnDay) }
+            )
             Offer.Widget -> OfferCard(
                 text = stringResource(R.string.widget_offer),
                 action = stringResource(R.string.add_widget),
@@ -91,6 +119,19 @@ internal fun BoardOffer(notes: List<NoteWithLines>, isQuiet: Boolean, onBackUp: 
                     FirstStart.widgetOffered(context)
                 },
                 onLater = { FirstStart.widgetOffered(context) }
+            )
+            Offer.Tile -> OfferCard(
+                text = stringResource(R.string.tile_offer),
+                action = stringResource(R.string.add_tile),
+                later = stringResource(R.string.no_thanks),
+                onAction = {
+                    askForTile(context) { answer ->
+                        if (answer != TileAnswer.NOT_OFFERED) FirstStart.tileOffered(context) else {
+                            PaperSonarController.show(byHand, tone = SonarTone.NEUTRAL)
+                        }
+                    }
+                },
+                onLater = { FirstStart.tileOffered(context) }
             )
             null -> Unit
         }

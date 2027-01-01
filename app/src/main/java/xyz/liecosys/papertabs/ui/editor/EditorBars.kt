@@ -40,6 +40,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -247,6 +249,7 @@ internal fun lineTypeName(lineType: String): Int = when (lineType) {
     NoteLineEntity.TYPE_CHECKBOX -> R.string.line_checklist
     NoteLineEntity.TYPE_BULLET -> R.string.line_bullets
     NoteLineEntity.TYPE_NUMBER -> R.string.line_numbers
+    NoteLineEntity.TYPE_HEADING -> R.string.line_heading
     else -> R.string.line_text
 }
 
@@ -254,12 +257,31 @@ internal fun lineTypeIcon(lineType: String?): MorphIconData = when (lineType) {
     NoteLineEntity.TYPE_CHECKBOX -> PaperIcons.MorphChecklistOn
     NoteLineEntity.TYPE_BULLET -> PaperIcons.MorphBulletList
     NoteLineEntity.TYPE_NUMBER -> PaperIcons.MorphNumberList
+    NoteLineEntity.TYPE_HEADING -> PaperIcons.MorphHeading
     else -> PaperIcons.MorphChecklistOff
 }
 
+private val LINE_TYPES = listOf(
+    NoteLineEntity.TYPE_CHECKBOX,
+    NoteLineEntity.TYPE_BULLET,
+    NoteLineEntity.TYPE_NUMBER,
+    NoteLineEntity.TYPE_TEXT,
+    NoteLineEntity.TYPE_HEADING
+)
+
 @Composable
-internal fun LineMenuRows(lineType: String?, onType: (String) -> Unit, onDelete: () -> Unit) {
-    listOf(NoteLineEntity.TYPE_CHECKBOX, NoteLineEntity.TYPE_BULLET, NoteLineEntity.TYPE_NUMBER, NoteLineEntity.TYPE_TEXT).forEach { type ->
+internal fun LineMenuRows(
+    lineType: String?,
+    onType: (String) -> Unit,
+    onDelete: () -> Unit,
+    allRows: Boolean? = null,
+    onAllRows: (Boolean) -> Unit = {},
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    onMoveIn: (() -> Unit)? = null,
+    onMoveOut: (() -> Unit)? = null
+) {
+    LINE_TYPES.forEach { type ->
         PaperMenuRow(
             text = stringResource(lineTypeName(type)),
             icon = if (type == NoteLineEntity.TYPE_TEXT) PaperIcons.MorphTextPage else lineTypeIcon(type),
@@ -269,6 +291,21 @@ internal fun LineMenuRows(lineType: String?, onType: (String) -> Unit, onDelete:
         )
     }
     PaperMenuLine()
+    if (allRows != null) {
+        PaperMenuRow(
+            text = stringResource(R.string.change_all_rows),
+            icon = if (allRows) PaperIcons.MorphTickCheck else PaperIcons.MorphTickDash,
+            onClick = { onAllRows(!allRows) },
+            modifier = Modifier.semantics { toggleableState = ToggleableState(allRows) },
+            tint = if (allRows) PaperPalette.AccentTint else PaperPalette.PrimaryInk
+        )
+    }
+    if (onMoveIn != null) PaperMenuRow(stringResource(R.string.move_in), PaperIcons.MorphMoveIn, onMoveIn)
+    if (onMoveOut != null) PaperMenuRow(stringResource(R.string.move_out), PaperIcons.MorphMoveOut, onMoveOut)
+    if (onMoveUp != null || onMoveDown != null) {
+        PaperMenuRow(stringResource(R.string.move_up), PaperIcons.MorphArrowUp, { onMoveUp?.invoke() }, enabled = onMoveUp != null)
+        PaperMenuRow(stringResource(R.string.move_down), PaperIcons.MorphArrowDown, { onMoveDown?.invoke() }, enabled = onMoveDown != null)
+    }
     PaperMenuRow(stringResource(R.string.delete_line), PaperIcons.MorphTrashIdle, onDelete, tint = PaperPalette.DeleteIconTint)
 }
 
@@ -280,6 +317,8 @@ internal class EditorMenuActions(
     val destruct: () -> Unit,
     val duplicate: () -> Unit,
     val info: () -> Unit,
+    val keep: (() -> Unit)?,
+    val stopKeeping: (() -> Unit)?,
     val delete: () -> Unit
 )
 
@@ -301,6 +340,8 @@ internal fun EditorMenuRows(state: NoteEditorUiState, showsLock: Boolean, hasTex
         onClick = actions.destruct,
         tint = if (state.destructAt != null) PaperPalette.DeleteIconTint else PaperPalette.PrimaryInk
     )
+    actions.keep?.let { PaperMenuRow(stringResource(R.string.keep_in_notifications), PaperIcons.MorphBell, it) }
+    actions.stopKeeping?.let { PaperMenuRow(stringResource(R.string.remove_from_notifications), PaperIcons.MorphBellActive, it) }
     PaperMenuRow(stringResource(R.string.duplicate), PaperIcons.MorphDuplicate, actions.duplicate)
     PaperMenuRow(stringResource(R.string.note_info), PaperIcons.MorphInfoCircle, actions.info)
     PaperMenuLine()
