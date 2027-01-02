@@ -1,4 +1,4 @@
-// Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+// Copyright (c) 2026-present LIECOSYS. All rights reserved. See LICENSE.md.
 package xyz.liecosys.papertabs.data.sketch
 
 const val BLACK_INK = 0xFF1E1D1A.toInt()

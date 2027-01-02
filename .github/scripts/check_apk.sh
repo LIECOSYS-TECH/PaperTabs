@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+# Copyright (c) 2026-present LIECOSYS. All rights reserved. See LICENSE.md.
 set -euo pipefail
 export LC_ALL=C
 

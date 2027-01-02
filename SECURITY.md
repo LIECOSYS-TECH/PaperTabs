@@ -184,4 +184,4 @@ Include:
 
 Email is not end-to-end encrypted, so never send real note contents or backup files.
 
-The goal is to acknowledge reports within 7 days and ship a fix or mitigation within 90 days. Please keep the details private until then.
+The goal is to acknowledge reports within 14 days and ship a fix or mitigation within 120 days. Please keep the details private until then, or until an earlier date we agree on, never less than 90 days.

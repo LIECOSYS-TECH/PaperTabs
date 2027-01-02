@@ -8,7 +8,7 @@ Thank you for taking the time. PaperTabs does **not** accept pull requests or co
 | Report a bug | Open an issue with the **Bug report** form |
 | Suggest something | Open an issue with the **Feature request** form |
 | Get help, or write without a GitHub account | Email [support@liecosys.xyz](mailto:support@liecosys.xyz?subject=PaperTabs%20help) with "PaperTabs" in the subject |
-| Use the code beyond the license | Email [legal@liecosys.xyz](mailto:legal@liecosys.xyz?subject=PaperTabs%20license), or open an issue titled "Permission request", with who you are, what you want to do, and for how long |
+| Use the code beyond the license | Email [legal@liecosys.xyz](mailto:legal@liecosys.xyz?subject=PaperTabs%20license) with who you are, what you want to do, and for how long |
 
 ## Before you post
 

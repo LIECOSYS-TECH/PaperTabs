@@ -11,7 +11,7 @@ body:
     attributes:
       label: PaperTabs version
       description: At the bottom of Settings
-      placeholder: "0.1.12"
+      placeholder: "0.1.13"
     validations:
       required: true
   - type: input

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 LIECOSYS. All rights reserved. See LICENSE.md.
+# Copyright (c) 2026-present LIECOSYS. All rights reserved. See LICENSE.md.
 import argparse
 import json
 import re

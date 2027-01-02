@@ -367,7 +367,7 @@ A build you make yourself calls itself version 0.1.0 (1). Only the release workf
 
 ## License and credits
 
-- **License:** [LICENSE.md](LICENSE.md), source-available (Copyright © 2026 [LIECOSYS](https://liecosys.xyz)). This is not an open-source license. Any person may install and use the official releases for any purpose, including their own work. You may view, audit and compile the code for personal use. Rolling the app out in a company, redistributing it, and any commercial use of its code, design or assets need permission first.
+- **License:** [LICENSE.md](LICENSE.md), source-available (Copyright © 2026-present [LIECOSYS](https://liecosys.xyz)). This is not an open-source license. Any person may install and use the official releases for any purpose, including their own paid work. You may view, audit and compile the code for personal use. Rolling the app out in a company, redistributing it, and any commercial use of its code, design or assets need permission first.
 - **Terms and privacy:** PaperTabs is covered by its [Terms](https://papertabs.liecosys.xyz/legal/#terms), [Privacy Policy](https://papertabs.liecosys.xyz/legal/#privacy) and [Acceptable Use Policy](https://papertabs.liecosys.xyz/legal/#aup). LICENSE.md covers the source code.
 - **Third-party notices:** [CREDITS.md](CREDITS.md). Open-source libraries (AndroidX, Jetpack Compose, Room, Glance, Kotlin, Kotlinx Coroutines, Bouncy Castle), Lucide icons (`ISC` and `MIT`) and bundled fonts (`SIL OFL 1.1`) remain under their own licenses. The full texts are also in the app, under About.
 - **Issues and feedback:** [CONTRIBUTING.md](CONTRIBUTING.md). Bug reports and ideas are welcome, pull requests are not accepted. The [code of conduct](CODE_OF_CONDUCT.md) applies.
